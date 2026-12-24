@@ -45,15 +45,27 @@ fn AxisPlan.scale(a: AxisPlan, most_ticks: u64) -> Scale {
     if a.is_names { return category_scale(a.names, a.range.reversed) }
     let s = a.range.scale(most_ticks)
     if a.blank { s.ticks = []; return s }
-    if a.ticks.len() > 0 { s.ticks = chosen_ticks(a.ticks, a.range.meaning, a.range.kind is .Time) }
+    if a.ticks.len() > 0 { s.ticks = chosen_ticks(a.ticks, a.range.meaning, a.range.kind is .Time, a.range.format) }
     if !a.signs { for t in mut s.ticks { t.label = unsigned(t.label) } }
+    s
+}
+
+/// How many more ticks than usual to try when only one is round enough.
+priv const MORE_TICKS: u64 = 4
+
+/// The y axis with `most` ticks, or a few more when there would be only one: that shows no scale.
+fn AxisPlan.upright(a: AxisPlan, most: u64) -> Scale {
+    let s = a.scale(most)
+    if a.is_names || a.blank || a.ticks.len() > 0 { return s }
+    for more in 1..MORE_TICKS + 1 { if s.ticks.len() < 2 { s = a.scale(most + more) } }
     s
 }
 
 /// Everything there is to draw.
 priv struct Art {
-    x: AxisPlan
-    y: AxisPlan
+    /// One plan for each panel, or one for all.
+    x: Vec<AxisPlan>
+    y: Vec<AxisPlan>
     marks: Vec<Marks>
     palette: Palette
     sizes: Sizes
@@ -61,8 +73,9 @@ priv struct Art {
 
 /// Where marks ended up, for checks that depend on the final geometry.
 priv struct Placed {
-    x: Scale
-    y: Scale
+    /// The scales of each panel.
+    xs: Vec<Scale>
+    ys: Vec<Scale>
     /// For each layer of points, the share whose center is under another point.
     hidden: Vec<f64>
     /// Whether some names on the x axis had to be left out.
@@ -121,8 +134,9 @@ priv fn tick_labels(s: Scale) -> Vec<str> { [t.label.clone() for t in s.ticks] }
 
 /// The panels and scales, for placing marks.
 struct Frame {
-    x: Scale
-    y: Scale
+    /// One scale for each panel, which are all alike unless the panels have scales of their own.
+    xs: Vec<Scale>
+    ys: Vec<Scale>
     panels: Vec<Panel>
     width: f64
     height: f64
@@ -131,8 +145,14 @@ struct Frame {
 
 fn Frame.at(f: Frame, panel: u64, x: f64, y: f64) -> (f64, f64) {
     let p = f.panels[panel]
-    (p.x + p.w * f.x.share(x), p.y + p.h * f.y.depth(y))
+    (p.x + p.w * f.xs[panel].share(x), p.y + p.h * f.ys[panel].depth(y))
 }
+
+/// The scale of each panel that shows values, without its ticks.
+fn Frame.values(f: Frame, flat: bool) -> Vec<Scale> { [Scale { kind: s.kind, lo: s.lo, hi: s.hi, reversed: s.reversed, ticks: [] } for s in if flat { f.xs.clone() } else { f.ys.clone() }] }
+
+/// Whether mark `i` is inside the axes of its panel.
+fn Frame.holds(f: Frame, m: Marks, i: u64) -> bool { let p = m.panel_of(i); f.xs[p].contains(m.x[i]) && f.ys[p].contains(m.y[i]) }
 
 fn Marks.panel_of(m: Marks, i: u64) -> u64 { if m.panel.len() == 0 { 0 } else { m.panel[i] } }
 
@@ -180,30 +200,40 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     let right = width - MARGIN - side_strip - (if legend.width > 0.0 { legend.width + LEGEND_GAP } else { 0.0 })
     let strip = if grid.top.len() > 0 { STRIP } else { 0.0 }
     let (across, down) = (grid.across.to_f64(), grid.down.to_f64())
-    // Every row has its own name above it when panels wrap.
-    let gap_y = if spec.facet is .Some(f) { if f.wrap is .Some(_) { PANEL_GAP + STRIP } else { PANEL_GAP } } else { 0.0 }
+    let (free_x, free_y) = (art.x.len() > 1, art.y.len() > 1)
+    // Every row has its own name above it when panels wrap, and its own labels below when they differ.
+    let gap_y = if spec.facet is .Some(f) { if f.wrap is .Some(_) { PANEL_GAP + STRIP } else { PANEL_GAP } } else { 0.0 } + if free_x { TICK + TICK_GAP } else { 0.0 }
 
     // Labels on one axis change the room for the other, but only the y labels' width matters much.
     let title_room = if labels.x == .Some("") { 0.0 } else { AXIS_TITLE + 12.0 }
     let side_title = if labels.y == .Some("") { 0.0 } else { AXIS_TITLE + 12.0 }
     // How tall panels are if the x labels don't need more room than usual.
     let likely_h = (bottom - title_room - TICK - TICK_GAP + 4.0 - top - strip - gap_y * (down - 1.0)) / down
-    let y_scale = art.y.scale(y_ticks(likely_h))
-    let y_label_room = (0.3 * width).min(widest(tick_labels(y_scale), TICK))
+    let y_scales: Vec<Scale> = [a.upright(y_ticks(likely_h)) for a in art.y]
+    let y_widest: f64 = 0.0
+    for s in y_scales { y_widest = y_widest.max(widest(tick_labels(s), TICK)) }
+    let y_label_room = (0.3 * width).min(y_widest)
+    let gap_x = PANEL_GAP + if free_y { y_label_room + TICK_GAP } else { 0.0 }
     let left = MARGIN + side_title + y_label_room + TICK_GAP
-    let panel_w = (right - left - PANEL_GAP * (across - 1.0)) / across
+    let panel_w = (right - left - gap_x * (across - 1.0)) / across
     // Names at the ends of lines go beside each panel, and partly over the free space in it.
     let name_room: f64 = 0.0
-    for i in 0..b.layers.len() { if b.layers[i].ends { name_room = name_room.max(NAME_GAP + widest(art.marks[i].words, spec.layers[i].set.size ?? TICK) - if art.x.range.fixed { 0.0 } else { 0.03 * panel_w }) } }
+    for i in 0..b.layers.len() { if b.layers[i].ends { name_room = name_room.max(NAME_GAP + widest(art.marks[i].words, spec.layers[i].set.size ?? TICK) - if art.x[0].range.fixed { 0.0 } else { 0.03 * panel_w }) } }
     panel_w -= name_room
-    let x_plan = art.x.clone()
-    for i in 0..b.layers.len() {
-        let layer = spec.layers[i].clone()
-        let m = art.marks[i].clone()
-        let within = layer.position is .Some(.Fill) || (layer.position is .Some(.Stack) && m.split_bars)
-        if layer.geom is .Text && b.layers[i].flat && m.past.len() > 0 && !within && layer.set.side is .None { x_plan.range.make_room(m.past, [font.text_width(w, layer.set.size ?? TICK, .Regular) + 10.0 for w in m.words], panel_w.max(40.0)) }
+    let x_scales: Vec<Scale> = []
+    for j in 0..art.x.len() {
+        let x_plan = art.x[j].clone()
+        for i in 0..b.layers.len() {
+            let layer = spec.layers[i].clone()
+            let within = layer.position is .Some(.Fill) || (layer.position is .Some(.Stack) && art.marks[i].split_bars)
+            if !(layer.geom is .Text) || !b.layers[i].flat || art.marks[i].past.len() == 0 || within || !(layer.set.side is .None) { continue }
+            let m = if free_x { art.marks[i].only(j) } else { art.marks[i].clone() }
+            x_plan.range.make_room(m.past, [font.text_width(w, layer.set.size ?? TICK, .Regular) + 10.0 for w in m.words], panel_w.max(40.0))
+        }
+        x_scales.push(fit_x(x_plan, panel_w.max(40.0)))
     }
-    let x_scale = fit_x(x_plan, panel_w.max(40.0))
+    // Names are the same in every panel.
+    let x_scale = x_scales[0].clone()
     let slot = panel_w / (x_scale.hi - x_scale.lo)
     let x_widest = widest(tick_labels(x_scale), TICK)
     let tilted = x_scale.kind is .Category && x_widest > slot - 8.0
@@ -220,13 +250,16 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     }
     // With less height there are fewer ticks, but never ones with labels too wide for their room.
     let most = y_ticks(panel_h)
-    y_scale = art.y.scale(most)
-    while !art.y.is_names && most > 1 && widest(tick_labels(y_scale), TICK) > y_label_room + 0.5 {
-        most -= 1
-        y_scale = art.y.scale(most)
+    for j in 0..art.y.len() {
+        let fewer = most
+        y_scales[j] = art.y[j].upright(fewer)
+        while !art.y[j].is_names && fewer > 1 && widest(tick_labels(y_scales[j]), TICK) > y_label_room + 0.5 {
+            fewer -= 1
+            y_scales[j] = art.y[j].scale(fewer)
+        }
     }
     let panels: Vec<Panel> = [
-        Panel { x: left + (i % grid.across).to_f64() * (panel_w + name_room + PANEL_GAP), y: panels_top + (i / grid.across).to_f64() * (panel_h + gap_y), w: panel_w, h: panel_h }
+        Panel { x: left + (i % grid.across).to_f64() * (panel_w + name_room + gap_x), y: panels_top + (i / grid.across).to_f64() * (panel_h + gap_y), w: panel_w, h: panel_h }
         for i in 0..grid.count
     ]
 
@@ -241,13 +274,14 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     for i in 0..grid.count {
         let p = panels[i]
         let base = p.y + p.h
+        let (x_scale, y_scale) = (x_scales[if free_x { i } else { 0 }].clone(), y_scales[if free_y { i } else { 0 }].clone())
         // Lines across a bar's own axis would only add clutter.
         let y_lines = !(bars_flat && !bars_up) && (!tiles || b.cut_y is .Some(_))
         for tick in y_scale.ticks {
             let y = p.y + p.h * y_scale.depth(tick.value)
             if y_lines && look.grid != 0 { shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: look.grid }) }
             if look.framed && y_lines && !(y_scale.kind is .Category) { shapes.push(.Line { x1: p.x - TICK_MARK, y1: y, x2: p.x, y2: y, width: 1.0, color: look.axis }) }
-            if i % grid.across != 0 { continue }
+            if !free_y && i % grid.across != 0 { continue }
             shapes.push(.Text {
                 x: p.x - TICK_GAP, y: y + TICK * font.CAP_HEIGHT / 2.0, text: fitted(tick.label, TICK, .Regular, y_label_room + 0.5)
                 size: TICK, weight: .Regular, align: .End, angle: 0.0, color: look.soft_ink
@@ -260,7 +294,7 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
             let x = p.x + p.w * x_scale.share(tick.value)
             if x_lines && look.grid != 0 { shapes.push(.Line { x1: x, y1: p.y, x2: x, y2: base, width: 1.0, color: look.grid }) }
             if look.framed && x_lines { shapes.push(.Line { x1: x, y1: base, x2: x, y2: base + TICK_MARK, width: 1.0, color: look.axis }) }
-            if !lowest || k % every != 0 || tick.label == "" { continue }
+            if (!lowest && !free_x) || k % every != 0 || tick.label == "" { continue }
             let label = if tilted { fitted(tick.label, TICK, .Regular, ((x_label_room - TICK) / tilt.sin() + 0.5).min((x - 6.0) / tilt.cos())) } else { tick.label.clone() }
             // Labels stay on the page, and out of the next panel's way.
             let half = font.text_width(label, TICK, .Regular) / 2.0
@@ -290,9 +324,9 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
         weight: .Regular, align: .Middle, angle: -90.0, color: look.ink
     })
 
-    let f = Frame { x: x_scale, y: y_scale, panels, width, height, look }
+    let f = Frame { xs: [x_scales[if free_x { i } else { 0 }].clone() for i in 0..grid.count], ys: [y_scales[if free_y { i } else { 0 }].clone() for i in 0..grid.count], panels, width, height, look }
     let placed = draw_layers(spec, b, art, f, bars_up, bars_flat, mut shapes)
-    placed.squeezed = every > 1 || (for t in f.x.ticks { if t.label == "" { break true } } else { false })
+    placed.squeezed = every > 1 || (for s in f.xs { for t in s.ticks { if t.label == "" { break } } else { continue }; break true } else { false })
     let across_page = width - 2.0 * MARGIN
     for (name, words, size, weight, room) in [
         ("title", labels.title.clone(), TITLE, font.Weight.Semibold, across_page), ("subtitle", labels.subtitle.clone(), SUBTITLE, .Regular, across_page)
@@ -352,16 +386,25 @@ priv fn fit_x(axis: AxisPlan, room: f64) -> Scale {
 priv fn fit_ticks(range: Range, room: f64, at_most: u64) -> Scale {
     let most = at_most
     let s = range.scale(most)
-    while most > 1 {
-        let clear = true
-        for i in 1..s.ticks.len() {
-            let gap = room * (s.share(s.ticks[i].value) - s.share(s.ticks[i - 1].value)).abs()
-            let need = (font.text_width(s.ticks[i].label, TICK, .Regular) + font.text_width(s.ticks[i - 1].label, TICK, .Regular)) / 2.0
-            if gap < need + 10.0 { clear = false }
-        }
-        if clear { break }
+    while most > 1 && !s.has_room(room) {
         most -= 1
         s = range.scale(most)
     }
+    // A single tick shows no scale, so a few more are better if they fit.
+    for more in 1..MORE_TICKS + 1 {
+        if s.ticks.len() > 1 { break }
+        let next = range.scale(at_most + more)
+        if next.ticks.len() > 1 && next.has_room(room) { s = next }
+    }
     s
+}
+
+/// Whether the tick labels don't touch when the scale is `room` wide.
+priv fn Scale.has_room(s: Scale, room: f64) -> bool {
+    for i in 1..s.ticks.len() {
+        let gap = room * (s.share(s.ticks[i].value) - s.share(s.ticks[i - 1].value)).abs()
+        let need = (font.text_width(s.ticks[i].label, TICK, .Regular) + font.text_width(s.ticks[i - 1].label, TICK, .Regular)) / 2.0
+        if gap < need + 10.0 { return false }
+    }
+    true
 }

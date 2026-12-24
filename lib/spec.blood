@@ -85,6 +85,8 @@ pub struct Field {
     @std.Json(rename: "type", omit_empty) pub meaning: Option<Meaning> = .None
     @std.Json(omit_empty) pub unit: str = ""
     @std.Json(omit_empty) pub levels: Vec<str>
+    /// How numbers are written. See [[read_format]].
+    @std.Json(omit_empty) pub format: str = ""
 }
 
 pub fn Field.new(meaning: Option<Meaning>) -> Field { Field { meaning, levels: [] } }
@@ -115,6 +117,7 @@ pub struct Settings {
     @std.Json(omit_empty) pub y: Option<std.json.Value> = .None
     @std.Json(omit_empty) pub label: Option<str> = .None
     @std.Json(omit_empty) pub side: Option<WordSide> = .None
+    @std.Json(omit_empty) pub dashed: Option<bool> = .None
 }
 
 @derive(Eq, Show, std.Json)
@@ -155,6 +158,8 @@ pub struct ColorScale {
     /// The name of a palette, or a list of colors.
     @std.Json(omit_empty) pub palette: Option<std.json.Value> = .None
     @std.Json(omit_empty) pub values: Map<str, str>
+    /// The names whose lines are dashed.
+    @std.Json(omit_empty) pub dashed: Vec<str>
 }
 
 @derive(Eq, Show, std.Json)
@@ -164,12 +169,21 @@ pub struct Scales {
     pub color: ColorScale
 }
 
+/// Which axes have ends of their own in every panel.
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum FacetScales { Shared, Free, FreeX, FreeY }
+
+/// As a spec writes them.
+pub const FACET_SCALES: [str; 4] = ["shared", "free", "free_x", "free_y"]
+
 @derive(Eq, Show, std.Json)
 pub struct Facet {
     @std.Json(omit_empty) pub wrap: Option<str> = .None
     @std.Json(omit_empty) pub columns: Option<u64> = .None
     @std.Json(omit_empty) pub rows: Option<str> = .None
     @std.Json(omit_empty) pub cols: Option<str> = .None
+    @std.Json(omit_empty) pub scales: Option<FacetScales> = .None
 }
 
 @derive(Eq, Show, std.Json)
@@ -208,7 +222,7 @@ pub const SIZES: [(str, f64, f64); 3] = [("small", 480.0, 360.0), ("medium", 720
 pub fn Spec.new(data: str) -> Spec {
     Spec {
         data: .Str { value: data.clone() }, fields: Map.new(), aes: Aes {}, layers: []
-        scales: Scales { x: Axis {}, y: Axis {}, color: ColorScale { values: Map.new() } }
+        scales: Scales { x: Axis {}, y: Axis {}, color: ColorScale { values: Map.new(), dashed: [] } }
         labels: Labels {}, legend: .Right, theme: .Str { value: "light" }
     }
 }
@@ -240,9 +254,10 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
 
 pub fn Geom.settings(g: Geom) -> Vec<str> {
     match g {
-        .Point | .Line | .Dash | .Trend | .Range => ["color", "size", "opacity"]
+        .Point | .Dash | .Range => ["color", "size", "opacity"]
+        .Line | .Trend => ["color", "size", "opacity", "dashed"]
         .Bar | .Histogram | .Box | .Density => ["color", "opacity"]
-        .Rule => ["color", "size", "opacity", "x", "y", "label"]
+        .Rule => ["color", "size", "opacity", "x", "y", "label", "dashed"]
         .Text => ["color", "size", "opacity", "x", "y", "label", "side"]
         .Band => ["color", "opacity", "x", "y", "label"]
         .Tile => ["opacity"]
@@ -370,7 +385,8 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
             if key == "opacity" || key == "alpha" { return .Some("a constant `opacity` goes in the layer's `set`") }
             .None
         }
-        "set" => if key == "alpha" { .Some("opacity") } else if key == "fill" { .Some("color") } else if key == "width" { .Some("size") } else { .None }
+        "axis" | "color_scale" => if key is "format" | "labels" | "tick_format" | "tickFormat" { .Some("a `format` in the column's `fields` entry: \"fields\": {\"column\": {\"format\": \"€{,.0f}\"}}") } else { .None }
+        "set" => if key is "dash" | "style" | "linestyle" | "line_style" | "linetype" | "line" | "stroke_dash" | "strokeDash" { .Some("\"dashed\": true") } else if key == "alpha" { .Some("opacity") } else if key == "fill" { .Some("color") } else if key == "width" { .Some("size") } else { .None }
         _ => .None
     }
 }
@@ -556,7 +572,7 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
         } else if r.object(node, "facet", "facet") {
             let facet = Facet {
                 wrap: r.text(node, "facet", "wrap"), columns: r.whole(node, "facet", "columns", 20)
-                rows: r.text(node, "facet", "rows"), cols: r.text(node, "facet", "cols")
+                rows: r.text(node, "facet", "rows"), cols: r.text(node, "facet", "cols"), scales: r.facet_scales(node)
             }
             let grid = facet.rows is .Some(_) || facet.cols is .Some(_)
             if (facet.wrap is .Some(_)) == grid {
@@ -582,6 +598,20 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
     spec
 }
 
+priv fn Reader.facet_scales(mut r: Reader, node: std.json.DocNode) -> Option<FacetScales> {
+    match r.text(node, "facet", "scales")? {
+        "shared" => .Some(.Shared)
+        "free" => .Some(.Free)
+        "free_x" => .Some(.FreeX)
+        "free_y" => .Some(.FreeY)
+        other => {
+            let names = [n.clone() for n in FACET_SCALES]
+            r.problems.push(Problem { code: "unknown_name", at: "facet.scales", message: "`$other` isn't available. It can be ${listed(names)}", suggest: closest(other, names) })
+            .None
+        }
+    }
+}
+
 priv fn Reader.aes(mut r: Reader, node: std.json.DocNode, at: str) -> Aes {
     if !r.object(node, at, "aes") { return Aes {} }
     Aes {
@@ -602,7 +632,8 @@ priv fn Reader.fields(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         if field.value.as_str() is .Some(text) {
             spec.fields.insert(name.clone(), Field.new(r.named<Meaning>(text, at)))
         } else if r.object(field.value, at, "field") {
-            let read = Field { meaning: r.choice<Meaning>(field.value, at, "type"), unit: r.text(field.value, at, "unit") ?? "", levels: r.levels(field.value, at) }
+            let read = Field { meaning: r.choice<Meaning>(field.value, at, "type"), unit: r.text(field.value, at, "unit") ?? "", levels: r.levels(field.value, at), format: r.text(field.value, at, "format") ?? "" }
+            if read.format != "" { if format_problem(read.format, "$at.format") is .Some(p) { r.problems.push(p) } }
             if read.levels.len() > 0 && !(read.meaning is .None | .Some(.Ordered) | .Some(.Category)) {
                 r.problems.push(Problem { code: "wrong_meaning", at: "$at.levels", message: "only `ordered` and `category` have `levels`", suggest: "set `type` to `ordered`" })
             }
@@ -727,6 +758,7 @@ priv fn Reader.settings(mut r: Reader, node: std.json.DocNode, at: str) -> Setti
     out.y = r.place(node, at, "y")
     out.label = r.text(node, at, "label")
     out.side = r.choice<WordSide>(node, at, "side")
+    out.dashed = r.bool(node, at, "dashed")
     if out.color is .Some(name) { r.color(name, "$at.color") }
     out
 }
@@ -738,12 +770,16 @@ priv fn Reader.axis(mut r: Reader, node: std.json.DocNode, at: str) -> Axis {
 
 priv fn Reader.color_scale(mut r: Reader, node: std.json.DocNode) -> ColorScale {
     let at = "scales.color"
-    let out = ColorScale { values: Map.new() }
+    let out = ColorScale { values: Map.new(), dashed: [] }
     if !r.object(node, at, "color_scale") { return out }
     out.kind = r.choice<ScaleKind>(node, at, "type")
     out.domain = r.ends(node, at)
     out.reverse = r.bool(node, at, "reverse")
     if node.get("palette") is .Some(palette) { out.palette = r.palette(palette, "$at.palette") }
+    if node.get("dashed") is .Some(names) {
+        out.dashed = texts_of(names.to_value())
+        if out.dashed.len() == 0 { r.problems.push(Problem { code: "wrong_type", at: "$at.dashed", message: "this must be a list of the names whose lines are dashed", suggest: if names.is_str() { "[${names.encode()}]" } else { "[\"Budget\"]" } }) }
+    }
     if node.get("values") is .Some(values) {
         if !values.is_object() {
             r.problems.push(Problem { code: "wrong_type", at: "$at.values", message: "this must be an object with a color for each name", suggest: "{\"yes\": \"#0072b2\"}" })

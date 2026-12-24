@@ -99,6 +99,8 @@ pub struct Column {
     pub written: Vec<str>
     /// Where each name was before [[Column.reorder]], or empty. Names keep the colors of that order.
     pub first: Vec<u64>
+    /// How the spec wants its numbers written.
+    pub format: Option<Format>
 }
 
 /// The smallest and largest values in `rows`.
@@ -128,7 +130,7 @@ pub fn Table.column(t: Table, at: u64, field: Field) -> Column {
     let column = Column {
         name, meaning, guessed: field.meaning is .None && field.levels.len() == 0
         unit: if field.unit == "" && meaning is .Number { unit_in_name(t.names[at]) } else { field.unit.clone() }
-        values: Vec.with_capacity<f64>(t.rows), levels: field.levels.clone(), missing: 0, unreadable: 0, strays: [], written: [], first: []
+        values: Vec.with_capacity<f64>(t.rows), levels: field.levels.clone(), missing: 0, unreadable: 0, strays: [], written: [], first: [], format: read_format(field.format)
     }
     match meaning {
         .Number | .Count | .Fraction | .Percent | .Delta | .Year | .Rank => read_cells(mut column, t, at, { cell => read_number(cell) })

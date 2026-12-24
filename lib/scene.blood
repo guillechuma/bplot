@@ -12,6 +12,8 @@ pub enum Shape {
     Line { x1: f64, y1: f64, x2: f64, y2: f64, width: f64, color: u32 }
     /// Straight pieces with round corners, drawn in one go so that see-through lines don't show joints.
     Path { points: Vec<(f64, f64)>, width: f64, color: u32 }
+    /// A [[Shape.Path]] in dashes, which are 4 times as long as the line is wide, with gaps of 3 times.
+    Dashes { points: Vec<(f64, f64)>, width: f64, color: u32 }
     /// A filled shape with straight sides.
     Area { points: Vec<(f64, f64)>, fill: u32 }
     /// `x`, `y` is on the baseline. `angle` is in degrees, clockwise.

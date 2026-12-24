@@ -1,0 +1,38 @@
+{
+  "data": "visits.csv",
+  "query": "WITH days AS (SELECT day, sum(visits) AS visits FROM data GROUP BY day) SELECT day, 'Visits so far' AS series, sum(visits) OVER (ORDER BY day) AS total FROM days UNION ALL SELECT day, 'Even pace', 1.0 * sum(visits) OVER () * row_number() OVER (ORDER BY day) / count(*) OVER () FROM days",
+  "fields": {
+    "total": {
+      "format": "{,.0f}"
+    }
+  },
+  "aes": {
+    "x": "day",
+    "y": "total",
+    "color": "series"
+  },
+  "layers": [
+    {
+      "geom": "line"
+    },
+    {
+      "geom": "text"
+    }
+  ],
+  "scales": {
+    "color": {
+      "dashed": [
+        "Even pace"
+      ],
+      "values": {
+        "Even pace": "#6b7280"
+      }
+    }
+  },
+  "labels": {
+    "title": "Visits ran behind an even pace, and caught up in December",
+    "x": "",
+    "y": "Visits in all three cities"
+  },
+  "legend": "none"
+}

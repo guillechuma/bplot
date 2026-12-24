@@ -15,7 +15,7 @@ priv fn is_sound(p: Plot) -> bool {
             .Rect { x, y, w, h, .. } => is_near(p, x, y) && is_near(p, x + w, y + h) && w >= 0.0 && h >= 0.0
             .Circle { x, y, r, .. } => is_near(p, x, y) && r > 0.0 && r < 200.0
             .Line { x1, y1, x2, y2, width, .. } => is_near(p, x1, y1) && is_near(p, x2, y2) && width > 0.0
-            .Path { points, .. } | .Area { points, .. } => for (x, y) in points { if !is_near(p, x, y) { break false } } else { true }
+            .Path { points, .. } | .Dashes { points, .. } | .Area { points, .. } => for (x, y) in points { if !is_near(p, x, y) { break false } } else { true }
             .Text { x, y, .. } => is_near(p, x, y)
         }
         if !good { return false }

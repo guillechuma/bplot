@@ -49,7 +49,7 @@ pub fn draw(asked: Spec, move table: Table) -> Plot fails { Problems } {
     let any = usable[0].drawn.clone()
     for i in 1..usable.len() { if usable[i].drawn.len() > any.len() { any = usable[i].drawn.clone() } }
     resolve(mut spec, b, marks)
-    let art = Art { x: axis_plan(spec, b, marks, true), y: axis_plan(spec, b, marks, false), palette: palette_for(b, spec, any), sizes: sizes_for(b, any), marks: move marks }
+    let art = Art { x: axis_plans(spec, b, marks, true)?, y: axis_plans(spec, b, marks, false)?, palette: palette_for(b, spec, any), sizes: sizes_for(b, any), marks: move marks }
     let (scene, placed) = compose(spec, b, art)?
     let report = report_on(asked, spec, b, art, placed, usable, read, read_as)
     let unknown = missing_characters(scene)
@@ -149,6 +149,27 @@ priv fn reject(c: Column, side: Side, row: u64, any_place: bool) -> str {
 
 // ---- Axes
 
+/// Whether every panel has its own ends on an axis. Names, shares and chosen ends are the same in all.
+priv fn is_free(spec: Spec, b: Bound, is_x: bool) -> bool {
+    let facet = spec.facet.clone() ?? return false
+    let asked = facet.scales is .Some(.Free) || (if is_x { facet.scales is .Some(.FreeX) } else { facet.scales is .Some(.FreeY) })
+    let side = if is_x { b.x } else { b.y }
+    let shares = fills(spec) && (for u in b.layers { if u.flat == is_x { break true } } else { false })
+    asked && b.grid.count > 1 && !(side.holds is .Names) && side.domain is .None && !shares
+}
+
+/// The plan of an axis for each panel, or one when they share it.
+priv fn axis_plans(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> Vec<AxisPlan> fails { Problems } {
+    if is_free(spec, b, is_x) { return [axis_plan(spec, b, [m.only(p) for m in marks], is_x) for p in 0..b.grid.count] }
+    let facet = spec.facet.clone() ?? Facet {}
+    if b.grid.count > 1 && !is_free(spec, b, !is_x) && facet.scales is .Some(.Free) | .Some(.FreeX) | .Some(.FreeY) {
+        let (channel, side) = if facet.scales is .Some(.FreeX) { ("x", b.x) } else { ("y", b.y) }
+        let why = if side.holds is .Names { "the $channel axis holds names, which are the same in every panel" } else if side.domain is .Some(_) { "`scales.$channel.domain` sets the same ends for every panel" } else { "shares go from 0 to 100% in every panel" }
+        fail one(Problem { code: "wrong_facet", at: "facet.scales", message: "this changes nothing, because $why", suggest: if side.domain is .Some(_) { "remove `scales.$channel.domain`" } else { "leave out `scales`" } })
+    }
+    [axis_plan(spec, b, marks, is_x)]
+}
+
 /// Everything on one axis: names, or a range that holds every mark.
 priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPlan {
     let side = if is_x { b.x } else { b.y }
@@ -184,7 +205,9 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
     let axis = if is_x { spec.scales.x.clone() } else { spec.scales.y.clone() }
     let ticks: Vec<f64> = [place_of(t, side.holds is .Times, side.clock) for t in axis.ticks ?? []]
     for t in ticks { lo = lo.min(t); hi = hi.max(t) }
-    if lo > hi { lo = 0.0; hi = 1.0 }
+    // A panel of its own scale may have nothing in it.
+    let empty = lo > hi
+    if empty { lo = 0.0; hi = 1.0 }
     // Tiles fill their panel up to its edges.
     let (first, last) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
     let cut = if is_x { b.cut_x.clone() } else { b.cut_y.clone() }
@@ -213,10 +236,10 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
         fixed = true
     }
     AxisPlan {
-        names, is_names: side.names is .Some(_), ticks, signs: axis.signs ?? true, blank: is_density(spec, b, is_x) || (axis.ticks is .Some(_) && ticks.len() == 0)
+        names, is_names: side.names is .Some(_), ticks, signs: axis.signs ?? true, blank: empty || is_density(spec, b, is_x) || (axis.ticks is .Some(_) && ticks.len() == 0)
         range: Range {
             lo, hi, kind: side.kind, meaning: axis_meaning(spec, b, is_x), fixed, from_zero: bars
-            headroom: if words_past_bars { if is_x { 0.07 } else { 0.03 } } else { 0.0 }, reversed: side.reversed, whole: holds_whole(spec, b, is_x)
+            headroom: if words_past_bars { if is_x { 0.07 } else { 0.03 } } else { 0.0 }, reversed: side.reversed, whole: holds_whole(spec, b, is_x), format: axis_format(spec, b, is_x)
         }
     }
 }
@@ -278,6 +301,13 @@ priv fn axis_meaning(spec: Spec, b: Bound, is_x: bool) -> Meaning {
     if axis_column(b, spec, is_x) is .Some(c) { b.columns[c].meaning } else { .Count }
 }
 
+/// How the spec wants the numbers of an axis written. Counts and shares aren't numbers of its column.
+priv fn axis_format(spec: Spec, b: Bound, is_x: bool) -> Option<Format> {
+    let i = axis_layer(b, spec, is_x)
+    if b.layers[i].flat == is_x && !b.layers[i].tile && (fills(spec) || spec.layers[i].stat is .Some(.Count) | .Some(.Bin) | .Some(.Density)) { return .None }
+    b.columns[axis_column(b, spec, is_x)?].format.clone()
+}
+
 /// `Body mass (g)`, or `Mean body mass (g)` when it's worked out.
 priv fn axis_title(spec: Spec, b: Bound, is_x: bool) -> str {
     let i = axis_layer(b, spec, is_x)
@@ -325,7 +355,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
         if b.worked == .Some(i) { continue }
         let c = b.columns[i].clone()
         let levels = spec.fields.lookup(c.name) ?? Field.new(.None)
-        spec.fields.insert(c.name.clone(), Field { meaning: .Some(c.meaning), unit: c.unit.clone(), levels: levels.levels.clone() })
+        spec.fields.insert(c.name.clone(), Field { meaning: .Some(c.meaning), unit: c.unit.clone(), levels: levels.levels.clone(), format: levels.format.clone() })
     }
     if spec.size is .None { spec.size = .Some(natural_size(b)) }
     for i in 0..spec.layers.len() {
@@ -461,7 +491,7 @@ priv const LEAST_CONTRAST: f64 = 1.4
 priv const MOST_VALUES: u64 = 30
 
 priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, usable: Vec<UsableRows>, read: u64, read_as: Vec<Problem>) -> Report {
-    let scales: Vec<ScaleReport> = [axis_report("x", spec, b, placed.x, true), axis_report("y", spec, b, placed.y, false)]
+    let scales: Vec<ScaleReport> = [axis_report("x", spec, b, placed.xs, true), axis_report("y", spec, b, placed.ys, false)]
     let warnings: Vec<Problem> = []
     if b.color() is .Some(at) {
         let c = b.columns[at].clone()
@@ -470,7 +500,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         scales.push(ScaleReport {
             channel: "color", column: if b.worked is .Some(_) { "" } else { c.name.clone() }, title: spec.labels.color.clone() ?? "", meaning: c.meaning
             kind: if names { .Category } else if c.meaning.is_time() { .Time } else { art.palette.kind() }
-            domain: if names { .None } else { .Some(ends_of(c.meaning, lo, hi)) }, levels: c.levels.clone()
+            domain: if names { .None } else { .Some(ends_of(c.meaning, lo, hi)) }, domains: [], levels: c.levels.clone()
         })
         // Shades of a smooth scale never run out.
         let colors: Option<u64> = if art.palette.ramp is .Some(r) { if r.is_smooth() { .None } else { .Some(r.colors.len()) } } else if c.meaning.is_ordered() { .None } else { .Some(art.palette.look.many) }
@@ -486,7 +516,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     if b.size() is .Some(at) {
         let c = b.columns[at].clone()
         let (lo, hi) = rounded_ends(art.sizes.lo, art.sizes.hi)
-        scales.push(ScaleReport { channel: "size", column: c.name.clone(), title: spec.labels.size.clone() ?? "", meaning: c.meaning, kind: .Linear, domain: .Some(ends_of(c.meaning, lo, hi)), levels: [] })
+        scales.push(ScaleReport { channel: "size", column: c.name.clone(), title: spec.labels.size.clone() ?? "", meaning: c.meaning, kind: .Linear, domain: .Some(ends_of(c.meaning, lo, hi)), domains: [], levels: [] })
     }
     let rows = count_rows(usable, read)
     let lost: u64 = read - rows.drawn
@@ -587,14 +617,17 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     }
 }
 
-priv fn axis_report(channel: str, spec: Spec, b: Bound, s: Scale, is_x: bool) -> ScaleReport {
+priv fn axis_report(channel: str, spec: Spec, b: Bound, panels: Vec<Scale>, is_x: bool) -> ScaleReport {
+    let s = panels[0].clone()
+    let free = is_free(spec, b, is_x)
     let column = axis_column(b, spec, is_x)
     let meaning = axis_meaning(spec, b, is_x)
     let (lo, hi) = rounded_ends(s.lo, s.hi)
     ScaleReport {
         channel: channel.clone(), column: if column is .Some(c) { b.columns[c].name.clone() } else { "" }
         title: (if is_x { spec.labels.x.clone() } else { spec.labels.y.clone() }) ?? "", meaning, kind: s.kind
-        domain: if s.kind is .Category { .None } else { .Some(ends_of(meaning, lo, hi)) }
+        domain: if s.kind is .Category || free { .None } else { .Some(ends_of(meaning, lo, hi)) }
+        domains: if !free { [] } else { [{ let (a, z) = rounded_ends(panels[i].lo, panels[i].hi); PanelEnds { panel: panel_name(b.grid, i), domain: ends_of(meaning, a, z) } } for i in 0..panels.len()] }
         levels: if s.kind is .Category { tick_labels(s) } else { [] }
     }
 }

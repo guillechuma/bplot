@@ -1,0 +1,116 @@
+/// How a spec wants the numbers of a column written, such as `€{,.0f}`.
+namespace bplot
+
+/// A format in parts. The number goes between `before` and `after`.
+pub struct Format {
+    before: str
+    after: str
+    /// Whether numbers above zero have a plus sign.
+    plus: bool
+    commas: bool
+    /// None for as many as the numbers need.
+    decimals: Option<u8>
+    kind: FormatKind
+}
+
+@derive(Copy, Eq)
+priv enum FormatKind {
+    Plain
+    /// 0.15 as `15%`.
+    Percent
+    /// 12500 as `12.5K`.
+    Short
+}
+
+priv const SHORT_UNITS: [(f64, str); 4] = [(1.0e12, "T"), (1.0e9, "B"), (1.0e6, "M"), (1.0e3, "K")]
+
+/// Reads words around one `{}`, which holds the same as in Python and D3: `+`, `,`, `.2` and then `f`, `%`
+/// or `s`, all optional. None when it's something else.
+pub fn read_format(text: str) -> Option<Format> {
+    let bytes: [u8] = text
+    let open = text.find("{") ?? return .None
+    let close = text.find("}") ?? return .None
+    if close < open || text[open + 1..text.len()].contains("{") || text[close + 1..text.len()].contains("}") { return .None }
+    let out = Format { before: text[0..open].clone(), after: text[close + 1..text.len()].clone(), plus: false, commas: false, decimals: .None, kind: .Plain }
+    let i = open + 1
+    if bytes[i] == ':' { i += 1 }
+    if bytes[i] == '+' { out.plus = true; i += 1 }
+    if bytes[i] == ',' { out.commas = true; i += 1 }
+    if bytes[i] == '.' {
+        let start = i + 1
+        i = start
+        while bytes[i] >= '0' && bytes[i] <= '9' { i += 1 }
+        let digits = std.num.parse_u64(text[start..i]) ?? return .None
+        if digits > 10 { return .None }
+        out.decimals = .Some(digits.to_u8())
+    }
+    if bytes[i] == 'f' { i += 1 } else if bytes[i] == '%' { out.kind = .Percent; i += 1 } else if bytes[i] == 's' { out.kind = .Short; i += 1 }
+    if i == close { .Some(out) } else { .None }
+}
+
+/// The problem with a format, if it has one.
+priv fn format_problem(text: str, at: str) -> Option<Problem> {
+    if read_format(text) is .Some(_) { return .None }
+    // D3 and spreadsheets have no braces around the number.
+    let bytes: [u8] = text
+    let start: u64 = 0
+    while start < bytes.len() && !(bytes[start] is '+' | ',' | '.') { start += 1 }
+    let braced = "${text[0..start]}{${text[start..text.len()]}}"
+    .Some(Problem {
+        code: "bad_format", at: at.clone()
+        message: "`$text` isn't a format. The number goes in braces, with what it needs: `,` for commas, `.2f` for two decimals, `.0%` for 0.15 as 15%, `s` for 1.5M, and `+` for plus signs"
+        suggest: if start < text.len() && read_format(braced) is .Some(_) { braced } else { "€{,.0f}" }
+    })
+}
+
+/// Writes numbers that are read together. `exact` is for ticks, which are round, so all their digits
+/// matter. NaN becomes no words at all.
+pub fn Format.texts(f: Format, xs: Vec<f64>, exact: bool) -> Vec<str> {
+    let shares: f64 = if f.kind is .Percent { 100.0 } else { 1.0 }
+    let decimals: u8 = f.decimals ?? 0
+    if f.decimals is .None && !(f.kind is .Short) {
+        for x in xs { if !x.is_nan() { decimals = std.num.max(decimals, needed(x * shares, exact)) } }
+    }
+    let out: Vec<str> = []
+    for x in xs {
+        if x.is_nan() { out.push(""); continue }
+        let (part, letter): (f64, str) = (x.abs() * shares, "")
+        if f.kind is .Short {
+            // 999,950 is closer to 1M than to 999.9K.
+            for (unit, name) in SHORT_UNITS { if x.abs() >= 0.9995 * unit { part = x.abs() / unit; letter = name.clone(); break } }
+        }
+        let digits = std.text.fmt_f64_fixed(part, (if f.kind is .Short { f.decimals ?? needed(part, exact) } else { decimals }).to_u64())
+        let zero = (std.num.parse_f64(digits) ?? 0.0) == 0.0
+        let sign = if zero { "" } else if x < 0.0 { "−" } else if f.plus { "+" } else { "" }
+        let number = "${if f.commas { with_commas(digits) } else { digits }}$letter${if f.kind is .Percent { "%" } else { "" }}"
+        // `−€20`, but `CHF −20`.
+        out.push(if has_letters(f.before) { "${f.before}$sign$number${f.after}" } else { "$sign${f.before}$number${f.after}" })
+    }
+    out
+}
+
+/// The decimals that `x` needs: all of a tick's, and three digits in all of a value.
+priv fn needed(x: f64, exact: bool) -> u8 {
+    if exact { return std.num.min(step_decimals(x), 10) }
+    if x == x.floor() || x.abs() >= 1000.0 { return 0 }
+    let digits = (2.0 - x.abs().log10().floor()).max(1.0).min(10.0)
+    step_decimals(std.num.parse_f64(std.text.fmt_f64_fixed(x, digits.to_u64())) ?? x)
+}
+
+priv fn has_letters(text: str) -> bool {
+    let bytes: [u8] = text
+    for b in bytes { if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' { break true } } else { false }
+}
+
+/// `12,500.5` from `12500.5`.
+priv fn with_commas(digits: str) -> str {
+    let whole = digits.find(".") ?? digits.len()
+    let out = ""
+    let i: u64 = 0
+    while i < whole {
+        if i > 0 && (whole - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+        i += 1
+    }
+    "$out${digits[whole..digits.len()]}"
+}

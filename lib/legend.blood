@@ -13,6 +13,8 @@ struct Palette {
     log: bool
     diverging: bool
     reversed: bool
+    /// Which names have dashed lines.
+    dashed: Vec<bool>
     look: Look
     /// The palette the spec asks for, and the part of it to use.
     ramp: Option<Ramp>
@@ -20,13 +22,14 @@ struct Palette {
 }
 
 priv fn palette_for(b: Bound, spec: Spec, rows: [u64]) -> Palette {
-    let out = Palette { column: b.color(), names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: spec.scales.color.reverse ?? false, look: spec.look(), ramp: .None, part: (0.0, 1.0) }
+    let out = Palette { column: b.color(), names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: spec.scales.color.reverse ?? false, dashed: [], look: spec.look(), ramp: .None, part: (0.0, 1.0) }
     let at = out.column ?? return out
     let c = b.columns[at].clone()
     out.ramp = out.look.ramp(spec.scales.color)
     if out.ramp is .Some(r) { out.part = out.look.visible(r, c.meaning.is_names()) }
     if c.meaning.is_names() {
         out.names = true
+        out.dashed = [spec.scales.color.dashed.contains(l) for l in c.levels]
         let n = c.levels.len()
         for i in 0..n {
             // Sorting moves names, but each keeps its color, so that it has the same one in every plot.
@@ -67,6 +70,9 @@ fn Palette.of(p: Palette, x: f64) -> u32 {
     let k = p.kind()
     p.along((k.even(x) - k.even(p.lo)) / (k.even(p.hi) - k.even(p.lo)))
 }
+
+/// Whether the lines of a color are dashed. A layer's own setting decides for all of its lines.
+fn Palette.dashes(p: Palette, layer: Layer, x: f64) -> bool { layer.set.dashed ?? (layer.set.color is .None && p.names && !x.is_nan() && p.dashed[x.to_u64()]) }
 
 fn Palette.along(p: Palette, share: f64) -> u32 {
     let at = if p.reversed { 1.0 - share } else { share }
@@ -125,6 +131,8 @@ struct Legend {
     swatch: Swatch
     /// Name and color, for names.
     entries: Vec<(str, u32)>
+    /// Which of them have dashed lines.
+    dashed: Vec<bool>
     bar: Option<Scale>
     palette: Palette
     size_title: str
@@ -149,7 +157,7 @@ priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, s
     let sideways = spec.legend is .Top | .Bottom
     let most_width = if sideways { room * 0.5 } else { 0.28 * room }
     let out = Legend {
-        place: spec.legend, width: 0.0, height: 0.0, title: "", swatch: .Dot, entries: [], bar: .None, palette: palette.clone()
+        place: spec.legend, width: 0.0, height: 0.0, title: "", swatch: .Dot, entries: [], dashed: [], bar: .None, palette: palette.clone()
         size_title: "", sizes: [], spots: [], lower: 0.0
     }
     if spec.legend is .None { return out }
@@ -161,7 +169,9 @@ priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, s
             if spec.layers[i].geom is .Bar | .Tile | .Box | .Density { out.swatch = .Box }
             if !(spec.layers[i].geom is .Line | .Dash | .Trend | .Range) && !b.layers[i].ends { dashes = false }
         }
-        if dashes { out.swatch = .Dash }
+        // A dot can't show which lines are dashed.
+        if dashes || (out.swatch is .Dot && palette.dashed.contains(true)) { out.swatch = .Dash }
+        out.dashed = palette.dashed.clone()
         if palette.names {
             let levels = b.columns[c].levels.clone()
             let shown = std.num.min(levels.len(), MOST_ENTRIES)
@@ -174,13 +184,13 @@ priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, s
         } else {
             let meaning = b.columns[c].meaning
             let kind: ScaleKind = if palette.log { .Log } else if meaning.is_time() { .Time } else { .Linear }
-            let range = Range { lo: palette.lo, hi: palette.hi, kind, meaning, fixed: true }
+            let range = Range { lo: palette.lo, hi: palette.hi, kind, meaning, fixed: true, format: b.columns[c].format.clone() }
             out.bar = .Some(if sideways { fit_ticks(range, BAR_LENGTH, 4) } else { range.scale(5) })
         }
     }
     if b.size() is .Some(c) {
         out.size_title = fitted(spec.labels.size ?? "", AXIS_TITLE, .Semibold, most_width)
-        let s = Range { lo: sizes.lo, hi: if sizes.hi > sizes.lo { sizes.hi } else { sizes.lo + 1.0 }, meaning: b.columns[c].meaning, fixed: true }.scale(3)
+        let s = Range { lo: sizes.lo, hi: if sizes.hi > sizes.lo { sizes.hi } else { sizes.lo + 1.0 }, meaning: b.columns[c].meaning, fixed: true, format: b.columns[c].format.clone() }.scale(3)
         for t in s.ticks { out.sizes.push((t.label.clone(), sizes.radius(t.value))) }
     }
     if sideways { out.flow(room) } else { out.stack() }
@@ -235,15 +245,21 @@ priv fn heading(x: f64, y: f64, text: str, color: u32) -> Shape {
 }
 
 /// Draws a swatch in the row that starts at `x`, `y`.
-priv fn draw_swatch(kind: Swatch, x: f64, y: f64, color: u32, mut shapes: Vec<Shape>) {
+priv fn draw_swatch(kind: Swatch, x: f64, y: f64, color: u32, dashed: bool, mut shapes: Vec<Shape>) {
     let middle = y + ROW / 2.0
     if color == 0 { return }
+    if dashed && kind is .Dash {
+        for from in [x - 1.0, x + 7.5] { shapes.push(.Line { x1: from, y1: middle, x2: from + 5.5, y2: middle, width: 3.0, color }) }
+        return
+    }
     shapes.push(match kind {
         .Dot => .Circle { x: x + 5.0, y: middle, r: 5.0, fill: color, edge: 0.0 }
         .Dash => .Line { x1: x - 1.0, y1: middle, x2: x + 13.0, y2: middle, width: 3.0, color }
         .Box => .Rect { x, y: middle - 5.5, w: 11.0, h: 11.0, fill: color }
     })
 }
+
+priv fn Legend.is_dashed(l: Legend, i: u64) -> bool { i < l.dashed.len() && l.dashed[i] }
 
 /// Draws the legend with its top left corner at `x`, `y`. `tall` is the height of the panels.
 fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
@@ -254,7 +270,7 @@ fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
         if l.title.len() > 0 { shapes.push(heading(x, y + l.lower + ROW / 2.0 + AXIS_TITLE * font.CAP_HEIGHT / 2.0, l.title, ink)) }
         for i in 0..l.entries.len() {
             let (dx, dy) = (l.spots[i].0, l.spots[i].1 + l.lower)
-            draw_swatch(l.swatch, x + dx, y + dy, l.entries[i].1, mut shapes)
+            draw_swatch(l.swatch, x + dx, y + dy, l.entries[i].1, l.is_dashed(i), mut shapes)
             shapes.push(text(x + dx + SWATCH, y + dy + ROW / 2.0 + half, l.entries[i].0, TICK, ink))
         }
         if l.bar is .Some(s) {
@@ -285,8 +301,9 @@ fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
         shapes.push(heading(x, y + AXIS_TITLE * 0.8, l.title, ink))
         y += AXIS_TITLE + 10.0
     }
-    for (label, color) in l.entries {
-        draw_swatch(l.swatch, x, y, color, mut shapes)
+    for i in 0..l.entries.len() {
+        let (label, color) = l.entries[i].clone()
+        draw_swatch(l.swatch, x, y, color, l.is_dashed(i), mut shapes)
         shapes.push(text(x + SWATCH, y + ROW / 2.0 + half, label, TICK, ink))
         y += ROW
     }

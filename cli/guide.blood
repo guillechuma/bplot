@@ -92,14 +92,16 @@ priv const CHARTS: str = """
 | The same around a line, as a shaded area | `range` before `line` |
 | The area under a line | the same, with `low` from a column of zeros: `SELECT day, total, 0 AS zero FROM data` |
 | A period or a stretch of an axis | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
-| A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}`, or a date such as `"x": "2025-09-15"` |
+| A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}`, or a date such as `"x": "2025-09-15"`. `"dashed": true` works too |
+| A plan or a forecast beside real numbers | `line`, with `"scales": {"color": {"dashed": ["Plan"]}}` |
 | Values on bars or tiles, or the medians of boxes | `text` after them, with nothing else |
 | Totals of stacked bars | `text` after `bar`, with `"stat": "sum", "set": {"color": "ink"}` |
 | Names on points | `text` after `point`, with `aes.label` |
 | A note | `text` with `"set": {"x": 5, "y": 20, "label": "Sale starts"}` |
 | A number for each pair of names, dates or steps (a heatmap) | `tile`, with the number as `color` |
 | Where thousands of points are | `tile` with only `x` and `y`, which counts the rows in each place |
-| Many groups at once | `facet`. All panels share the same axes. When their sizes differ a lot, plot each as a share of its own largest value, worked out in `query` |
+| Many groups at once | `facet`. All panels share the same axes, so that they can be compared |
+| Panels in different units, or of very different sizes | `facet` with `"scales": "free_y"`, or `free_x` or `free`. Say in a subtitle that the scales differ |
 
 """
 
@@ -155,6 +157,9 @@ priv const STYLE: str = """
   A date column marked `month` or `weekday` is grouped by it, with all years together.
 - **Units:** `{"mass": {"type": "number", "unit": "kg"}}` adds the unit to the axis title. A title you
   write in `labels` is used as it is.
+- **Number formats:** `{"euros": {"format": "€{,.0f}"}}` writes `€20,000` on axes, marks and legends. The number goes in
+  the braces, as in Python: `{,}` adds commas, `{.2f}` keeps two decimals, `{.0%}` shows 0.15 as 15%, `{.1s}` shows
+  1500000 as 1.5M, and `{+.1f}` adds plus signs. Without one, numbers get the decimals they need.
 - **Dates** in a spec are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`. Files can also
   have `25/12/2024`, and semicolons with decimal commas. `describe` says how it read them, and a `query`
   gets the dates year first and the numbers with points.
@@ -287,7 +292,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 32] = [
+pub const RECIPES: [Recipe; 34] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -477,6 +482,25 @@ pub const RECIPES: [Recipe; 32] = [
     {"geom": "line", "stat": "mean", "set": {"size": 3.5}}
   ],
   "labels": {"title": "The mean of three cities"}
+}"## }
+    Recipe { name: "pace", about: "A running total against a dashed line, with commas in the numbers", spec: r##"{
+  "data": "visits.csv",
+  "query": "WITH days AS (SELECT day, sum(visits) AS visits FROM data GROUP BY day) SELECT day, 'Visits so far' AS series, sum(visits) OVER (ORDER BY day) AS total FROM days UNION ALL SELECT day, 'Even pace', 1.0 * sum(visits) OVER () * row_number() OVER (ORDER BY day) / count(*) OVER () FROM days",
+  "fields": {"total": {"format": "{,.0f}"}},
+  "aes": {"x": "day", "y": "total", "color": "series"},
+  "layers": [{"geom": "line"}, {"geom": "text"}],
+  "scales": {"color": {"dashed": ["Even pace"], "values": {"Even pace": "#6b7280"}}},
+  "labels": {"title": "Visits ran behind an even pace, and caught up in December", "x": "", "y": "Visits in all three cities"},
+  "legend": "none"
+}"## }
+    Recipe { name: "own-scales", about: "Panels with a scale each, for numbers in different units", spec: r##"{
+  "data": "penguins.csv",
+  "query": "SELECT species, 'Body mass (g)' AS measure, body_mass_g AS value FROM data UNION ALL SELECT species, 'Flipper length (mm)', flipper_length_mm FROM data UNION ALL SELECT species, 'Bill length (mm)', bill_length_mm FROM data",
+  "aes": {"x": "species", "y": "value", "color": "species"},
+  "layers": [{"geom": "box"}],
+  "facet": {"wrap": "measure", "scales": "free_y"},
+  "labels": {"title": "Gentoo penguins are the largest, but not in bill length", "subtitle": "Each panel has its own scale", "x": "", "y": ""},
+  "legend": "none"
 }"## }
     Recipe { name: "panels", about: "The same plot for each value of a column", spec: r##"{
   "data": "penguins.csv",

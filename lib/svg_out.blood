@@ -124,6 +124,14 @@ priv fn push_shape(mut out: std.bytes.Bytes, shape: Shape, paper: u32) {
             attribute(mut out, "stroke-width", width)
             out.push_str("/>\n")
         }
+        .Dashes { points, width, color } => {
+            out.push_str("<polyline")
+            corners(mut out, points)
+            out.push_str(" fill=\"none\" stroke-linejoin=\"round\" stroke-dasharray=\"${short(DASH * width)} ${short(DASH_GAP * width)}\"")
+            paint(mut out, "stroke", color)
+            attribute(mut out, "stroke-width", width)
+            out.push_str("/>\n")
+        }
         .Area { points, fill } => {
             out.push_str("<polygon")
             corners(mut out, points)

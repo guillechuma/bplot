@@ -93,11 +93,13 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("y", .Place, "The same for the y axis")
             key("label", .Text, "Words, for `rule`, `band` and `text`")
             key("side", .Names { names: cli.Value.choices<WordSide>() }, "Where `text` goes, seen from what it labels. Chosen to fit if left out")
+            key("dashed", .Bool, "Whether a `line`, `trend` or `rule` is dashed")
         ]
         "field" => [
             key("type", .Names { names: cli.Value.choices<Meaning>() }, "What the column means")
             key("unit", .Text, "Shown in the axis title")
             key("levels", .TextList, "All the names, in order, for `ordered` and `category`")
+            key("format", .Text, "How its numbers are written on axes, marks and legends: `€{,.0f}`, `{.1f} km`, `{.0%}` for 0.15 as 15%, or `{.1s}` for 1.5M")
         ]
         "scales" => [
             key("x", part("axis"), "The x axis")
@@ -118,12 +120,14 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("reverse", .Bool, "Swap light and dark")
             key("palette", .Palette, "Other colors than the usual ones: ${listed(palette_names())}, or a list such as `[\"#0072b2\", \"#e69f00\"]`. `bplot guide themes` says what each is for")
             key("values", .ColorMap, "A color for each name: `{\"yes\": \"#0072b2\"}`. Names left out get theirs from the palette")
+            key("dashed", .TextList, "The names whose lines are dashed: `[\"Budget\"]`")
         ]
         "facet" => [
             key("wrap", .Column, "One panel for each value, in rows that wrap")
             key("columns", .Whole { lo: 1, hi: 20 }, "Panels in each row, with `wrap`")
             key("rows", .Column, "One row of panels for each value")
             key("cols", .Column, "One column of panels for each value")
+            key("scales", .Names { names: [n.clone() for n in FACET_SCALES] }, "`free` gives every panel its own ends on both axes, and `free_x` or `free_y` on one. `shared` if left out, which lets readers compare panels")
         ]
         "theme" => [
             key("base", .ThemeName, "The theme to start from, or a theme file. `light` if left out")

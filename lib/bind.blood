@@ -247,6 +247,9 @@ priv fn Binder.column(mut k: Binder, name: str, at: str) -> Option<u64> {
             }
         }
     }
+    if field.format != "" && (!column.meaning.is_numeric() || column.meaning is .Duration) {
+        k.add(Problem { code: "wrong_meaning", at: "fields.$name.format", message: "only numbers have a format, and `$name` holds ${if column.meaning is .Duration { "durations" } else { holds_of(column.meaning).name() }}" })
+    }
     if column.strays.len() > 0 {
         k.add(Problem { code: "unknown_level", at: "fields.$name.levels", message: "`$name` also has ${listed(column.strays)}", suggest: closest(column.strays[0], column.levels) })
         return .None
@@ -611,11 +614,19 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
     let picked: Option<u64> = .None
     for u in layers { if u.color is .Some(c) { picked = .Some(c) } }
     if picked is .None { for u in layers { if u.tile { fits_numbers(scale, "the number of rows", mut k); return } } }
-    let c = picked ?? return if scale != (ColorScale { values: Map.new() }) { k.add(Problem { code: "unused_channel", at: "scales.color", message: "no layer has a color column", suggest: "add `aes.color`" }) }
+    let c = picked ?? return if scale != (ColorScale { values: Map.new(), dashed: [] }) { k.add(Problem { code: "unused_channel", at: "scales.color", message: "no layer has a color column", suggest: "add `aes.color`" }) }
     let (name, levels, names) = (k.columns[c].name.clone(), k.columns[c].levels.clone(), k.columns[c].meaning.is_names())
     for level in scale.values.keys() {
         if !names { k.add(Problem { code: "wrong_scale", at: "scales.color.values", message: "`$name` doesn't hold names" }); break }
         if !levels.contains(level) { k.add(Problem { code: "unknown_level", at: "scales.color.values.$level", message: "`$name` has no value `$level`. It has ${listed(levels)}", suggest: closest(level, levels) }) }
+    }
+    if scale.dashed.len() > 0 {
+        let lines = for i in 0..layers.len() { if spec.layers[i].geom is .Line | .Trend && layers[i].color is .Some(_) { break true } } else { false }
+        if !names || !lines { k.add(Problem { code: "wrong_scale", at: "scales.color.dashed", message: if names { "only a `line` or a `trend` can be dashed" } else { "`$name` doesn't hold names" } }) }
+        for i in 0..scale.dashed.len() {
+            let level = scale.dashed[i].clone()
+            if names && !levels.contains(level) { k.add(Problem { code: "unknown_level", at: "scales.color.dashed[$i]", message: "`$name` has no value `$level`. It has ${listed(levels)}", suggest: closest(level, levels) }) }
+        }
     }
     if !names { fits_numbers(scale, "`$name`", mut k) }
     if names && (scale.kind is .Some(_) || scale.domain is .Some(_)) { k.add(Problem { code: "wrong_scale", at: "scales.color", message: "`$name` holds names, so its colors have no `type` or `domain`", suggest: "use `values`" }) }

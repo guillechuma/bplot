@@ -1,0 +1,33 @@
+/// How numbers are written with a format from the spec.
+namespace bplot
+
+priv fn written_as(format: str, xs: Vec<f64>) -> Vec<str> { if read_format(format) is .Some(f) { f.texts(xs, false) } else { ["bad"] } }
+
+test "a format puts words, commas, decimals and signs around numbers" {
+    assert written_as("€{,.0f}", [20000.4, -1234.0, 0.2]) == ["€20,000", "−€1,234", "€0"]
+    assert written_as("{:,.2f} km", [1234567.891, 0.0]) == ["1,234,567.89 km", "0.00 km"]
+    assert written_as("{+.1f}", [2.0, -2.0, 0.0]) == ["+2.0", "−2.0", "0.0"] && written_as("CHF {.0f}", [-20.0]) == ["CHF −20"]
+    assert written_as("{.1%}", [0.153, 1.0]) == ["15.3%", "100.0%"] && written_as("{}", [std.f64.NAN]) == [""]
+    // Without decimals, numbers get the same few that the longest one needs.
+    assert written_as("{,}", [1500.0, 2.25]) == ["1,500.00", "2.25"] && written_as("{,}", [999.0, 1000.0]) == ["999", "1,000"]
+}
+
+test "short units follow the size of each number" {
+    assert written_as("€{.1s}", [950.0, 12500.0, 1500000.0, 2.0e9, 3.0e12]) == ["€950.0", "€12.5K", "€1.5M", "€2.0B", "€3.0T"]
+    assert written_as("{.0s}", [999950.0, -40000.0, 0.0]) == ["1M", "−40K", "0"] && written_as("{s}", [12500.0, 3.0e6]) == ["12.5K", "3M"]
+}
+
+test "what isn't a format is refused with one that is" {
+    for text in ["", "€", "{", "}{", "{}{}", "{.f}", "{.11f}", "{x}", "{.2f", "{,,}"] { assert read_format(text) is .None }
+    let money = hint_for("$$,.2f")
+    assert money == "$${,.2f}" && hint_for(".1%") == "{.1%}" && hint_for("euros") == "€{,.0f}"
+}
+
+priv fn hint_for(text: str) -> str { if format_problem(text, "at") is .Some(p) { p.suggest.clone() } else { "" } }
+
+test "ticks that a format would make look the same are left out" {
+    let ends = Range { lo: 0.0, hi: 2.0, fixed: true, format: read_format("{.0f}") }
+    assert tick_labels(ends.scale(8)) == ["0", "1", "2"]
+    let fine = Range { lo: 0.0, hi: 0.3, fixed: true, format: read_format("{}") }
+    assert tick_labels(fine.scale(3)) == ["0.0", "0.1", "0.2", "0.3"]
+}

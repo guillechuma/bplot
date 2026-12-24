@@ -52,7 +52,6 @@ priv const SMALLEST: f64 = 1.0e-320
 priv const PADDING: f64 = 0.04
 
 /// What a number or time scale has to fit.
-@derive(Copy)
 pub struct Range {
     pub lo: f64
     pub hi: f64
@@ -68,6 +67,8 @@ pub struct Range {
     pub reversed: bool = false
     /// Whether every value is whole, so that ticks between whole numbers would mean nothing.
     pub whole: bool = false
+    /// How the spec wants its numbers written.
+    pub format: Option<Format> = .None
 }
 
 pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
@@ -78,17 +79,23 @@ pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
         .Linear | .Category => linear_ticks(lo, hi, r.meaning, r.whole, most_ticks)
     }
     let labels = [t.label.clone() for t in ticks]
-    match_commas(mut labels)
+    if r.format is .Some(f) {
+        labels = f.texts([t.value for t in ticks], true)
+        // Ticks that a format rounds to the same number would mislead.
+        let same = for i in 1..labels.len() { if labels[i] == labels[i - 1] { break true } } else { false }
+        if same && most_ticks > 1 { return r.scale(most_ticks - 1) }
+    } else { match_commas(mut labels) }
     for i in 0..ticks.len() { ticks[i].label = labels[i].clone() }
     Scale { kind: r.kind, lo, hi, reversed: r.reversed, ticks: move ticks }
 }
 
 /// Ticks at chosen places.
-pub fn chosen_ticks(places: Vec<f64>, meaning: Meaning, times: bool) -> Vec<Tick> {
+pub fn chosen_ticks(places: Vec<f64>, meaning: Meaning, times: bool, format: Option<Format>) -> Vec<Tick> {
     let at = places.clone()
     std.slice.sort_f64(mut at)
     at.dedup()
     if times { return chosen_time_ticks(at) }
+    if format is .Some(f) { let labels = f.texts(at, true); return [Tick { value: at[i], label: labels[i].clone() } for i in 0..at.len()] }
     let shown = if meaning is .Fraction { 100.0 } else { 1.0 }
     let decimals: u8 = 0
     for x in at { decimals = std.num.max(decimals, std.num.min(step_decimals(x * shown), 10)) }

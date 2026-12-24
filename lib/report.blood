@@ -27,7 +27,16 @@ pub struct ScaleReport {
     @std.Json(rename: "type") pub kind: ScaleKind
     /// The two ends. Dates are text.
     @std.Json(omit_empty) pub domain: Option<Vec<std.json.Value>> = .None
+    /// The ends in each panel, when they differ.
+    @std.Json(omit_empty) pub domains: Vec<PanelEnds>
     @std.Json(omit_empty) pub levels: Vec<str>
+}
+
+/// The two ends of an axis in one panel.
+@derive(Eq, Show, std.Json)
+pub struct PanelEnds {
+    pub panel: str
+    pub domain: Vec<std.json.Value>
 }
 
 /// One value the plot worked out, such as the height of a bar.

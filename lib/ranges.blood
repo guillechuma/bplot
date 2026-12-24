@@ -146,7 +146,8 @@ priv fn past_ranges(m: Marks, others: Vec<Marks>, spec: Spec) -> Vec<f64> {
 
 /// Draws lines with a short stroke at both ends. Returns how many leave the panel.
 priv fn draw_ranges(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool, constant: Option<u32>, mut shapes: Vec<Shape>) -> u64 {
-    let (s, value) = if flat { (f.y.clone(), f.x.clone()) } else { (f.x.clone(), f.y.clone()) }
+    let s = if flat { f.ys[0].clone() } else { f.xs[0].clone() }
+    let values = f.values(flat)
     let room = if flat { f.panels[0].h } else { f.panels[0].w }
     let tight = squeeze_beside(spec, m, f, flat)
     let width = layer.set.size ?? 2.0
@@ -158,6 +159,7 @@ priv fn draw_ranges(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Lay
     let cut: u64 = 0
     for i in 0..m.to.len() {
         if m.from[i].is_nan() { continue }
+        let value = values[m.panel_of(i)].clone()
         let (whole_low, whole_high) = (value.contains(m.from[i]), value.contains(m.to[i]))
         if !whole_low || !whole_high { cut += 1 }
         if m.to[i] < value.lo || m.from[i] > value.hi { continue }
@@ -165,7 +167,7 @@ priv fn draw_ranges(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Lay
         let (x0, y0, x1, y1) = bar_box(m, i, f, flat, tight)
         let middle = if flat { (y0 + y1) / 2.0 } else { (x0 + x1) / 2.0 }
         if middle < (if flat { p.y } else { p.x }) - 0.01 || middle > (if flat { p.y + p.h } else { p.x + p.w }) + 0.01 { continue }
-        let ends = [if flat { p.x + p.w * f.x.share(v.max(value.lo).min(value.hi)) } else { p.y + p.h * f.y.depth(v.max(value.lo).min(value.hi)) } for v in [m.from[i], m.to[i]]]
+        let ends = [if flat { p.x + p.w * value.share(v.max(value.lo).min(value.hi)) } else { p.y + p.h * value.depth(v.max(value.lo).min(value.hi)) } for v in [m.from[i], m.to[i]]]
         let color = faded(constant ?? palette.of(m.color[i]), layer.set.opacity ?? 1.0)
         // An end outside the panel has no stroke, so that it doesn't look like the end.
         shapes.push(stroke_across(flat, middle, ends[0], middle, ends[1], width, color))

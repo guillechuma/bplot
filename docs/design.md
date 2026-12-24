@@ -68,7 +68,7 @@ Only `data`, `aes` and `layers` are required.
 | `aes` | Column for each channel: `x`, `y`, `color`, `size`, `group`, `label` |
 | `layers` | What to draw, bottom first. Each layer can have its own `aes`, `set`, `stat` and `position` |
 | `scales` | For `x` and `y`: `type` (such as `log`), `domain`, `reverse`, `sort`. For `color`: `type`, `domain`, `reverse`, `values` |
-| `facet` | `wrap` with one column and optionally `columns`, or `rows` and `cols` |
+| `facet` | `wrap` with one column and optionally `columns`, or `rows` and `cols`. `scales` gives panels their own ends |
 | `labels` | `title`, `subtitle`, `caption`, and a name for any channel |
 | `legend` | `right`, `bottom`, `top` or `none` |
 | `theme` | `light` or `dark` |
@@ -293,6 +293,11 @@ I found no statistics library, so means, medians, bins and later smoothing are o
   for color-blind readers on its background. Names of lines and numbers on bars are checked for contrast.
 - `ink` is a color name for the theme's words, so a spec works in both themes. A chosen color that almost
   disappears into the background is a warning.
+- A number format belongs to a column in `fields`, not to an axis, so axes, marks and legends can't disagree. It has
+  the syntax of Python and D3, which models already know, in braces so that words can go around it.
+- Lines are dashed or not. Names that are dashed go in `scales.color`, so the legend shows them without a channel and
+  a legend of their own.
+- Panels with `free` scales each show their own numbers, and the report lists the ends of each. Names stay shared.
 - A theme has five parts: `base`, `paper`, `ink`, `grid` and `colors`. The rest are shades between `paper` and `ink`,
   so a theme can't end up with, say, an axis that suits another background. A theme file holds the same parts. The
   caller reads it, like the data, and puts its parts in the spec before drawing.
@@ -315,7 +320,7 @@ Text is the hardest part, because layout needs to know how wide it is.
 - **SVG text stays text,** so it can be selected and edited. The SVG names OpenMono Nerd with monospace fallbacks, and
   layout leaves some slack in case the viewer uses another one.
 - **PNG shapes** are drawn with the `svg` package's fill and stroke functions. We clip lines at the panel
-  edge ourselves, because it doesn't. There are no dashed lines yet.
+  edge ourselves, because it doesn't. It has no dashed lines either, so we cut those into pieces.
 - **Not at first:** kerning, and scripts that need shaping, such as Arabic and Hindi. Characters missing
   from the font are reported as a warning.
 
@@ -342,7 +347,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 1. One plot, end to end (done) | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
 | 2. First version (done) | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
 | 3. Data (done) | The `query` key, with one or more files |
-| 4. Agent tests | `edit`, and 50 requests with agents looking at their PNGs, and fixes from what they show (done with one model). Most missed in the last 20: number formats, dashed lines, a scale for each panel, PDF |
+| 4. Agent tests | `edit`, and 50 requests with agents looking at their PNGs, and fixes from what they show (done with one model). Still missed after the last 20: PDF, sizes in mm, point shapes |
 | 5. Spread and trends (done) | Boxes, densities, violins, trends, durations |
 | 6. More | Dark theme, live window, palettes and themes (built), Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
 

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="'OpenMono Nerd', 'OpenMono', monospace">
+<title>Visits ran behind an even pace, and caught up in December</title>
+<rect width="720" height="480" fill="#ffffff"/>
+<text x="20" y="34.4" font-size="18" font-weight="700" fill="#1f2937">Visits ran behind an even pace, and caught up in December</text>
+<line x1="96.2" y1="434.32" x2="616.51" y2="434.32" stroke="#e8eaee" stroke-width="1"/>
+<text x="88.2" y="438.46" font-size="12" text-anchor="end" fill="#5b6573">0</text>
+<line x1="96.2" y1="367.21" x2="616.51" y2="367.21" stroke="#e8eaee" stroke-width="1"/>
+<text x="88.2" y="371.35" font-size="12" text-anchor="end" fill="#5b6573">5,000</text>
+<line x1="96.2" y1="300.09" x2="616.51" y2="300.09" stroke="#e8eaee" stroke-width="1"/>
+<text x="88.2" y="304.23" font-size="12" text-anchor="end" fill="#5b6573">10,000</text>
+<line x1="96.2" y1="232.98" x2="616.51" y2="232.98" stroke="#e8eaee" stroke-width="1"/>
+<text x="88.2" y="237.12" font-size="12" text-anchor="end" fill="#5b6573">15,000</text>
+<line x1="96.2" y1="165.87" x2="616.51" y2="165.87" stroke="#e8eaee" stroke-width="1"/>
+<text x="88.2" y="170.01" font-size="12" text-anchor="end" fill="#5b6573">20,000</text>
+<line x1="96.2" y1="98.75" x2="616.51" y2="98.75" stroke="#e8eaee" stroke-width="1"/>
+<text x="88.2" y="102.89" font-size="12" text-anchor="end" fill="#5b6573">25,000</text>
+<line x1="166.1" y1="54" x2="166.1" y2="444" stroke="#e8eaee" stroke-width="1"/>
+<text x="166.1" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Apr 2024</text>
+<line x1="314.71" y1="54" x2="314.71" y2="444" stroke="#e8eaee" stroke-width="1"/>
+<text x="314.71" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Jul</text>
+<line x1="464.96" y1="54" x2="464.96" y2="444" stroke="#e8eaee" stroke-width="1"/>
+<text x="464.96" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Oct</text>
+<line x1="615.21" y1="54" x2="615.21" y2="444" stroke="#e8eaee" stroke-width="1"/>
+<text x="615.21" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Jan 2025</text>
+<line x1="96.2" y1="444" x2="616.51" y2="444" stroke="#9aa3af" stroke-width="1"/>
+<text x="356.36" y="458" font-size="13" text-anchor="middle" fill="#1f2937"></text>
+<text x="30.4" y="249" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 249)" fill="#1f2937">Visits in all three cities</text>
+<polyline points="115.47,429.56 123.64,424.51 131.8,419.3 139.97,413.9 148.13,408.32 156.3,402.67 164.46,396.56 172.63,390.84 180.8,384.97 188.96,379.21 197.13,373.45 205.29,367.74 213.46,362.29 221.62,356.93 229.79,351.76 237.96,346.64 246.12,341.8 254.29,336.89 262.45,332.08 270.62,327.11 278.78,321.93 286.95,318.31 295.11,314.64 303.28,310.9 311.45,306.93 319.61,302.71 327.78,296.48 335.94,290.21 344.11,283.61 352.27,276.86 360.44,270.05 368.61,263.29 376.77,256.27 384.94,249.09 393.1,242.3 401.27,235.26 409.43,228.39 417.6,221.83 425.76,215.41 433.93,208.89 442.1,202.56 450.26,196.52 458.43,190.54 466.59,184.5 474.76,178.42 482.92,172.28 491.09,166.08 499.26,159.62 507.42,153.09 515.59,146.2 523.75,139.09 531.92,132.04 540.08,124.4 548.25,116.91 556.41,109.09 564.58,101.02 572.75,92.71 580.91,84.74 589.08,76.57 597.24,68.44" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#0072b2" stroke-width="2"/>
+<polyline points="115.47,428.22 123.64,422.12 131.8,416.03 139.97,409.93 148.13,403.83 156.3,397.73 164.46,391.64 172.63,385.54 180.8,379.44 188.96,373.34 197.13,367.24 205.29,361.15 213.46,355.05 221.62,348.95 229.79,342.85 237.96,336.75 246.12,330.66 254.29,324.56 262.45,318.46 270.62,312.36 278.78,306.26 286.95,300.17 295.11,294.07 303.28,287.97 311.45,281.87 319.61,275.77 327.78,269.68 335.94,263.58 344.11,257.48 352.27,251.38 360.44,245.28 368.61,239.19 376.77,233.09 384.94,226.99 393.1,220.89 401.27,214.79 409.43,208.7 417.6,202.6 425.76,196.5 433.93,190.4 442.1,184.31 450.26,178.21 458.43,172.11 466.59,166.01 474.76,159.91 482.92,153.82 491.09,147.72 499.26,141.62 507.42,135.52 515.59,129.42 523.75,123.33 531.92,117.23 540.08,111.13 548.25,105.03 556.41,98.93 564.58,92.84 572.75,86.74 580.91,80.64 589.08,74.54 597.24,68.44" fill="none" stroke-linejoin="round" stroke-dasharray="8 6" stroke="#6b7280" stroke-width="2"/>
+<text x="605.24" y="72.58" font-size="12" fill="#0072b2">Visits so far</text>
+<text x="605.24" y="86.98" font-size="12" fill="#6b7280">Even pace</text>
+</svg>

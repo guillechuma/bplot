@@ -55,6 +55,16 @@ priv fn picture(shapes: [Shape], page: Panel, scale: f64, ground: u32, paper: u3
                 svg.expand_stroke(line, svg.StrokeStyle { width, cap: .Round, join: .Round, miter_limit: 4.0 }, 0.1, mut stroke, mut path)
                 svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(color), mut scratch)
             }
+            .Dashes { points, width, color } => {
+                // All dashes in one go, so that see-through ones don't add up where the line turns back.
+                line.clear()
+                for dash in dashes(points, width) {
+                    line.move_to(dash[0].0, dash[0].1)
+                    for i in 1..dash.len() { line.line_to(dash[i].0, dash[i].1) }
+                }
+                svg.expand_stroke(line, svg.StrokeStyle { width, cap: .Butt, join: .Round, miter_limit: 4.0 }, 0.1, mut stroke, mut path)
+                svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(color), mut scratch)
+            }
             .Area { points, fill } => {
                 path.move_to(points[0].0, points[0].1)
                 for i in 1..points.len() { path.line_to(points[i].0, points[i].1) }
@@ -73,6 +83,35 @@ priv fn picture(shapes: [Shape], page: Panel, scale: f64, ground: u32, paper: u3
     }
     let done = svg.canvas_into_surface(move canvas)
     image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move done.pixels }
+}
+
+/// How long dashes and the gaps between them are, for each unit of a line's width.
+priv const DASH: f64 = 4.0
+priv const DASH_GAP: f64 = 3.0
+
+/// The pieces of a line that a dashed one shows. The rasterizer has no dashes of its own.
+priv fn dashes(points: Vec<(f64, f64)>, width: f64) -> Vec<Vec<(f64, f64)>> {
+    let out: Vec<Vec<(f64, f64)>> = []
+    let on = true
+    let left = DASH * width
+    let piece: Vec<(f64, f64)> = [points[0]]
+    for i in 1..points.len() {
+        let (from, to) = (points[i - 1], points[i])
+        let long = ((to.0 - from.0) * (to.0 - from.0) + (to.1 - from.1) * (to.1 - from.1)).sqrt()
+        let done: f64 = 0.0
+        while long - done > left {
+            done += left
+            let at = (from.0 + (to.0 - from.0) * done / long, from.1 + (to.1 - from.1) * done / long)
+            if on { piece.push(at); out.push(piece.clone()) }
+            on = !on
+            piece = [at]
+            left = (if on { DASH } else { DASH_GAP }) * width
+        }
+        left -= long - done
+        if on && long > 0.0 { piece.push(to) }
+    }
+    if on && piece.len() > 1 { out.push(move piece) }
+    out
 }
 
 priv fn stroke_style(width: f64) -> svg.StrokeStyle { svg.StrokeStyle { width, cap: .Butt, join: .Miter, miter_limit: 4.0 } }

@@ -1,0 +1,25 @@
+{
+  "data": "penguins.csv",
+  "query": "SELECT species, 'Body mass (g)' AS measure, body_mass_g AS value FROM data UNION ALL SELECT species, 'Flipper length (mm)', flipper_length_mm FROM data UNION ALL SELECT species, 'Bill length (mm)', bill_length_mm FROM data",
+  "aes": {
+    "x": "species",
+    "y": "value",
+    "color": "species"
+  },
+  "layers": [
+    {
+      "geom": "box"
+    }
+  ],
+  "facet": {
+    "wrap": "measure",
+    "scales": "free_y"
+  },
+  "labels": {
+    "title": "Gentoo penguins are the largest, but not in bill length",
+    "subtitle": "Each panel has its own scale",
+    "x": "",
+    "y": ""
+  },
+  "legend": "none"
+}
