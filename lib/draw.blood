@@ -78,6 +78,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
 
 /// Bars stand on a line at zero instead of on the panel's edge.
 priv fn draw_zero(f: Frame, up: bool, flat: bool, mut shapes: Vec<Shape>) {
+    if f.look.axis == 0 { return }
     for i in 0..f.panels.len() {
         let p = f.panels[i]
         if up { let y = p.y + p.h * f.y.depth(0.0); shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: f.look.axis }) }

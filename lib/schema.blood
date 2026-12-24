@@ -28,6 +28,10 @@ pub enum KeyType {
     ColorMap
     /// The name of a palette, or a list of colors.
     Palette
+    /// The name of a theme, the path of a theme file, or an object.
+    Theme
+    /// The name of a theme, or the path of a theme file.
+    ThemeName
     TextList
 }
 
@@ -43,7 +47,7 @@ priv fn key(name: str, move holds: KeyType, about: str) -> Key { Key { name: nam
 priv fn part(name: str) -> KeyType { .Part { part: name.clone() } }
 
 /// The parts of a spec, in the order to explain them.
-pub const PARTS: [str; 10] = ["spec", "aes", "layer", "set", "field", "scales", "axis", "color_scale", "facet", "labels"]
+pub const PARTS: [str; 11] = ["spec", "aes", "layer", "set", "field", "scales", "axis", "color_scale", "facet", "labels", "theme"]
 
 /// The keys of one part of a spec.
 pub fn keys_of(name: str) -> Vec<Key> {
@@ -58,7 +62,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("facet", part("facet"), "Repeat the plot for each value of a column")
             key("labels", part("labels"), "Titles. Axis titles come from column names if left out")
             key("legend", .Names { names: cli.Value.choices<LegendPlace>() }, "Where the legend goes")
-            key("theme", .Names { names: cli.Value.choices<Theme>() }, "The background, with colors that suit it")
+            key("theme", .Theme, "The background, with colors that suit it: ${listed(theme_names())}, the path of a theme file, or an object. `bplot guide themes` says what each is for")
             key("size", .Size, "`small` (480×360), `medium` (720×480), `wide` (960×480) or `[width, height]`. Chosen to fit if left out")
         ]
         "aes" => [
@@ -121,6 +125,13 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("rows", .Column, "One row of panels for each value")
             key("cols", .Column, "One column of panels for each value")
         ]
+        "theme" => [
+            key("base", .ThemeName, "The theme to start from, or a theme file. `light` if left out")
+            key("paper", .Color, "The background")
+            key("ink", .Color, "The words. The softer words, the grid and the axes get shades between `paper` and `ink`")
+            key("grid", .Color, "The grid, or `none`")
+            key("colors", .TextList, "The colors of names, in order, at most $MOST_COLORS. The first is also the color of plain marks")
+        ]
         _ => [
             key("title", .Text, "Above the plot")
             key("subtitle", .Text, "Below the title")
@@ -167,6 +178,8 @@ priv fn key_schema(k: Key) -> str {
         .Fields => "{\"type\":\"object\",\"additionalProperties\":{\"anyOf\":[{\"enum\":${std.json.encode(cli.Value.choices<Meaning>())}},${object_schema("field", "")}]},$about}"
         .ColorMap => "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"},$about}"
         .Palette => "{\"anyOf\":[{\"enum\":${std.json.encode(palette_names())}},{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1}],$about}"
+        .Theme => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"},${object_schema("theme", "")}],$about}"
+        .ThemeName => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"}],$about}"
         .TextList => "{\"type\":\"array\",\"items\":{\"type\":\"string\"},$about}"
     }
 }

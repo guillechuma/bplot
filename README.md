@@ -6,7 +6,7 @@ Written in [Blood](https://github.com/anomalyco/blood).
 
 ![Visits in three cities over time, with a target at 200](examples/lines.png)
 
-[See the spec](examples/lines.json) · [Browse all 28 examples](examples/README.md) · [Build from source](#building)
+[See the spec](examples/lines.json) · [Browse all 32 examples](examples/README.md) · [Build from source](#building)
 
 ## Make your first chart
 
@@ -36,15 +36,23 @@ Use `--save-spec` to draw and save a spec in an existing folder. Data paths are 
 the saved spec, so keep that relationship when moving files. Use `--spec` instead to print
 the JSON without drawing or rewriting paths.
 
-### Change the colors
+### Change the theme and colors
 
 ```sh
 bplot draw penguins.json --theme dark -o dark.png
+bplot edit penguins.json theme=print -w
 bplot edit penguins.json scales.color.palette=tol-bright -w
 bplot edit penguins.json 'scales.color.palette=["#3d5a80","#ee6c4d","#98c1d9"]' -w
 ```
 
-There are ten palettes, for names, amounts and numbers around a middle. The report warns when your own
+The themes are `light`, `dark`, `print`, `minimal` and `tokyo-night`. For your own, save the parts you want to
+change in a file, and name it in any spec with `"theme": "brand.json"`:
+
+```json
+{"base": "light", "paper": "#fbf7f0", "ink": "#22333b", "colors": ["#1d4e6b", "#e07a4f", "#7fb7be"]}
+```
+
+There are also ten palettes, for names, amounts and numbers around a middle. The report warns when your own
 colors are faint or hard to tell apart, also for people with red-green color blindness.
 
 ### Filter rows before plotting

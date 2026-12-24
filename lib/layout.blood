@@ -10,6 +10,8 @@ priv const AXIS_TITLE: f64 = 13.0
 priv const TICK: f64 = 12.0
 /// Between tick labels and the panel.
 priv const TICK_GAP: f64 = 8.0
+/// How long tick marks are, in themes that have them.
+priv const TICK_MARK: f64 = 4.0
 priv const LEGEND_GAP: f64 = 24.0
 /// Room for the name above a panel.
 priv const STRIP: f64 = 22.0
@@ -140,7 +142,7 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     let shapes: Vec<Shape> = []
     let labels = spec.labels.clone()
     let grid = b.grid.clone()
-    let look = spec.theme.look()
+    let look = spec.look()
 
     let top = MARGIN
     if labels.title.len() > 0 {
@@ -243,7 +245,8 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
         let y_lines = !(bars_flat && !bars_up) && (!tiles || b.cut_y is .Some(_))
         for tick in y_scale.ticks {
             let y = p.y + p.h * y_scale.depth(tick.value)
-            if y_lines { shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: look.grid }) }
+            if y_lines && look.grid != 0 { shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: look.grid }) }
+            if look.framed && y_lines && !(y_scale.kind is .Category) { shapes.push(.Line { x1: p.x - TICK_MARK, y1: y, x2: p.x, y2: y, width: 1.0, color: look.axis }) }
             if i % grid.across != 0 { continue }
             shapes.push(.Text {
                 x: p.x - TICK_GAP, y: y + TICK * font.CAP_HEIGHT / 2.0, text: fitted(tick.label, TICK, .Regular, y_label_room + 0.5)
@@ -255,7 +258,8 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
         for k in 0..x_scale.ticks.len() {
             let tick = x_scale.ticks[k].clone()
             let x = p.x + p.w * x_scale.share(tick.value)
-            if x_lines { shapes.push(.Line { x1: x, y1: p.y, x2: x, y2: base, width: 1.0, color: look.grid }) }
+            if x_lines && look.grid != 0 { shapes.push(.Line { x1: x, y1: p.y, x2: x, y2: base, width: 1.0, color: look.grid }) }
+            if look.framed && x_lines { shapes.push(.Line { x1: x, y1: base, x2: x, y2: base + TICK_MARK, width: 1.0, color: look.axis }) }
             if !lowest || k % every != 0 || tick.label == "" { continue }
             let label = if tilted { fitted(tick.label, TICK, .Regular, ((x_label_room - TICK) / tilt.sin() + 0.5).min((x - 6.0) / tilt.cos())) } else { tick.label.clone() }
             // Labels stay on the page, and out of the next panel's way.
@@ -268,7 +272,9 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
                 align: if tilted { .End } else { .Middle }, angle: if tilted { 0.0 - TILT } else { 0.0 }, color: look.soft_ink
             })
         }
-        if !bars_flat && !bars_up && !tiles { shapes.push(.Line { x1: p.x, y1: base, x2: p.x + p.w, y2: base, width: 1.0, color: look.axis }) }
+        // Bars have a line of their own at zero.
+        if look.framed && !tiles && !bars_flat { shapes.push(.Line { x1: p.x, y1: p.y, x2: p.x, y2: base, width: 1.0, color: look.axis }) }
+        if look.axis != 0 && (!bars_flat || look.framed) && !bars_up && !tiles { shapes.push(.Line { x1: p.x, y1: base, x2: p.x + p.w, y2: base, width: 1.0, color: look.axis }) }
         if i < grid.top.len() { shapes.push(.Text { x: p.x, y: p.y - 8.0, text: fitted(grid.top[i], TICK, .Semibold, p.w), size: TICK, weight: .Semibold, align: .Start, angle: 0.0, color: look.ink }) }
         if grid.side.len() > 0 && i % grid.across == grid.across - 1 {
             shapes.push(.Text { x: p.x + p.w + name_room + 10.0, y: p.y + p.h / 2.0, text: fitted(grid.side[i / grid.across], TICK, .Semibold, p.h), size: TICK, weight: .Semibold, align: .Middle, angle: 90.0, color: look.ink })

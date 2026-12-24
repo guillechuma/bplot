@@ -11,6 +11,9 @@ priv const DARK_CATEGORY_COLORS: [u32; 8] = [
     0x629C_E5FF, 0xCA93_00FF, 0x2C83_51FF, 0xF95A_A6FF, 0xB451_2EFF, 0x2587_CAFF, 0x9CA3_AFFF, 0xF0E4_42FF,
 ]
 
+/// The colors of Tokyo Night that stay apart for color-blind readers.
+priv const TOKYO_NIGHT: [u32; 6] = [0x7AA2_F7FF, 0xFF9E_64FF, 0x73DA_CAFF, 0xF776_8EFF, 0x7DCF_FFFF, 0xDB4B_4BFF]
+
 /// Viridis at nine even steps.
 priv const VIRIDIS: [u32; 9] = [
     0x4401_54FF, 0x482D_7BFF, 0x3E4B_89FF, 0x3069_8EFF, 0x2184_8CFF, 0x24A0_84FF, 0x51BB_6BFF, 0x9FD4_3BFF, 0xFDE7_25FF,

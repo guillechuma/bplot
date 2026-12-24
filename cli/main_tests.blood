@@ -74,6 +74,39 @@ test "--theme replaces the theme of a spec, and leaves it alone if left out" {
     }
 }
 
+test "theme files are found from the spec, saved with it, and followed" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.create_dir("plots")?
+        std.sys.Fs.create_dir("brand")?
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        std.sys.Fs.write("brand/b.json", std.bytes.of_str(r##"{"paper":"#fbf7f0"}"##))?
+        let (code, _) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--theme", "brand/b.json", "--save-spec", "plots/p.json", "-o", "a.svg"])?
+        assert code == 0 && std.sys.Fs.read_text("a.svg")?.contains("#fbf7f0") && std.sys.Fs.read_text("plots/p.json")?.contains(r#""theme": "../brand/b.json""#)
+        let (again, _) = bplot_with(["draw", "plots/p.json", "-o", "b.svg"])?
+        assert again == 0 && std.sys.Fs.read_text("a.svg")? == std.sys.Fs.read_text("b.svg")?
+        assert files_of("plots/p.json").contains("plots/../brand/b.json")
+        let (missing, _) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--theme", "nope.json", "-o", "c.svg"])?
+        let (unknown, why) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--theme", "drak", "-o", "c.svg"])?
+        assert missing == 1 && unknown == 1 && why.contains(r#""suggest":"dark""#) && !std.sys.Fs.exists("c.svg")?
+    }
+}
+
+test "a spec takes a title and a legend from flags, and refuses the flags that describe data" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        std.sys.Fs.write("s.json", std.bytes.of_str(r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}],"theme":"dark","legend":"top"}"#))?
+        let (_, kept) = bplot_with(["draw", "s.json", "--title", "Hi", "--spec"])?
+        assert kept.contains(r#""title": "Hi""#) && kept.contains(r#""legend": "top""#)
+        let (_, moved) = bplot_with(["draw", "s.json", "--legend", "none", "--spec"])?
+        assert moved.contains(r#""legend": "none""#)
+        let (code, why) = bplot_with(["draw", "s.json", "--x", "mass", "--geom", "bar"])?
+        assert code == 1 && why.contains("--x") && why.contains("--geom") && !std.sys.Fs.exists("plot.png")?
+        // Changing one part of a named theme keeps the rest of it.
+        let (_, edited) = bplot_with(["edit", "s.json", "theme.grid=none"])?
+        assert edited.contains(r#""base": "dark""#) && edited.contains(r#""grid": "none""#)
+    }
+}
+
 test "problems exit with 1 and say what to do" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?

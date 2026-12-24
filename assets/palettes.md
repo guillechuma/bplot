@@ -9,4 +9,5 @@
 | `viridis`, `magma` | Nathaniel Smith and Stefan van der Walt, from matplotlib | CC0 1.0 |
 | `cividis` | Nuñez, Anderton and Renslow, PLoS ONE 13(7), 2018, from matplotlib | BSD-style, Battelle Memorial Institute |
 | `blues`, `greens`, `rdbu` | [ColorBrewer 2.0](https://colorbrewer2.org), Cynthia Brewer, Mark Harrower and The Pennsylvania State University | Apache 2.0 |
+| `tokyo-night`, a theme | Six colors and the background of [Tokyo Night](https://github.com/folke/tokyonight.nvim), by Folke Lemaitre, after the theme by enkia | Apache 2.0 |
 | `vik` | Fabio Crameri, [Scientific colour maps 8](https://doi.org/10.5281/zenodo.1243862) | MIT |

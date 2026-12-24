@@ -171,10 +171,19 @@ priv const THEMES: str = """
 A theme is the background and the colors that suit it. A palette is the colors of the data. Any of them works with
 any plot. Leave both out unless asked: the usual ones are chosen to be easy to read.
 
-- **`"theme": "light"`** is the usual one, for papers, reports and light slides. **`"theme": "dark"`** suits dark
-  slides, pages and dashboards. `bplot draw plot.json --theme dark -o dark.png` tries one without changing the spec.
-- **`"color": "ink"`** is the color of the theme's words, dark on `light` and light on `dark`, so prefer it to a fixed
-  black or white.
+THEME_ROWS
+
+- **Use one** with `"theme": "print"`, or try it without changing the spec: `bplot draw plot.json --theme dark -o dark.png`.
+- **Change parts** with an object. Only what you name changes:
+  `"theme": {"base": "light", "paper": "#fffaf0", "ink": "#2b2b2b", "grid": "none", "colors": ["#3d5a80", "#ee6c4d"]}`.
+  `paper` is the background and `ink` the words. Softer words, the grid and the axes get shades between the two, so
+  there is nothing else to set. `colors` are for names, in order, and the first is also the color of plain marks.
+- **Share a theme** by saving that object in a file: `"theme": "brand.json"`. The path is relative to the spec, and
+  every spec that names it follows its changes. `"theme": {"base": "brand.json", "grid": "none"}` changes parts of it.
+- **`"color": "ink"`** in a layer's `set` is the color of the theme's words, so prefer it to a fixed black or white.
+
+A color for one name comes first, then the palette, then the theme's `colors`.
+
 - **A palette by name:** `"scales": {"color": {"palette": "tol-bright"}}`. `"reverse": true` turns it around.
 - **Your own colors:** `"palette": ["#3d5a80", "#ee6c4d", "#98c1d9"]`. Names take them in order. For numbers they
   are steps of a smooth scale, low to high. They are used exactly as written, and the report warns about
@@ -199,18 +208,21 @@ priv fn themes_text() -> str {
         let (what, many) = match p.suits { .Names => ("names", "${p.colors().len()}"), .Amounts => ("amounts, low to high", "smooth"), .Middle => ("numbers around a middle", "smooth") }
         rows.push("| `${p.name}` | $what | $many | ${p.about} |")
     }
-    "${THEMES.trim()}\n\n${std.text.join(rows, "\n")}\n\n${THEMES_END.trim()}"
+    let themes: Vec<str> = ["| Theme | Look |", "|---|---|"]
+    for t in bplot.THEMES { themes.push("| `${t.name}` | ${t.about} |") }
+    "${THEMES.trim().replace("THEME_ROWS", std.text.join(themes, "\n"))}\n\n${std.text.join(rows, "\n")}\n\n${THEMES_END.trim()}"
 }
 
-/// Each palette with its colors, for tools.
+/// Each theme, and each palette with its colors, for tools.
 priv fn palettes_json() -> str {
     let all: Vec<str> = []
     for p in bplot.PALETTES {
         let colors: Vec<str> = [bplot.written(c) for c in p.colors()]
         all.push("{\"name\":${std.json.encode(p.name)},\"suits\":${std.json.encode(bplot.name_of(p.suits))},\"about\":${std.json.encode(p.about)},\"colors\":${std.json.encode(colors)}}")
     }
-    let list = "[${std.text.join(all, ",")}]"
-    std.json.encode_pretty(std.json.Value.parse(list) ?? return list)
+    let themes = ["{\"name\":${std.json.encode(t.name)},\"about\":${std.json.encode(t.about)}}" for t in bplot.THEMES]
+    let both = "{\"themes\":[${std.text.join(themes, ",")}],\"palettes\":[${std.text.join(all, ",")}]}"
+    std.json.encode_pretty(std.json.Value.parse(both) ?? return both)
 }
 
 priv const SQL: str = """
@@ -269,7 +281,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 28] = [
+pub const RECIPES: [Recipe; 32] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -384,6 +396,34 @@ pub const RECIPES: [Recipe; 28] = [
   "layers": [{"geom": "tile"}, {"geom": "text", "aes": {"label": "change"}}],
   "scales": {"color": {"palette": "vik"}},
   "labels": {"title": "Desk lamps shrank in every quarter", "x": "", "y": ""}
+}"## }
+    Recipe { name: "print", about: "Black axes and no grid, for a journal", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
+  "layers": [{"geom": "point", "set": {"opacity": 0.7}}, {"geom": "trend"}],
+  "theme": "print"
+}"## }
+    Recipe { name: "minimal", about: "Bars with their values, and nothing else", spec: r##"{
+  "data": "sales.csv",
+  "aes": {"x": "product", "y": "revenue"},
+  "layers": [{"geom": "bar", "stat": "sum"}, {"geom": "text", "stat": "sum"}],
+  "scales": {"x": {"sort": "descending"}},
+  "labels": {"title": "Chairs bring in the most", "x": "", "y": ""},
+  "theme": "minimal"
+}"## }
+    Recipe { name: "tokyo-night", about: "Lines on deep blue", spec: r##"{
+  "data": "visits.csv",
+  "aes": {"x": "day", "y": "visits", "color": "city"},
+  "layers": [{"geom": "line"}, {"geom": "text"}],
+  "labels": {"title": "Visits grew in every city", "x": ""},
+  "theme": "tokyo-night"
+}"## }
+    Recipe { name: "own-theme", about: "Colors from a theme file that many plots can share", spec: r##"{
+  "data": "sales.csv",
+  "aes": {"x": "quarter", "y": "revenue", "color": "product"},
+  "layers": [{"geom": "bar"}],
+  "labels": {"title": "Revenue by quarter", "x": ""},
+  "theme": "harbor-theme.json"
 }"## }
     Recipe { name: "medians", about: "Every row, with a line at the median of each name", spec: r##"{
   "data": "penguins.csv",
@@ -534,6 +574,7 @@ priv fn place_name(part: str) -> str {
         "field" => "Each of `fields`, by column name"
         "axis" => "`scales.x` and `scales.y`"
         "color_scale" => "`scales.color`"
+        "theme" => "`theme`, when it is an object, and theme files"
         "labels" => "`labels`"
         _ => "`$part`"
     }

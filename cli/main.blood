@@ -57,7 +57,7 @@ pub enum Bplot {
 
 @derive(cli.Command)
 pub struct DrawArgs {
-    @cli.Command(positional: true, value_name: "FILE", help: "JSON spec (.json, or - for standard input), or a CSV or TSV file with --x and --y")
+    @cli.Command(positional: true, value_name: "FILE", help: "A CSV or TSV file with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
     pub file: str
     @cli.Command(short: "o", value_name: "PATH", help: "Where to write the plot, ending in .png or .svg", default: "plot.png")
     pub output: str
@@ -69,13 +69,13 @@ pub struct DrawArgs {
     @cli.Command(value_name: "COLUMN", help: "Column with the words for text") pub label: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column with the low end of a range") pub low: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column with the high end of a range") pub high: Option<str>
-    @cli.Command(help: "What to draw", default: "point") pub geom: bplot.Geom
+    @cli.Command(help: "What to draw. Points if left out") pub geom: Option<bplot.Geom>
     @cli.Command(help: "What to work out from the rows first") pub stat: Option<bplot.Stat>
     @cli.Command(help: "What to do with marks in the same place") pub position: Option<bplot.Position>
     @cli.Command(help: "How many bins a histogram has") pub bins: Option<u64>
     @cli.Command(value_name: "COLUMN", help: "Column that splits the plot into panels") pub facet: Option<str>
-    @cli.Command(help: "Where the legend goes", default: "right") pub legend: bplot.LegendPlace
-    @cli.Command(help: "The background, light if left out. With a spec, used instead of its theme") pub theme: Option<bplot.Theme>
+    @cli.Command(help: "Where the legend goes. Right if left out") pub legend: Option<bplot.LegendPlace>
+    @cli.Command(value_name: "THEME", help: "light, dark, print, minimal, tokyo-night, or a .json theme file. Light if left out") pub theme: Option<str>
     @cli.Command(value_name: "TEXT", help: "Plot title") pub title: Option<str>
     @cli.Command(value_name: "PATH", help: "Also save a reusable .json spec with data paths relative to its folder") pub save_spec: Option<str>
     @cli.Command(help: "Print the JSON spec for these options instead of drawing") pub spec: bool
@@ -176,7 +176,14 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
 priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let (spec, base) = if is_spec(d.file) { load_spec(d.file)? } else { (spec_from(d), "") }
     if d.query is .Some(sql) { spec.query = checked(sql)? }
-    if d.theme is .Some(theme) { spec.theme = theme }
+    if is_spec(d.file) { only_for_data(d)? }
+    if d.theme is .Some(theme) {
+        if bplot.theme_problem(theme, "--theme", true) is .Some(p) { fail only(p) }
+        // Paths in a spec start at its folder, and this one starts here.
+        spec.theme = .Str { value: if theme.ends_with(".json") && base != "" { std.path.resolve(theme) ?? theme.clone() } else { theme.clone() } }
+    }
+    if d.legend is .Some(place) { spec.legend = place }
+    if d.title is .Some(title) { spec.labels.title = title.clone() }
     if d.save_spec is .Some(path) {
         if d.spec || !path.ends_with(".json") {
             fail only(bplot.Problem { code: "bad_save_spec", at: "--save-spec", message: "use a .json path and omit --spec, which only prints" })
@@ -188,7 +195,7 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
         fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png or .svg", suggest: "plot.png" })
     }
     let data = load_data(spec, base)?
-    let plot = bplot.draw(spec, data.table)?
+    let plot = bplot.draw(themed(spec, base)?, data.table)?
     plot.report.tables = data.rows
     let image: Vec<u8> = {
         try { if svg { plot.scene.to_svg()?.view_of().to_vec() } else { plot.scene.to_png()? } } catch { _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }) }
@@ -229,6 +236,10 @@ priv fn portable_spec(spec: bplot.Spec, base: str, path: str) -> str needs { std
         values.push(.Str { value: std.path.relative(folder, source) })
     }
     let saved = spec.clone()
+    if spec.theme_file() is .Some(file) {
+        let source = std.path.resolve(beside(file, base)) ?? fail only(bplot.Problem { code: "cannot_read", at: "--save-spec", message: "can't resolve `$file`" })
+        saved = spec.with_base(std.path.relative(folder, source))
+    }
     saved.data = if spec.data.is_object() { .Object { keys: move keys, values: move values } } else { values[0].clone() }
     std.json.encode_pretty(saved)
 }
@@ -254,15 +265,33 @@ priv fn is_spec(file: str) -> bool { file == "-" || file.ends_with(".json") }
 priv fn spec_from(d: DrawArgs) -> bplot.Spec {
     let spec = bplot.Spec.new(d.file)
     spec.aes = bplot.Aes { x: d.x.clone(), y: d.y.clone(), color: d.color.clone(), size: d.size.clone(), label: d.label.clone(), low: d.low.clone(), high: d.high.clone() }
-    let layer = bplot.Layer.new(d.geom)
+    let layer = bplot.Layer.new(d.geom ?? .Point)
     if d.stat is .Some(_) { layer.stat = d.stat }
     layer.position = d.position
     layer.bins = d.bins
     spec.layers.push(move layer)
     if d.facet is .Some(name) { spec.facet = .Some(bplot.Facet { wrap: .Some(name.clone()) }) }
-    spec.legend = d.legend
-    spec.labels.title = d.title.clone() ?? ""
     spec
+}
+
+/// Fails if a flag that describes data was given for a spec, which already says those things.
+priv fn only_for_data(d: DrawArgs) fails { bplot.Problems } {
+    let wrong: Vec<bplot.Problem> = []
+    for (flag, given, place) in [
+        ("x", d.x is .Some(_), "aes.x"), ("y", d.y is .Some(_), "aes.y"), ("color", d.color is .Some(_), "aes.color"), ("size", d.size is .Some(_), "aes.size")
+        ("label", d.label is .Some(_), "aes.label"), ("low", d.low is .Some(_), "aes.low"), ("high", d.high is .Some(_), "aes.high")
+        ("geom", d.geom is .Some(_), "layers[0].geom"), ("stat", d.stat is .Some(_), "layers[0].stat"), ("position", d.position is .Some(_), "layers[0].position")
+        ("bins", d.bins is .Some(_), "layers[0].bins"), ("facet", d.facet is .Some(_), "facet.wrap")
+    ] {
+        if given { wrong.push(bplot.Problem { code: "needs_data", at: "--$flag", message: "this flag is for CSV and TSV files, and `${d.file}` is a spec", suggest: "bplot edit ${if d.file == "-" { "plot.json" } else { d.file.clone() }} '$place=...' -w" }) }
+    }
+    if wrong.len() > 0 { fail bplot.Problems { list: wrong } }
+}
+
+/// The spec with its theme file read, if it names one.
+priv fn themed(spec: bplot.Spec, base: str) -> bplot.Spec needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+    let file = spec.theme_file() ?? return spec.clone()
+    spec.with_theme(std.text.from_utf8_lossy(read(beside(file, base))?), file)?
 }
 
 priv fn only(move p: bplot.Problem) -> bplot.Problems { bplot.Problems { list: [p] } }

@@ -1,50 +1,183 @@
 /// Themes: every color that doesn't come from the spec.
 namespace bplot
 
-@derive(Copy, Eq, Show, std.Json, cli.Value)
-@std.Json(rename_all: "snake_case")
-pub enum Theme {
-    Light
-    Dark
+pub struct NamedTheme {
+    pub name: str
+    pub about: str
+}
+
+/// The themes a spec can name.
+pub const THEMES: [NamedTheme; 5] = [
+    NamedTheme { name: "light", about: "The usual one: a quiet grid on white, for reports, pages and light slides" }
+    NamedTheme { name: "dark", about: "The same on dark gray, for dark slides, pages and dashboards" }
+    NamedTheme { name: "print", about: "Black axes with tick marks and no grid, as journals like it" }
+    NamedTheme { name: "minimal", about: "No grid and no axis lines, for plots with their values written on them" }
+    NamedTheme { name: "tokyo-night", about: "Deep blue with bright colors, for screens and terminals" }
+]
+
+pub fn theme_names() -> Vec<str> { [t.name.clone() for t in THEMES] }
+
+/// What a spec or a theme file says about a theme. Empty parts were left out.
+pub struct ThemeParts {
+    /// A theme's name, or the path of a theme file.
+    pub base: str = ""
+    pub paper: str = ""
+    pub ink: str = ""
+    /// A color, or `none`.
+    pub grid: str = ""
+    pub colors: Vec<str> = []
+}
+
+/// The most colors a theme can have.
+pub const MOST_COLORS: u64 = 12
+
+/// The `theme` of a spec in parts. A name on its own is the base.
+fn parts_of(theme: std.json.Value) -> ThemeParts {
+    if theme.as_str() is .Some(name) { return ThemeParts { base: name } }
+    ThemeParts {
+        base: text_in(theme, "base"), paper: text_in(theme, "paper"), ink: text_in(theme, "ink"), grid: text_in(theme, "grid")
+        colors: texts_of(theme.get("colors") ?? .Null)
+    }
+}
+
+priv fn text_in(object: std.json.Value, key: str) -> str { (object.get(key) ?? .Null).as_str() ?? "" }
+
+/// The texts of a list, or an empty list for anything else.
+fn texts_of(list: std.json.Value) -> Vec<str> { if list is .List { items } { [items[i].as_str() ?? "" for i in 0..items.len()] } else { [] } }
+
+/// The parts as a spec has them.
+fn ThemeParts.value(p: ThemeParts) -> std.json.Value {
+    if p.paper == "" && p.ink == "" && p.grid == "" && p.colors.len() == 0 { return .Str { value: p.base.clone() } }
+    let keys = std.buf.new<str>()
+    let values = std.buf.new<std.json.Value>()
+    for (key, text) in [("base", p.base.clone()), ("paper", p.paper.clone()), ("ink", p.ink.clone()), ("grid", p.grid.clone())] {
+        if text == "" { continue }
+        keys.push(key.clone())
+        values.push(.Str { value: text.clone() })
+    }
+    if p.colors.len() > 0 {
+        let items = std.buf.new<std.json.Value>()
+        for c in p.colors { items.push(.Str { value: c.clone() }) }
+        keys.push("colors")
+        values.push(.List { items: move items })
+    }
+    .Object { keys: move keys, values: move values }
 }
 
 @derive(Copy)
 struct Look {
-    theme: Theme
+    /// Whether the background is dark, so that light words suit it.
+    dark: bool
     /// The background, which also keeps touching points apart.
     paper: u32
     ink: u32
     soft_ink: u32
+    /// Zero for no grid.
     grid: u32
+    /// Zero for no lines.
     axis: u32
+    /// Whether both axes have a line with tick marks.
+    framed: bool
     rule: u32
     no_value: u32
+    /// The colors of names, of which the first `many` count.
+    colors: [u32; 12]
+    many: u64
 }
 
-fn Theme.look(t: Theme) -> Look {
-    match t {
-        .Light => Look { theme: t, paper: WHITE, ink: DARK_INK, soft_ink: 0x5B65_73FF, grid: 0xE8EA_EEFF, axis: 0x9AA3_AFFF, rule: 0x4B55_63FF, no_value: 0xB5BB_C4FF }
-        .Dark => Look { theme: t, paper: 0x1618_1DFF, ink: 0xE8EA_EDFF, soft_ink: 0xA9B0_BBFF, grid: 0x2B2F_37FF, axis: 0x6670_7DFF, rule: 0xB8BE_C8FF, no_value: 0x6B73_80FF }
+/// A theme by name. An unknown one is `light`.
+fn look_of(name: str) -> Look {
+    let light = Look { dark: false, paper: WHITE, ink: DARK_INK, soft_ink: 0x5B65_73FF, grid: 0xE8EA_EEFF, axis: 0x9AA3_AFFF, framed: false, rule: 0x4B55_63FF, no_value: 0xB5BB_C4FF, colors: twelve(CATEGORY_COLORS), many: 8 }
+    match name {
+        "dark" => Look { dark: true, paper: 0x1618_1DFF, ink: LIGHT_INK, soft_ink: 0xA9B0_BBFF, grid: 0x2B2F_37FF, axis: 0x6670_7DFF, framed: false, rule: 0xB8BE_C8FF, no_value: 0x6B73_80FF, colors: twelve(DARK_CATEGORY_COLORS), many: 8 }
+        "print" => Look { ink: 0x0000_00FF, soft_ink: 0x3333_33FF, grid: 0, axis: 0x0000_00FF, framed: true, ..light }
+        "minimal" => Look { grid: 0, axis: 0, ..light }
+        "tokyo-night" => Look { dark: true, paper: 0x1A1B_26FF, ink: 0xC0CA_F5FF, soft_ink: 0xA9B1_D6FF, grid: 0x292E_42FF, axis: 0x565F_89FF, framed: false, rule: 0xA9B1_D6FF, no_value: 0x565F_89FF, colors: twelve(TOKYO_NIGHT), many: TOKYO_NIGHT.len() }
+        _ => light
     }
+}
+
+/// `colors` with room for the most colors of a theme.
+priv fn twelve(colors: [u32]) -> [u32; 12] {
+    let out: [u32; 12] = [0; 12]
+    for i in 0..std.num.min(colors.len(), 12) { out[i] = colors[i] }
+    out
+}
+
+/// The theme of a spec: its base, then the parts it changes. The quieter colors follow from the background and
+/// the words, so that a theme needs only those two.
+pub fn Spec.look(spec: Spec) -> Look {
+    let p = parts_of(spec.theme)
+    let l = look_of(p.base)
+    if p.paper != "" || p.ink != "" {
+        l.paper = read_color(p.paper) ?? l.paper
+        l.dark = contrast(WHITE, l.paper) > contrast(0x0000_00FF, l.paper)
+        if p.ink != "" { l.ink = read_color(p.ink) ?? l.ink } else if contrast(l.ink, l.paper) < 2.0 * READABLE { l.ink = if l.dark { LIGHT_INK } else { DARK_INK } }
+        l.soft_ink = l.legible(toward(l.paper, l.ink, 0.73))
+        l.rule = toward(l.paper, l.ink, 0.8)
+        l.no_value = toward(l.paper, l.ink, 0.35)
+        if l.grid != 0 { l.grid = toward(l.paper, l.ink, 0.1) }
+        if l.axis != 0 { l.axis = if l.framed { l.ink } else { toward(l.paper, l.ink, 0.45) } }
+        if p.base != "tokyo-night" { l.colors = twelve(if l.dark { DARK_CATEGORY_COLORS } else { CATEGORY_COLORS }) }
+    }
+    if p.grid == "none" { l.grid = 0 } else if p.grid != "" { l.grid = read_color(p.grid) ?? l.grid }
+    if p.colors.len() > 0 {
+        let own: Vec<u32> = [read_color(c) ?? l.ink for c in p.colors]
+        l.colors = twelve(own)
+        l.many = std.num.min(own.len(), MOST_COLORS)
+    }
+    l
+}
+
+/// The theme file a spec names, which the caller reads, because this package has no files.
+pub fn Spec.theme_file(spec: Spec) -> Option<str> {
+    let base = parts_of(spec.theme).base
+    if base.ends_with(".json") { .Some(base) } else { .None }
+}
+
+/// The spec with another base for its theme, such as a new path for its theme file.
+pub fn Spec.with_base(spec: Spec, base: str) -> Spec {
+    let out = spec.clone()
+    let parts = parts_of(spec.theme)
+    parts.base = base.clone()
+    out.theme = parts.value()
+    out
+}
+
+/// The spec with the contents of its theme file in place of the path. What the spec itself says comes first.
+pub fn Spec.with_theme(spec: Spec, text: str, file: str) -> Spec fails { Problems } {
+    let theirs = try { read_theme(text)? } catch { Problems { list } => {
+        for i in 0..list.len() { list[i].at = if list[i].at == "" { file.clone() } else { "$file: ${list[i].at}" } }
+        fail Problems { list }
+    } }
+    let own = parts_of(spec.theme)
+    let out = spec.clone()
+    out.theme = ThemeParts {
+        base: if theirs.base == "" { "light" } else { theirs.base.clone() }, paper: if own.paper == "" { theirs.paper.clone() } else { own.paper.clone() }
+        ink: if own.ink == "" { theirs.ink.clone() } else { own.ink.clone() }, grid: if own.grid == "" { theirs.grid.clone() } else { own.grid.clone() }
+        colors: if own.colors.len() == 0 { theirs.colors.clone() } else { own.colors.clone() }
+    }.value()
+    out
 }
 
 /// Reads a color from a spec. `ink` is the color of the theme's own words.
 fn Look.read(l: Look, text: str) -> Option<u32> { if text == "ink" { .Some(l.ink) } else { read_color(text) } }
 
-/// The color of name `i`. Both themes give a name the same hue.
-fn Look.category(l: Look, i: u64) -> u32 {
-    if l.theme is .Dark { DARK_CATEGORY_COLORS[i % DARK_CATEGORY_COLORS.len()] } else { CATEGORY_COLORS[i % CATEGORY_COLORS.len()] }
-}
+/// The color of name `i`.
+fn Look.category(l: Look, i: u64) -> u32 { l.colors[i % l.many] }
+
+/// The background in a word.
+fn Look.kind(l: Look) -> str { if l.dark { "dark" } else { "light" } }
 
 /// The color of ordered name `i` of `n`, without the end of the scale that is close to the background.
 fn Look.ordered(l: Look, i: u64, n: u64) -> u32 {
     let share = i.to_f64() / (n - 1).to_f64()
-    if l.theme is .Dark { smooth_color(0.3 + 0.7 * share, false) } else { smooth_color(0.88 * share, false) }
+    if l.dark { smooth_color(0.3 + 0.7 * share, false) } else { smooth_color(0.88 * share, false) }
 }
 
 /// The color `share` of the way along a smooth scale, from 0 to 1.
 fn Look.smooth(l: Look, share: f64, diverging: bool) -> u32 {
-    if l.theme is .Light { return smooth_color(share, diverging) }
+    if !l.dark { return smooth_color(share, diverging) }
     if diverging { blend(DARK_DIVERGING, share) } else { smooth_color(0.15 + 0.85 * share, false) }
 }
 
@@ -57,7 +190,7 @@ struct Ramp {
 
 /// The list of colors in the spec, or an empty one if it names a palette or leaves it out.
 fn ColorScale.own_colors(s: ColorScale) -> Vec<str> {
-    if s.palette is .Some(.List { items }) { [items[i].as_str() ?? "" for i in 0..items.len()] } else { [] }
+    texts_of(s.palette.clone() ?? .Null)
 }
 
 /// The palette of a spec, or none for the usual colors.
@@ -68,9 +201,9 @@ fn Look.ramp(l: Look, scale: ColorScale) -> Option<Ramp> {
     }
     let known = find_palette(name)?
     let colors = known.colors()
-    if name == "okabe-ito" { colors = [l.category(i) for i in 0..CATEGORY_COLORS.len()] }
+    if name == "okabe-ito" { colors = if l.dark { DARK_CATEGORY_COLORS.to_vec() } else { CATEGORY_COLORS.to_vec() } }
     // A color made for white paper can vanish on a dark background.
-    if known.suits is .Names && l.theme is .Dark { colors = [l.lifted(c, 2.0) for c in colors] }
+    if known.suits is .Names && l.dark { colors = [l.lifted(c, 2.0) for c in colors] }
     .Some(Ramp { suits: .Some(known.suits), colors })
 }
 
@@ -81,7 +214,7 @@ fn Ramp.is_smooth(r: Ramp) -> bool { if r.suits is .Some(s) { !(s is .Names) } e
 /// because they are often thin lines or small points.
 fn Look.visible(l: Look, r: Ramp, names: bool) -> (f64, f64) {
     if !r.is_smooth() { return (0.0, 1.0) }
-    let least: f64 = if l.theme is .Light { if names { 1.7 } else { 1.2 } } else { if names { 2.42 } else { 1.7 } }
+    let least: f64 = if !l.dark { if names { 1.7 } else { 1.2 } } else { if names { 2.42 } else { 1.7 } }
     let (from, to): (u64, u64) = (0, 100)
     while from < 50 && contrast(blend(r.colors, from.to_f64() / 100.0), l.paper) < least { from += 1 }
     while to > 50 && contrast(blend(r.colors, to.to_f64() / 100.0), l.paper) < least { to -= 1 }
@@ -95,7 +228,7 @@ fn Look.visible(l: Look, r: Ramp, names: bool) -> (f64, f64) {
 
 /// `color`, moved away from the background until its contrast is at least `least`.
 priv fn Look.lifted(l: Look, color: u32, least: f64) -> u32 {
-    let end: u32 = if l.theme is .Light { 0x0000_00FF } else { WHITE }
+    let end: u32 = if !l.dark { 0x0000_00FF } else { WHITE }
     for step in 0..20 {
         let c = toward(color, end, step.to_f64() * 0.05)
         if contrast(c, l.paper) >= least { return c }
@@ -113,7 +246,7 @@ fn Look.legible(l: Look, color: u32) -> u32 {
 
 /// White or dark, whichever is easier to read on `fill`.
 fn Look.ink_on(l: Look, fill: u32) -> u32 {
-    let dark = if l.theme is .Light { brightness(fill) > 150.0 } else { contrast(DARK_INK, fill) > contrast(WHITE, fill) }
+    let dark = if !l.dark { brightness(fill) > 150.0 } else { contrast(DARK_INK, fill) > contrast(WHITE, fill) }
     if dark { DARK_INK } else { WHITE }
 }
 

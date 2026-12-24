@@ -1,0 +1,28 @@
+{
+  "data": "sales.csv",
+  "aes": {
+    "x": "product",
+    "y": "revenue"
+  },
+  "layers": [
+    {
+      "geom": "bar",
+      "stat": "sum"
+    },
+    {
+      "geom": "text",
+      "stat": "sum"
+    }
+  ],
+  "scales": {
+    "x": {
+      "sort": "descending"
+    }
+  },
+  "labels": {
+    "title": "Chairs bring in the most",
+    "x": "",
+    "y": ""
+  },
+  "theme": "minimal"
+}

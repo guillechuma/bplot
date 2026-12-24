@@ -1,0 +1,21 @@
+{
+  "data": "visits.csv",
+  "aes": {
+    "x": "day",
+    "y": "visits",
+    "color": "city"
+  },
+  "layers": [
+    {
+      "geom": "line"
+    },
+    {
+      "geom": "text"
+    }
+  ],
+  "labels": {
+    "title": "Visits grew in every city",
+    "x": ""
+  },
+  "theme": "tokyo-night"
+}

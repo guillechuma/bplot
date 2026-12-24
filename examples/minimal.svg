@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="'OpenMono Nerd', 'OpenMono', monospace">
+<title>Chairs bring in the most</title>
+<rect width="720" height="480" fill="#ffffff"/>
+<text x="20" y="34.4" font-size="18" font-weight="700" fill="#1f2937">Chairs bring in the most</text>
+<text x="41.6" y="448.14" font-size="12" text-anchor="end" fill="#5b6573">0</text>
+<text x="41.6" y="362.3" font-size="12" text-anchor="end" fill="#5b6573">100</text>
+<text x="41.6" y="276.46" font-size="12" text-anchor="end" fill="#5b6573">200</text>
+<text x="41.6" y="190.61" font-size="12" text-anchor="end" fill="#5b6573">300</text>
+<text x="41.6" y="104.77" font-size="12" text-anchor="end" fill="#5b6573">400</text>
+<text x="124.65" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Chairs</text>
+<text x="249.72" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Desk lamps</text>
+<text x="374.8" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Notebooks</text>
+<text x="499.88" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Bags</text>
+<text x="624.95" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Pens</text>
+<text x="374.8" y="458" font-size="13" text-anchor="middle" fill="#1f2937"></text>
+<text x="30.4" y="249" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 249)" fill="#1f2937"></text>
+<rect x="82.65" y="79.51" width="84" height="364.49" fill="#0072b2"/>
+<rect x="207.72" y="212.91" width="84" height="231.09" fill="#0072b2"/>
+<rect x="332.8" y="294.38" width="84" height="149.62" fill="#0072b2"/>
+<rect x="457.88" y="334.81" width="84" height="109.19" fill="#0072b2"/>
+<rect x="582.95" y="354.47" width="84" height="89.53" fill="#0072b2"/>
+<text x="124.65" y="74.51" font-size="12" text-anchor="middle" fill="#1f2937">424.6</text>
+<text x="249.72" y="207.91" font-size="12" text-anchor="middle" fill="#1f2937">269.2</text>
+<text x="374.8" y="289.38" font-size="12" text-anchor="middle" fill="#1f2937">174.3</text>
+<text x="499.88" y="329.81" font-size="12" text-anchor="middle" fill="#1f2937">127.2</text>
+<text x="624.95" y="349.47" font-size="12" text-anchor="middle" fill="#1f2937">104.3</text>
+</svg>

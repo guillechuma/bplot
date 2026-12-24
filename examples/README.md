@@ -1,8 +1,8 @@
 # Examples
 
 Open a chart by name or choose **spec** to see how to draw it. From the repository root,
-run `bplot draw examples/trend.json -o trend.png` to try one. Keep the CSV files beside
-these specs: their data paths are relative to the JSON file.
+run `bplot draw examples/trend.json -o trend.png` to try one. Keep the CSV files and the theme file
+beside these specs: their paths are relative to the JSON file.
 
 ### Compare categories
 
@@ -23,6 +23,10 @@ these specs: their data paths are relative to the JSON file.
 ### Combine or split data
 
 [heatmap](heatmap.png) ([spec](heatmap.json)) · [palette](palette.png) ([spec](palette.json)) · [panels](panels.png) ([spec](panels.json)) · [joined](joined.png) ([spec](joined.json))
+
+### Choose a theme
+
+[print](print.png) ([spec](print.json)) · [minimal](minimal.png) ([spec](minimal.json)) · [tokyo-night](tokyo-night.png) ([spec](tokyo-night.json)) · [own-theme](own-theme.png) ([spec](own-theme.json), [theme file](harbor-theme.json))
 
 ## About these files
 

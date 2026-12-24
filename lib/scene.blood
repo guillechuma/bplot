@@ -29,3 +29,4 @@ pub struct Scene {
 
 pub const WHITE: u32 = 0xFFFF_FFFF
 pub const DARK_INK: u32 = 0x1F29_37FF
+priv const LIGHT_INK: u32 = 0xE8EA_EDFF

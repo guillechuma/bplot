@@ -94,7 +94,9 @@ priv fn changed(node: Option<std.json.Value>, steps: Vec<Step>, from: u64, value
                         if keys[i] != name { parts.push("${std.json.encode(keys[i])}:${std.json.encode(values[i])}"); continue }
                         found = true
                         if last && value is .None { continue }
-                        parts.push("${std.json.encode(name)}:${changed(.Some(values[i].clone()), steps, from + 1, value, path)?}")
+                        // `"theme": "dark"` is short for an object with that base.
+                        let inner = if from == 0 && !last && name == "theme" && values[i].is_str() { std.json.Value.parse("{\"base\":${std.json.encode(values[i])}}") ?? values[i].clone() } else { values[i].clone() }
+                        parts.push("${std.json.encode(name)}:${changed(.Some(inner), steps, from + 1, value, path)?}")
                     }
                 } else {
                     fail only(bplot.Problem { code: "bad_path", at: path.clone(), message: "`$name` can't be here, because this part of the spec isn't an object", suggest: if old is .List { .. } { "[0].$name" } else { "" } })

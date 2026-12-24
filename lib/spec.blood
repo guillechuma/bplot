@@ -196,7 +196,8 @@ pub struct Spec {
     @std.Json(omit_empty) pub facet: Option<Facet> = .None
     pub labels: Labels
     pub legend: LegendPlace
-    pub theme: Theme
+    /// A name, the path of a theme file, or an object of [[ThemeParts]].
+    pub theme: std.json.Value
     /// Width and height in pixels. PNGs have twice as many, so they stay sharp.
     @std.Json(omit_empty) pub size: Option<Vec<f64>> = .None
 }
@@ -208,7 +209,7 @@ pub fn Spec.new(data: str) -> Spec {
     Spec {
         data: .Str { value: data.clone() }, fields: Map.new(), aes: Aes {}, layers: []
         scales: Scales { x: Axis {}, y: Axis {}, color: ColorScale { values: Map.new() } }
-        labels: Labels {}, legend: .Right, theme: .Light
+        labels: Labels {}, legend: .Right, theme: .Str { value: "light" }
     }
 }
 
@@ -493,7 +494,7 @@ priv fn Reader.ends(mut r: Reader, node: std.json.DocNode, at: str) -> Option<Ve
 }
 
 priv fn Reader.color(mut r: Reader, name: str, at: str) {
-    if Theme.Light.look().read(name) is .None {
+    if look_of("light").read(name) is .None {
         r.problems.push(Problem { code: "unknown_color", at: at.clone(), message: "`$name` isn't a color. To color by a column, use `aes.color`", suggest: "#0072b2" })
     }
 }
@@ -575,7 +576,7 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
             }
         }
     }
-    spec.theme = r.choice<Theme>(root, "", "theme") ?? .Light
+    if root.get("theme") is .Some(node) { r.theme(node, "theme", true); spec.theme = node.to_value() }
     spec.legend = r.choice<LegendPlace>(root, "", "legend") ?? .Right
     if root.get("size") is .Some(node) { spec.size = r.size(node) }
     spec
@@ -757,6 +758,57 @@ priv fn Reader.color_scale(mut r: Reader, node: std.json.DocNode) -> ColorScale 
         }
     }
     out
+}
+
+/// Checks a theme: a name, or an object. `files` is whether it can also name a theme file.
+priv fn Reader.theme(mut r: Reader, node: std.json.DocNode, at: str, files: bool) {
+    if node.as_str() is .Some(name) {
+        if theme_problem(name, at, files) is .Some(p) { r.problems.push(p) }
+        return
+    }
+    if !node.is_object() {
+        r.problems.push(Problem { code: "wrong_type", at: at.clone(), message: "this must be the name of a theme, or an object", suggest: "dark" })
+        return
+    }
+    if !r.object(node, at, "theme") { return }
+    if r.text(node, at, "base") is .Some(base) { if theme_problem(base, child(at, "base"), files) is .Some(p) { r.problems.push(p) } }
+    for key in ["paper", "ink"] {
+        if r.text(node, at, key) is .Some(text) { r.solid_color(text, child(at, key)) }
+    }
+    if r.text(node, at, "grid") is .Some(text) { if text != "none" { r.solid_color(text, child(at, "grid")) } }
+    if node.get("colors") is .Some(list) {
+        let texts = texts_of(list.to_value())
+        if texts.len() == 0 || texts.len() > MOST_COLORS {
+            r.problems.push(Problem { code: "wrong_type", at: child(at, "colors"), message: "this must be a list of 1 to $MOST_COLORS colors", suggest: "[\"#0072b2\", \"#e69f00\"]" })
+        }
+        for i in 0..texts.len() { r.solid_color(texts[i], "${child(at, "colors")}[$i]") }
+    }
+}
+
+priv fn Reader.solid_color(mut r: Reader, text: str, at: str) {
+    let color = read_color(text) ?? {
+        r.problems.push(Problem { code: "unknown_color", at: at.clone(), message: "`$text` isn't a color", suggest: "#0072b2" })
+        return
+    }
+    if color & 255 != 255 { r.problems.push(Problem { code: "see_through", at: at.clone(), message: "the colors of a theme can't be see-through", suggest: written(color) }) }
+}
+
+/// What is wrong with the name of a theme, if anything.
+pub fn theme_problem(name: str, at: str, files: bool) -> Option<Problem> {
+    let names = theme_names()
+    if names.contains(name) || (files && name.ends_with(".json")) { return .None }
+    .Some(Problem { code: "unknown_name", at: at.clone(), message: "`$name` isn't a theme. It can be ${listed(names)}${if files { ", or the path of a .json theme file" } else { "" }}", suggest: closest(name, names) })
+}
+
+/// Reads a theme file: an object with the same keys as `theme` in a spec.
+fn read_theme(text: str) -> ThemeParts fails { Problems } {
+    let doc = try { std.json.Doc.parse(text)? } catch { b => fail Problems { list: [bad_json(b, text)] } }
+    let r = Reader { problems: [] }
+    if doc.root().is_object() { r.theme(doc.root(), "", false) } else {
+        r.problems.push(Problem { code: "wrong_type", message: "a theme file must hold an object", suggest: "{\"base\": \"light\", \"colors\": [\"#0072b2\", \"#e69f00\"]}" })
+    }
+    if r.problems.len() > 0 { fail Problems { list: move r.problems } }
+    parts_of(doc.root().to_value())
 }
 
 /// Reads the name of a palette, or a list of colors.

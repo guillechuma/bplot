@@ -10,6 +10,7 @@ pub struct Plot {
 
 /// Draws `spec` using `table`.
 pub fn draw(asked: Spec, move table: Table) -> Plot fails { Problems } {
+    if asked.theme_file() is .Some(file) { fail Problems { list: [Problem { code: "theme_not_read", at: "theme", message: "the theme file `$file` wasn't read" }] } }
     let spec = asked.clone()
     let read = table.rows
     let read_as = table.notes.clone()
@@ -310,7 +311,7 @@ priv fn titled(c: Column) -> str { title_for(c.name, c.unit) }
 // ---- Defaults
 
 priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
-    let look = spec.theme.look()
+    let look = spec.look()
     spec.scales.x.kind = .Some(b.x.kind)
     spec.scales.y.kind = .Some(b.y.kind)
     if b.x.reversed { spec.scales.x.reverse = .Some(true) }
@@ -415,17 +416,29 @@ priv fn over_fills(layers: [Layer], i: u64) -> bool {
     false
 }
 
+/// The colors that the spec lists for the names in the plot, or for plain marks, and where they are in the spec.
+/// The theme's list counts when the plot has no palette. Empty when no list is used.
+priv fn own_colors(asked: Spec, b: Bound) -> (Vec<str>, str) {
+    let theirs = parts_of(asked.theme).colors
+    let at = b.color() ?? return if theirs.len() > 0 { ([theirs[0].clone()], "theme.colors") } else { ([], "") }
+    let c = b.columns[at].clone()
+    if !c.meaning.is_names() { return ([], "") }
+    let none: Vec<str> = []
+    let (all, place) = if asked.scales.color.palette is .Some(_) { (asked.scales.color.own_colors(), "scales.color.palette") } else if c.meaning.is_ordered() { (none, "") } else { (theirs, "theme.colors") }
+    ([all[i].clone() for i in 0..std.num.min(all.len(), c.levels.len())], place)
+}
+
 /// A warning for the two colors of a list in the spec that are the hardest to tell apart, if they are too close.
-priv fn alike(asked: ColorScale, palette: Palette, levels: Vec<str>) -> Option<Problem> {
-    let ramp = palette.ramp.clone()?
-    if ramp.suits is .Some(_) { return .None }
+priv fn alike(asked: Spec, b: Bound, palette: Palette, levels: Vec<str>) -> Option<Problem> {
+    let (own, at) = own_colors(asked, b)
+    let colors: Vec<u32> = [palette.look.read(text) ?? palette.look.ink for text in own]
     let n = levels.len()
-    let used = [k for k in 0..std.num.min(n, ramp.colors.len()) if asked.values.lookup(levels[if palette.reversed { n - 1 - k } else { k }]) is .None]
+    let used = [k for k in 0..colors.len() if asked.scales.color.values.lookup(levels[if palette.reversed { n - 1 - k } else { k }]) is .None]
     let (least, usual, pair): (f64, f64, (u64, u64)) = (LEAST_DISTANCE, 0.0, (0, 0))
     for i in used {
         for j in used {
             if j <= i { continue }
-            let (all, own) = color_distance(ramp.colors[i], ramp.colors[j])
+            let (all, own) = color_distance(colors[i], colors[j])
             if all < least {
                 least = all
                 usual = own
@@ -436,8 +449,8 @@ priv fn alike(asked: ColorScale, palette: Palette, levels: Vec<str>) -> Option<P
     if least == LEAST_DISTANCE { return .None }
     let who = if usual < LEAST_DISTANCE { "" } else { " for people with red-green color blindness" }
     .Some(Problem {
-        code: "similar_colors", at: "scales.color.palette"
-        message: "`${written(ramp.colors[pair.0])}` and `${written(ramp.colors[pair.1])}` are hard to tell apart$who", suggest: "make one lighter or darker, or use `tol-bright`"
+        code: "similar_colors", at
+        message: "`${written(colors[pair.0])}` and `${written(colors[pair.1])}` are hard to tell apart$who", suggest: "make one lighter or darker, or use `tol-bright`"
     })
 }
 
@@ -460,15 +473,15 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
             domain: if names { .None } else { .Some(ends_of(c.meaning, lo, hi)) }, levels: c.levels.clone()
         })
         // Shades of a smooth scale never run out.
-        let colors: Option<u64> = if art.palette.ramp is .Some(r) { if r.is_smooth() { .None } else { .Some(r.colors.len()) } } else if c.meaning.is_ordered() { .None } else { .Some(CATEGORY_COLORS.len()) }
+        let colors: Option<u64> = if art.palette.ramp is .Some(r) { if r.is_smooth() { .None } else { .Some(r.colors.len()) } } else if c.meaning.is_ordered() { .None } else { .Some(art.palette.look.many) }
         if colors is .Some(most) && c.levels.len() > most && !color_repeats_axis(b) {
             warnings.push(Problem {
                 code: "too_many_colors", at: "aes.color"
                 message: "`${c.name}` has ${c.levels.len()} values but there are $most colors, so some repeat"
-                suggest: if asked.scales.color.own_colors().len() > 0 { "add more colors to `scales.color.palette`" } else { "use `facet`, or group the smaller ones as \"other\"" }
+                suggest: if own_colors(asked, b).0.len() > 0 { "add more colors to `${own_colors(asked, b).1}`" } else { "use `facet`, or group the smaller ones as \"other\"" }
             })
         }
-        if names && !color_repeats_axis(b) { if alike(asked.scales.color, art.palette, c.levels) is .Some(p) { warnings.push(p) } }
+        if names && !color_repeats_axis(b) { if alike(asked, b, art.palette, c.levels) is .Some(p) { warnings.push(p) } }
     }
     if b.size() is .Some(at) {
         let c = b.columns[at].clone()
@@ -489,23 +502,24 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     if placed.squeezed {
         warnings.push(Problem { code: "crowded_labels", at: "aes.x", message: "some labels on the x axis were left out because they don't fit", suggest: "swap `x` and `y`, or use a wider `size`" })
     }
-    let look = asked.theme.look()
+    let look = asked.look()
     let chosen: Vec<(str, str)> = [("layers[$i].set.color", asked.layers[i].set.color.clone() ?? "") for i in 0..asked.layers.len() if !over_fills(asked.layers, i) && (!(asked.layers[i].geom is .Text) || b.layers[i].ends)]
     for name in asked.scales.color.values.keys() { chosen.push(("scales.color.values.$name", asked.scales.color.values.lookup(name) ?? "")) }
-    if b.color() is .Some(at) && b.columns[at].meaning.is_names() {
-        let own = asked.scales.color.own_colors()
-        for i in 0..std.num.min(own.len(), b.columns[at].levels.len()) { chosen.push(("scales.color.palette[$i]", own[i].clone())) }
+    let (own, own_at) = own_colors(asked, b)
+    for i in 0..own.len() { chosen.push(("$own_at[$i]", own[i].clone())) }
+    if parts_of(asked.theme).ink != "" && contrast(look.ink, look.paper) < READABLE {
+        warnings.push(Problem { code: "low_contrast", at: "theme.ink", message: "words in `${written(look.ink)}` are hard to read on the ${look.kind()} background", suggest: if look.dark { "a lighter color" } else { "a darker color" } })
     }
     for (at, text) in chosen {
         let color = look.read(text) ?? continue
         if contrast(color, look.paper) >= LEAST_CONTRAST { continue }
-        warnings.push(Problem { code: "low_contrast", at: at.clone(), message: "`$text` is hard to see on the ${name_of(asked.theme)} background", suggest: if !at.starts_with("scales.color.palette") { "ink" } else if asked.theme is .Light { "a darker color" } else { "a lighter color" } })
+        warnings.push(Problem { code: "low_contrast", at: at.clone(), message: "`$text` is hard to see on the ${look.kind()} background", suggest: if !at.starts_with("scales.color.palette") && !at.starts_with("theme.") { "ink" } else if !look.dark { "a darker color" } else { "a lighter color" } })
     }
     for i in 0..placed.faint.len() {
         let (inside, all) = ([x for x in placed.faint[i] if x].len(), placed.faint[i].len())
         if all == 0 { continue }
         let text = spec.layers[i].set.color.clone() ?? ""
-        let place = if inside > 0 { "on the ${if b.layers[i].tile { "tiles" } else { "bars" }} behind $inside of the labels" } else { "on the ${name_of(asked.theme)} background" }
+        let place = if inside > 0 { "on the ${if b.layers[i].tile { "tiles" } else { "bars" }} behind $inside of the labels" } else { "on the ${look.kind()} background" }
         warnings.push(Problem { code: "low_contrast", at: "layers[$i].set.color", message: "`$text` is hard to see $place", suggest: if inside > 0 { "leave out `color`, so that each label suits what is behind it" } else { "ink" } })
     }
     for name in placed.cut_titles {

@@ -20,7 +20,7 @@ struct Palette {
 }
 
 priv fn palette_for(b: Bound, spec: Spec, rows: [u64]) -> Palette {
-    let out = Palette { column: b.color(), names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: spec.scales.color.reverse ?? false, look: spec.theme.look(), ramp: .None, part: (0.0, 1.0) }
+    let out = Palette { column: b.color(), names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: spec.scales.color.reverse ?? false, look: spec.look(), ramp: .None, part: (0.0, 1.0) }
     let at = out.column ?? return out
     let c = b.columns[at].clone()
     out.ramp = out.look.ramp(spec.scales.color)

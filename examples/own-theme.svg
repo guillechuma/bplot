@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="'OpenMono Nerd', 'OpenMono', monospace">
+<title>Revenue by quarter</title>
+<rect width="720" height="480" fill="#fbf7f0"/>
+<text x="20" y="34.4" font-size="18" font-weight="700" fill="#22333b">Revenue by quarter</text>
+<line x1="74.6" y1="444" x2="586" y2="444" stroke="#e5e3dd" stroke-width="1"/>
+<text x="66.6" y="448.14" font-size="12" text-anchor="end" fill="#5c676b">0</text>
+<line x1="74.6" y1="380.78" x2="586" y2="380.78" stroke="#e5e3dd" stroke-width="1"/>
+<text x="66.6" y="384.92" font-size="12" text-anchor="end" fill="#5c676b">50</text>
+<line x1="74.6" y1="317.57" x2="586" y2="317.57" stroke="#e5e3dd" stroke-width="1"/>
+<text x="66.6" y="321.71" font-size="12" text-anchor="end" fill="#5c676b">100</text>
+<line x1="74.6" y1="254.35" x2="586" y2="254.35" stroke="#e5e3dd" stroke-width="1"/>
+<text x="66.6" y="258.49" font-size="12" text-anchor="end" fill="#5c676b">150</text>
+<line x1="74.6" y1="191.13" x2="586" y2="191.13" stroke="#e5e3dd" stroke-width="1"/>
+<text x="66.6" y="195.27" font-size="12" text-anchor="end" fill="#5c676b">200</text>
+<line x1="74.6" y1="127.92" x2="586" y2="127.92" stroke="#e5e3dd" stroke-width="1"/>
+<text x="66.6" y="132.06" font-size="12" text-anchor="end" fill="#5c676b">250</text>
+<line x1="74.6" y1="64.7" x2="586" y2="64.7" stroke="#e5e3dd" stroke-width="1"/>
+<text x="66.6" y="68.84" font-size="12" text-anchor="end" fill="#5c676b">300</text>
+<text x="147.66" y="460.28" font-size="12" text-anchor="middle" fill="#5c676b">Q1</text>
+<text x="269.42" y="460.28" font-size="12" text-anchor="middle" fill="#5c676b">Q2</text>
+<text x="391.18" y="460.28" font-size="12" text-anchor="middle" fill="#5c676b">Q3</text>
+<text x="512.94" y="460.28" font-size="12" text-anchor="middle" fill="#5c676b">Q4</text>
+<text x="330.3" y="458" font-size="13" text-anchor="middle" fill="#22333b"></text>
+<text x="30.4" y="249" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 249)" fill="#22333b">Revenue</text>
+<rect x="105.66" y="107.81" width="84" height="49.32" fill="#1d4e6b"/>
+<rect x="105.66" y="158.14" width="84" height="26.94" fill="#e07a4f"/>
+<rect x="105.66" y="186.08" width="84" height="73.22" fill="#7fb7be"/>
+<rect x="105.66" y="260.29" width="84" height="150.59" fill="#f2c57c"/>
+<rect x="105.66" y="411.89" width="84" height="32.11" fill="#8c5a6b"/>
+<rect x="227.42" y="69" width="84" height="67.02" fill="#1d4e6b"/>
+<rect x="227.42" y="137.02" width="84" height="36.55" fill="#e07a4f"/>
+<rect x="227.42" y="174.57" width="84" height="69.55" fill="#7fb7be"/>
+<rect x="227.42" y="245.12" width="84" height="152.24" fill="#f2c57c"/>
+<rect x="227.42" y="398.36" width="84" height="45.64" fill="#8c5a6b"/>
+<rect x="349.18" y="92.9" width="84" height="34.53" fill="#1d4e6b"/>
+<rect x="349.18" y="128.42" width="84" height="33.01" fill="#e07a4f"/>
+<rect x="349.18" y="162.43" width="84" height="90.41" fill="#7fb7be"/>
+<rect x="349.18" y="253.84" width="84" height="150.34" fill="#f2c57c"/>
+<rect x="349.18" y="405.19" width="84" height="38.81" fill="#8c5a6b"/>
+<rect x="470.94" y="116.03" width="84" height="65.5" fill="#1d4e6b"/>
+<rect x="470.94" y="182.54" width="84" height="31.37" fill="#e07a4f"/>
+<rect x="470.94" y="214.9" width="84" height="103.18" fill="#7fb7be"/>
+<rect x="470.94" y="319.08" width="84" height="79.66" fill="#f2c57c"/>
+<rect x="470.94" y="399.75" width="84" height="44.25" fill="#8c5a6b"/>
+<line x1="74.6" y1="444" x2="586" y2="444" stroke="#999e9e" stroke-width="1"/>
+<text x="610" y="64.4" font-size="13" font-weight="700" fill="#22333b">Product</text>
+<rect x="610" y="81.5" width="11" height="11" fill="#1d4e6b"/>
+<text x="628" y="91.14" font-size="12" fill="#22333b">Notebooks</text>
+<rect x="610" y="101.5" width="11" height="11" fill="#e07a4f"/>
+<text x="628" y="111.14" font-size="12" fill="#22333b">Pens</text>
+<rect x="610" y="121.5" width="11" height="11" fill="#7fb7be"/>
+<text x="628" y="131.14" font-size="12" fill="#22333b">Desk lamps</text>
+<rect x="610" y="141.5" width="11" height="11" fill="#f2c57c"/>
+<text x="628" y="151.14" font-size="12" fill="#22333b">Chairs</text>
+<rect x="610" y="161.5" width="11" height="11" fill="#8c5a6b"/>
+<text x="628" y="171.14" font-size="12" fill="#22333b">Bags</text>
+</svg>

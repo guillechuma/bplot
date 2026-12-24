@@ -16,7 +16,7 @@ test "every recipe in the guide draws the saved plot" {
         for r in RECIPES {
             let spec = bplot.Spec.parse(r.spec)?
             let data = load_data(spec, "examples/")?
-            let plot = bplot.draw(spec, data.table)?
+            let plot = bplot.draw(themed(spec, "examples/")?, data.table)?
             // After a change that is meant to alter plots, run tools/update_examples.sh and look at them.
             assert plot.scene.to_svg()?.view_of().eq(std.sys.Fs.read("examples/${r.name}.svg")?)
             assert plot.scene.to_png()?.view_of().eq(std.sys.Fs.read("examples/${r.name}.png")?)

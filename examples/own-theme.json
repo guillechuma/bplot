@@ -1,0 +1,18 @@
+{
+  "data": "sales.csv",
+  "aes": {
+    "x": "quarter",
+    "y": "revenue",
+    "color": "product"
+  },
+  "layers": [
+    {
+      "geom": "bar"
+    }
+  ],
+  "labels": {
+    "title": "Revenue by quarter",
+    "x": ""
+  },
+  "theme": "harbor-theme.json"
+}
