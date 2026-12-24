@@ -5,8 +5,9 @@ description: Draw plots and charts (scatter, bubble, line, bar, histogram, boxpl
 
 # bplot
 
-1. Run `bplot guide` once and follow it. It ships with the program, so it matches the installed version.
+1. Start with `bplot guide quick`. Use `bplot guide charts` to choose a geometry, `stats` for aggregation or intervals, `style` for labels and scales, and `sql` for joins.
 2. Run `bplot describe FILE` before writing a spec, so column names and meanings are known, not guessed.
-3. Draw with `bplot draw plot.json -o plot.png`, then read the report's `warnings` and look at the image.
+3. Draw with `bplot draw plot.json -o plot.png`. When starting from CSV flags, add `--save-spec plot.json` for a chart the user can revise.
+4. Inspect the image and compare rows read with rows drawn. Read warnings and notes; fix or explain omissions that affect the result. See `bplot guide reports` to interpret them.
 
 `bplot guide recipes` has complete specs to adapt, and `bplot guide keys` lists every key.

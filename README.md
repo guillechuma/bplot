@@ -1,38 +1,67 @@
 # bplot
 
-Good-looking plots from a CSV file and a short JSON spec. Made for agents first, and for people too.
+Draw PNG and SVG charts from CSV or TSV files. Start with command-line flags, then save an editable
+JSON spec. Every chart comes with a report of what was drawn, dropped or inferred.
 Written in [Blood](https://github.com/anomalyco/blood).
 
+![Visits in three cities over time, with a target at 200](examples/lines.png)
+
+[See the spec](examples/lines.json) · [Browse all 27 examples](examples/README.md) · [Build from source](#building)
+
+## Make your first chart
+
+Run these commands from the repository root with `bplot` on your PATH. If you just built it,
+use `./target/bplot` instead.
+
 ```sh
-bplot guide
-bplot describe examples/penguins.csv
-bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species -o plot.png
-bplot draw examples/lines.json -o lines.svg
+bplot describe examples/penguins.csv --rows 3
+bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species --save-spec penguins.json -o penguins.png
 ```
 
-![Lines with a target](examples/lines.png)
+Open `penguins.png`. Each dot is a penguin. The report says **342 of 344 rows drawn**:
+two rows are missing measurements. Check the report before drawing conclusions.
 
-Add `--save-spec plot.json` to a draw command to save an editable spec alongside the image.
-Data paths are relative to the spec, even if you save it in another folder. Use `--spec` instead
-to print the spec without drawing.
+### Edit, check and export
 
-`bplot view plot.json` opens a window that redraws when the spec or its data changes, so you can watch while an
-agent works on a plot.
+```sh
+bplot edit penguins.json 'labels.title=Body mass and flipper length' legend=top -w
+bplot check penguins.json
+bplot draw penguins.json -o penguins.svg
+```
 
-Files can be joined and filtered with SQL first:
+Without `-w`, `edit` previews the changed JSON. With the optional viewer installed,
+`bplot view penguins.json` follows changes to both the spec and its data.
+
+Use `--save-spec` to draw and save a spec in an existing folder. Data paths are relative to
+the saved spec, so keep that relationship when moving files. Use `--spec` instead to print
+the JSON without drawing or rewriting paths.
+
+### Filter rows before plotting
+
+For a single file, the SQL table is called `data`. This query selects the fourth quarter:
 
 ```sh
 bplot draw examples/sales.csv --query "SELECT * FROM data WHERE quarter = 'Q4'" --geom bar --x product --y revenue -o sales.png
 ```
 
-It draws points, lines, bars, histograms, densities, boxplots, violins, trends, error bars, schedules, heatmaps, medians, shaded periods, reference lines and text, in one plot or in panels, on a light or dark background. The
-[examples](examples) show what each looks like with its spec.
+For multiple files, [name the tables in the spec](examples/joined.json).
+Use `bplot describe examples/joined.json --rows 3` to inspect the query result.
 
-Every plot comes with a report of what was drawn, what was dropped and what was guessed. Mistakes in a
-spec are all reported at once, each with a suggested fix where there is one.
+## Find help
 
-See [the design](docs/design.md) for how it works and what comes next. For agents that read skills, there is
-[one](skills/bplot/SKILL.md) that points to `bplot guide`.
+| Task | Command |
+|---|---|
+| Get started or read the full guide | `bplot guide quick` or `bplot guide` |
+| Choose a chart or copy a working spec | `bplot guide charts` or `bplot guide recipes` |
+| Understand aggregation, trends and intervals | `bplot guide stats` |
+| Set labels, colors, scales and ordering | `bplot guide style` |
+| Filter, join or reshape data | `bplot guide sql` |
+| Investigate missing rows or hidden labels | `bplot guide reports` |
+| Look up spec keys or get JSON Schema | `bplot guide keys` or `bplot schema` |
+
+For scripts, `describe`, `check` and `draw` print JSON reports when piped or given `--json`.
+See the [agent skill](skills/bplot/SKILL.md) for a plotting workflow and the
+[design notes](docs/design.md) for implementation details.
 
 ## Building
 

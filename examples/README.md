@@ -1,5 +1,31 @@
 # Examples
 
+Open a chart by name or choose **spec** to see how to draw it. From the repository root,
+run `bplot draw examples/trend.json -o trend.png` to try one. Keep the CSV files beside
+these specs: their data paths are relative to the JSON file.
+
+### Compare categories
+
+[bars](bars.png) ([spec](bars.json)) · [grouped-bars](grouped-bars.png) ([spec](grouped-bars.json)) · [stacked-bars](stacked-bars.png) ([spec](stacked-bars.json)) · [totals](totals.png) ([spec](totals.json)) · [shares](shares.png) ([spec](shares.json)) · [pyramid](pyramid.png) ([spec](pyramid.json))
+
+### Explore distributions
+
+[histogram](histogram.png) ([spec](histogram.json)) · [curves](curves.png) ([spec](curves.json)) · [boxes](boxes.png) ([spec](boxes.json)) · [violins](violins.png) ([spec](violins.json)) · [medians](medians.png) ([spec](medians.json)) · [means](means.png) ([spec](means.json))
+
+### Compare measurements and uncertainty
+
+[scatter](scatter.png) ([spec](scatter.json)) · [bubbles](bubbles.png) ([spec](bubbles.json)) · [trend](trend.png) ([spec](trend.json)) · [ranges](ranges.png) ([spec](ranges.json)) · [binned](binned.png) ([spec](binned.json))
+
+### Follow changes over time
+
+[lines](lines.png) ([spec](lines.json)) · [named-lines](named-lines.png) ([spec](named-lines.json)) · [highlight](highlight.png) ([spec](highlight.json)) · [dark](dark.png) ([spec](dark.json)) · [months](months.png) ([spec](months.json)) · [durations](durations.png) ([spec](durations.json)) · [schedule](schedule.png) ([spec](schedule.json))
+
+### Combine or split data
+
+[heatmap](heatmap.png) ([spec](heatmap.json)) · [panels](panels.png) ([spec](panels.json)) · [joined](joined.png) ([spec](joined.json))
+
+## About these files
+
 Each spec here is a recipe from `bplot guide recipes`, with the plot it draws. The tests compare new
 plots with these files byte for byte. After a change that is meant to alter plots, run
 `tools/update_examples.sh` and look at the pictures that changed.
