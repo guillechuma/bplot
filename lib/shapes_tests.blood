@@ -1,0 +1,100 @@
+/// The shapes of points: fair in size, explained in the legend, and the same in every kind of file.
+namespace bplot
+
+priv const SITES: str = "x,y,site,sex\n1,1,North,f\n2,2,South,m\n3,3,East,f\n4,4,North,m\n5,5,,m\n6,6,South,\n"
+
+priv fn sites(aes: str, rest: str) -> Plot fails { Problems } {
+    plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\"$aes},\"layers\":[{\"geom\":\"point\"$rest}]}", SITES)?
+}
+
+/// The shape and color of every point and of every swatch in the legend, from left to right on the page.
+priv fn forms_in(p: Plot) -> Vec<(PointShape, u32)> {
+    let found: Vec<(f64, PointShape, u32)> = []
+    for s in p.scene.shapes {
+        if s is .Circle { x, fill, .. } { found.push((x, .Circle, fill >> 8)) }
+        if s is .Marker { x, form, fill, .. } { found.push((x, form, fill >> 8)) }
+    }
+    found.sort_by({ (a: (f64, PointShape, u32), b: (f64, PointShape, u32)) -> std.Ordering => a.0.cmp(b.0) })
+    [(f.1, f.2) for f in found]
+}
+
+test "all shapes have the same area and stay within reach" {
+    for s in SHAPES {
+        let around = s.corners(10.0, 20.0, 3.0)
+        let twice: f64 = 0.0
+        for i in 0..around.len() {
+            let (a, b) = (around[i], around[(i + 1) % around.len()])
+            twice += a.0 * b.1 - b.0 * a.1
+            assert ((a.0 - 10.0) * (a.0 - 10.0) + (a.1 - 20.0) * (a.1 - 20.0)).sqrt() <= 3.0 * SHAPE_REACH
+        }
+        assert (twice.abs() / 2.0 - std.f64.PI * 9.0).abs() < 0.5
+    }
+}
+
+test "one column in color and shape has one legend, with a shape for each color" {
+    let p = sites(",\"color\":\"site\",\"shape\":\"site\"", "")?
+    let forms = forms_in(p)
+    // Six points, and then three names and "No value".
+    assert forms.len() == 10
+    let shapes: Vec<PointShape> = [f.0 for f in forms]
+    assert shapes[0..6].eq([.Circle, .Triangle, .Square, .Circle, .Circle, .Triangle])
+    for i in 0..3 { assert forms[6 + i] == forms[i] }
+    assert forms[9] == forms[4] && forms[4].1 != forms[0].1
+    assert [t.clone() for t in texts_in(p) if t == "Site"].len() == 1
+}
+
+test "a column of its own for shape has its own legend, and rows without one are left out" {
+    let p = sites(",\"color\":\"site\",\"shape\":\"sex\"", "")?
+    assert p.report.rows.drawn == 5 && std.json.encode(p.report.rows.dropped).contains("\"sex\"")
+    let words = texts_in(p)
+    assert words.contains("Site") && words.contains("Sex") && words.contains("f") && words.contains("m")
+    let below = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\",\"color\":\"site\",\"shape\":\"sex\"},\"layers\":[{\"geom\":\"point\"}],\"legend\":\"bottom\",\"labels\":{\"shape\":\"Who\"}}", SITES)?
+    assert texts_in(below).contains("Who") && forms_in(below).len() == forms_in(p).len()
+}
+
+test "a fixed shape is in the legend too, and layers with different ones get dots" {
+    for f in forms_in(sites(",\"color\":\"site\"", ",\"set\":{\"shape\":\"diamond\"}")?) { assert f.0 is .Diamond }
+    let two = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y","color":"site"},"layers":[{"geom":"point","set":{"shape":"plus"}},{"geom":"point","set":{"shape":"cross"}}]}"#, SITES)?
+    assert [f for f in forms_in(two) if f.0 is .Circle].len() == 4
+}
+
+test "sorting names on an axis doesn't change their shapes" {
+    let data = "k,v\na,1\nb,3\nc,2\n"
+    let spec = r#"{"data":"d","aes":{"x":"k","y":"v","shape":"k"},"layers":[{"geom":"point","position":"identity"}]SORT}"#
+    let plain: Vec<PointShape> = [f.0 for f in forms_in(plot_of(spec.replace("SORT", ""), data)?)]
+    let sorted: Vec<PointShape> = [f.0 for f in forms_in(plot_of(spec.replace("SORT", r#","scales":{"x":{"sort":"descending"}}"#), data)?)]
+    // The axis has the names, so there is no legend.
+    assert plain.eq([.Circle, .Triangle, .Square]) && sorted.eq([.Triangle, .Square, .Circle])
+}
+
+test "means are worked out for each shape, and the report says which" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"k","y":"v","shape":"s"},"layers":[{"geom":"point","stat":"mean"}]}"#, "k,v,s\na,1,p\na,3,p\na,10,q\nb,5,q\n")?
+    let values = p.report.layers[0].values.clone()
+    assert values.len() == 3
+    assert values[0].shape == "p" && value_label(values[0].value, .Number) == "2" && values[1].shape == "q" && value_label(values[1].value, .Number) == "10"
+}
+
+test "shapes are for a few names" {
+    let layer = r#""layers":[{"geom":"point"}]"#
+    let wrong = try { let _ = sites(",\"shape\":\"y\"", "")?; "" } catch { Problems { list } => "${list[0].code} ${list[0].at} ${list[0].message}" }
+    assert wrong.starts_with("wrong_meaning aes.shape `y` holds numbers")
+    let line = try { let _ = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y","shape":"site"},"layers":[{"geom":"line"}]}"#, SITES)?; "" } catch { Problems { list } => "${list[0].code} ${list[0].suggest}" }
+    assert line == "unused_channel add a `point` layer"
+    let many = "x,k\n1,a\n2,b\n3,c\n4,d\n5,e\n6,f\n7,g\n"
+    let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"x\",\"shape\":\"k\"},$layer}", many)?
+    assert [w.code.clone() for w in p.report.warnings].contains("too_many_shapes")
+    assert forms_in(p)[0].0 == forms_in(p)[6].0
+}
+
+test "every kind of file has the shapes, and a crowd of them is one picture" {
+    let marker: Shape = .Marker { x: 50.0, y: 25.0, r: 10.0, form: .Plus, fill: 0xFF00_00FF, edge: 0.0 }
+    let scene = Scene { width: 100.0, height: 50.0, title: "", shapes: [marker.clone()] }
+    let pixels = scene.to_image(1.0)?
+    // How green the middle, two arms and the place between them are.
+    let green: Vec<u8> = [pixels.pixels[(at.1 * 100 + at.0) * 4 + 1] for at in [(50u64, 25u64), (59, 25), (50, 16), (59, 16)]]
+    assert green[0] < 40 && green[1] < 40 && green[2] < 40 && green[3] > 200
+    assert std.text.from_utf8_lossy(scene.to_svg()?.view_of()).contains("<polygon points=")
+    assert scene.to_pdf()?.len() > 500
+    let crowd = Scene { width: 100.0, height: 50.0, title: "", shapes: [marker.clone() for _ in 0..5001] }
+    assert crowd.pictured() == 5001 && !std.text.from_utf8_lossy(crowd.to_svg()?.view_of()).contains("<polygon")
+}

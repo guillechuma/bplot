@@ -68,6 +68,17 @@ priv fn picture(shapes: [Shape], page: Panel, scale: f64, ground: u32, paper: u3
                     svg.raster_fill_solid(mut canvas, outline, zoom, .NonZero, premultiplied(paper), mut scratch)
                 }
             }
+            .Marker { x, y, r, form, fill, edge } => {
+                let around = form.corners(x, y, r)
+                path.move_to(around[0].0, around[0].1)
+                for i in 1..around.len() { path.line_to(around[i].0, around[i].1) }
+                path.close()
+                svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(fill), mut scratch)
+                if edge > 0.0 {
+                    svg.expand_stroke(path, stroke_style(edge), 0.1, mut stroke, mut outline)
+                    svg.raster_fill_solid(mut canvas, outline, zoom, .NonZero, premultiplied(paper), mut scratch)
+                }
+            }
             .Line { x1, y1, x2, y2, width, color } => {
                 line.clear()
                 line.move_to(x1, y1)

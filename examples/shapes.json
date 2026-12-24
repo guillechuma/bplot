@@ -1,0 +1,17 @@
+{
+  "data": "penguins.csv",
+  "aes": {
+    "x": "bill_length_mm",
+    "y": "bill_depth_mm",
+    "color": "species",
+    "shape": "species"
+  },
+  "layers": [
+    {
+      "geom": "point"
+    }
+  ],
+  "labels": {
+    "title": "Bill length and depth tell the three species apart"
+  }
+}

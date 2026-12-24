@@ -63,9 +63,9 @@ When drawing from flags, add `--spec` to print the JSON instead of drawing. To d
 
 ## The parts of a spec
 
-- `aes` maps a channel to a **column**: `x`, `y`, `color`, `size`, `group`, `label`.
+- `aes` maps a channel to a **column**: `x`, `y`, `color`, `size`, `shape`, `group`, `label`.
 - `set`, inside a layer, holds **constants**: `{"color": "#d55e00", "size": 3, "opacity": 0.5}`.
-  `"aes": {"color": "red"}` looks for a column called red.
+  `"aes": {"color": "red"}` looks for a column called red. Points also take a `shape`: `"set": {"shape": "diamond"}`.
 - `layers` are drawn in order, so the last one is on top. A layer can have its own `aes`.
 
 """
@@ -94,6 +94,8 @@ priv const CHARTS: str = """
 | The area under a line | the same, with `low` from a column of zeros: `SELECT day, total, 0 AS zero FROM data` |
 | A period or a stretch of an axis | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
 | A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}`, or a date such as `"x": "2025-09-15"`. `"dashed": true` works too |
+| Groups of points that stay apart in gray print, or for color-blind readers | `point` with the same column as `color` and `shape`. There are 6 shapes |
+| Two groupings of the same points | `point` with one as `color` and the other as `shape` |
 | A plan or a forecast beside real numbers | `line`, with `"scales": {"color": {"dashed": ["Plan"]}}` |
 | A forecast that continues a line | a second `line` with `"set": {"dashed": true}` and a column that is empty before it. See the recipe `forecast` |
 | Values on bars or tiles, or the medians of boxes | `text` after them, with nothing else |
@@ -150,7 +152,7 @@ priv const STATS: str = """
 priv const STYLE: str = """
 ## Labels, scales and colors
 
-- **Titles** of the axes and legends are in `labels`: `x`, `y`, `color` and `size`. An empty one is left out.
+- **Titles** of the axes and legends are in `labels`: `x`, `y`, `color`, `size` and `shape`. An empty one is left out.
 - **Order of names:** first appearance, which also decides their colors, even when they are sorted. `"scales": {"y": {"sort": "descending"}}` puts the largest
   first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
   On `y`, the first name is at the top.
@@ -303,7 +305,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 36] = [
+pub const RECIPES: [Recipe; 37] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -515,6 +517,12 @@ pub const RECIPES: [Recipe; 36] = [
     {"geom": "text", "aes": {"y": "forecast", "label": "city"}}
   ],
   "labels": {"title": "Visits should keep growing in every city", "x": "", "y": "Mean visits"}
+}"## }
+    Recipe { name: "shapes", about: "Groups in color and shape, which also works in gray print and for color-blind readers", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "bill_length_mm", "y": "bill_depth_mm", "color": "species", "shape": "species"},
+  "layers": [{"geom": "point"}],
+  "labels": {"title": "Bill length and depth tell the three species apart"}
 }"## }
     Recipe { name: "own-scales", about: "Panels with a scale each, for numbers in different units", spec: r##"{
   "data": "penguins.csv",

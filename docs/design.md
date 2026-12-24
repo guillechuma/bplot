@@ -65,7 +65,7 @@ Only `data`, `aes` and `layers` are required.
 | `data` | Path to a CSV or TSV file, or `-` for standard input |
 | `query` | SQL to run on the data first. See [Joins and filters](#joins-and-filters) |
 | `fields` | What columns mean, when the guess needs correcting |
-| `aes` | Column for each channel: `x`, `y`, `color`, `size`, `group`, `label` |
+| `aes` | Column for each channel: `x`, `y`, `color`, `size`, `shape`, `group`, `label` |
 | `layers` | What to draw, bottom first. Each layer can have its own `aes`, `set`, `stat` and `position` |
 | `scales` | For `x` and `y`: `type` (such as `log`), `domain`, `reverse`, `sort`. For `color`: `type`, `domain`, `reverse`, `values` |
 | `facet` | `wrap` with one column and optionally `columns`, or `rows` and `cols`. `scales` gives panels their own ends |
@@ -108,7 +108,7 @@ runs standard SQL inside `bplot`, using Blood's own SQLite engine, `bsqlite`:
 
 | Geom | Notes |
 |---|---|
-| `point` | |
+| `point` | Six shapes, from a column of names or fixed with `set` |
 | `line` | One line per color or `group` |
 | `bar` | Always starts at zero. `position`: `stack`, `dodge` or `fill` |
 | `rule` | A reference line at a constant `x` or `y` |
@@ -298,6 +298,9 @@ I found no statistics library, so means, medians, bins and later smoothing are o
   the syntax of Python and D3, which models already know, in braces so that words can go around it.
 - Lines are dashed or not. Names that are dashed go in `scales.color`, so the legend shows them without a channel and
   a legend of their own.
+- Shapes are a channel, because they can show a second column. All six have the same area, so none looks more
+  important. With the same column as `color` there is one legend, with colored shapes. More than six names repeat
+  shapes, with a warning.
 - Panels with `free` scales each show their own numbers, and the report lists the ends of each. Names stay shared.
 - A theme has five parts: `base`, `paper`, `ink`, `grid` and `colors`. The rest are shades between `paper` and `ink`,
   so a theme can't end up with, say, an axis that suits another background. A theme file holds the same parts. The
@@ -353,7 +356,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 1. One plot, end to end (done) | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
 | 2. First version (done) | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
 | 3. Data (done) | The `query` key, with one or more files |
-| 4. Agent tests | `edit`, and 50 requests with agents looking at their PNGs, and fixes from what they show (done with one model). Still missed after the last 20: point shapes |
+| 4. Agent tests | `edit`, and 50 requests with agents looking at their PNGs, and fixes from what they show (done with one model). Point shapes, missed in the last 20, came later |
 | 5. Spread and trends (done) | Boxes, densities, violins, trends, durations |
 | 6. More | Dark theme, live window, palettes and themes (built), Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
 

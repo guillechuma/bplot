@@ -133,8 +133,14 @@ struct Legend {
     entries: Vec<(str, u32)>
     /// Which of them have dashed lines.
     dashed: Vec<bool>
+    /// Their shapes, when the points of each color have one.
+    forms: Vec<PointShape>
     bar: Option<Scale>
     palette: Palette
+    /// Names with a shape that stands for something else than the color.
+    shape_title: str
+    shapes: Vec<(str, PointShape)>
+    shape_spots: Vec<(f64, f64)>
     size_title: str
     /// Label and radius.
     sizes: Vec<(str, f64)>
@@ -159,7 +165,7 @@ priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, s
     let sideways = spec.legend is .Top | .Bottom
     let most_width = if sideways { room * 0.5 } else { 0.28 * room }
     let out = Legend {
-        place: spec.legend, width: 0.0, height: 0.0, title: "", swatch: .Dot, entries: [], dashed: [], bar: .None, palette: palette.clone()
+        place: spec.legend, width: 0.0, height: 0.0, title: "", swatch: .Dot, entries: [], dashed: [], forms: [], bar: .None, palette: palette.clone(), shape_title: "", shapes: [], shape_spots: []
         size_title: "", sizes: [], spots: [], lower: 0.0, cut: []
     }
     if spec.legend is .None { return out }
@@ -188,11 +194,29 @@ priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, s
             } else { false }
             if gap { out.entries.push(("No value", palette.look.no_value)) }
             if shown < levels.len() { out.entries.push(("and ${levels.len() - shown} more", 0)) }
+            // The fallback for names beyond the list and for rows without one is a circle.
+            if b.shape() == .Some(c) { out.forms = [if i < shown { b.columns[c].shape_of(i.to_f64()) } else { .Circle } for i in 0..out.entries.len()] } else if out.swatch is .Dot {
+                if one_shape(spec, b) is .Some(s) { out.forms = [s for _ in out.entries] }
+            }
         } else {
             let meaning = b.columns[c].meaning
             let kind: ScaleKind = if palette.log { .Log } else if meaning.is_time() { .Time } else { .Linear }
             let range = Range { lo: palette.lo, hi: palette.hi, kind, meaning, fixed: true, format: b.columns[c].format.clone() }
             out.bar = .Some(if sideways { fit_ticks(range, BAR_LENGTH, 4) } else { range.scale(5) })
+        }
+    }
+    if b.shape() is .Some(c) {
+        // The names on an axis or at the ends of lines, or the colors, may already say what each shape is.
+        let known = b.shape() == palette.column || b.x.names == .Some(c) || b.y.names == .Some(c)
+        if !known {
+            out.shape_title = fitted(spec.labels.shape ?? "", AXIS_TITLE, .Semibold, most_width)
+            let name_room = if sideways { room - title_indent(out.shape_title) } else { most_width } - SWATCH
+            let levels = b.columns[c].levels.clone()
+            for i in 0..std.num.min(levels.len(), MOST_ENTRIES) {
+                out.shapes.push((fitted(levels[i], TICK, .Regular, name_room), b.columns[c].shape_of(i.to_f64())))
+                if out.shapes[i].0 != levels[i] { out.cut.push(levels[i].clone()) }
+            }
+            if spec.labels.shape is .Some(whole) { if out.shape_title != whole { out.cut.push(whole.clone()) } }
         }
     }
     if b.size() is .Some(c) {
@@ -214,6 +238,8 @@ priv fn Legend.stack(mut l: Legend) {
     let names: Vec<str> = [e.0.clone() for e in l.entries]
     if names.len() > 0 { l.width = SWATCH + widest(names, TICK) }
     if l.bar is .Some(s) { l.width = BAR_WIDTH + 8.0 + widest(tick_labels(s), TICK) }
+    let formed: Vec<str> = [e.0.clone() for e in l.shapes]
+    if formed.len() > 0 { l.width = l.width.max(SWATCH + widest(formed, TICK)).max(font.text_width(l.shape_title, AXIS_TITLE, .Semibold)) }
     let labels: Vec<str> = [e.0.clone() for e in l.sizes]
     if labels.len() > 0 { l.width = l.width.max(36.0 + widest(labels, TICK)) }
     if l.width > 0.0 { l.width = l.width.max(font.text_width(l.title, AXIS_TITLE, .Semibold)).max(font.text_width(l.size_title, AXIS_TITLE, .Semibold)) }
@@ -234,13 +260,30 @@ priv fn Legend.flow(mut l: Legend, room: f64) {
         l.height = BAR_WIDTH + 20.0
         x = indent + BAR_LENGTH + 2.0 * ENTRY_GAP
     }
+    if l.shapes.len() > 0 {
+        let start = title_indent(l.shape_title)
+        let w = start
+        for e in l.shapes { w += SWATCH + font.text_width(e.0, TICK, .Regular) + ENTRY_GAP }
+        // Beside the colors if all of it fits there, and in rows of its own otherwise.
+        let from = if x > indent && x + w - ENTRY_GAP <= room && y == 0.0 { x + ENTRY_GAP } else { 0.0 }
+        if from == 0.0 { y = l.height }
+        l.shape_spots.push((from, y))
+        x = from + start
+        for e in l.shapes {
+            let wide = SWATCH + font.text_width(e.0, TICK, .Regular)
+            if x + wide > room && x > from + start { x = from + start; y += ROW }
+            l.shape_spots.push((x, y))
+            x += wide + ENTRY_GAP
+        }
+        l.height = l.height.max(y + ROW)
+    }
     if l.sizes.len() == 0 { return }
     let tall = ROW
     let w = font.text_width(l.size_title, AXIS_TITLE, .Semibold) + ENTRY_GAP
     for e in l.sizes { tall = tall.max(2.0 * e.1 + 4.0); w += 2.0 * e.1 + 6.0 + font.text_width(e.0, TICK, .Regular) + ENTRY_GAP }
     if x + w > room || y > 0.0 { x = 0.0; y = l.height } else {
         y = 0.0
-        if l.entries.len() > 0 { l.lower = (tall - ROW) / 2.0 }
+        if l.entries.len() + l.shapes.len() > 0 { l.lower = (tall - ROW) / 2.0 }
     }
     l.height = l.height.max(y + tall)
     // The first spot is the title's, and the rest are the circles' centers.
@@ -257,9 +300,15 @@ priv fn heading(x: f64, y: f64, text: str, color: u32) -> Shape {
 }
 
 /// Draws a swatch in the row that starts at `x`, `y`.
-priv fn draw_swatch(kind: Swatch, x: f64, y: f64, color: u32, dashed: bool, mut shapes: Vec<Shape>) {
+priv fn draw_swatch(kind: Swatch, form: Option<PointShape>, x: f64, y: f64, color: u32, dashed: bool, mut shapes: Vec<Shape>) {
     let middle = y + ROW / 2.0
     if color == 0 { return }
+    if form is .Some(s) {
+        // On a line, when lines have the color too.
+        if kind is .Dash { draw_swatch(kind, .None, x, y, color, dashed, mut shapes) }
+        shapes.push(point_at(s, if kind is .Dash { x + 6.0 } else { x + 5.0 }, middle, 4.8, color, 0.0))
+        return
+    }
     if dashed && kind is .Dash {
         for from in [x - 1.0, x + 7.5] { shapes.push(.Line { x1: from, y1: middle, x2: from + 5.5, y2: middle, width: 3.0, color }) }
         return
@@ -270,6 +319,20 @@ priv fn draw_swatch(kind: Swatch, x: f64, y: f64, color: u32, dashed: bool, mut 
         .Box => .Rect { x, y: middle - 5.5, w: 11.0, h: 11.0, fill: color }
     })
 }
+
+/// The shape of all colored points, when their layers fix the same one.
+priv fn one_shape(spec: Spec, b: Bound) -> Option<PointShape> {
+    let found: Option<PointShape> = .None
+    for i in 0..b.layers.len() {
+        if !(spec.layers[i].geom is .Point) || b.layers[i].color is .None { continue }
+        let own = spec.layers[i].set.shape?
+        if (found ?? own) != own { return .None }
+        found = .Some(own)
+    }
+    found
+}
+
+priv fn Legend.form(l: Legend, i: u64) -> Option<PointShape> { if i < l.forms.len() { .Some(l.forms[i]) } else { .None } }
 
 priv fn Legend.is_dashed(l: Legend, i: u64) -> bool { i < l.dashed.len() && l.dashed[i] }
 
@@ -282,7 +345,7 @@ fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
         if l.title.len() > 0 { shapes.push(heading(x, y + l.lower + ROW / 2.0 + AXIS_TITLE * font.CAP_HEIGHT / 2.0, l.title, ink)) }
         for i in 0..l.entries.len() {
             let (dx, dy) = (l.spots[i].0, l.spots[i].1 + l.lower)
-            draw_swatch(l.swatch, x + dx, y + dy, l.entries[i].1, l.is_dashed(i), mut shapes)
+            draw_swatch(l.swatch, l.form(i), x + dx, y + dy, l.entries[i].1, l.is_dashed(i), mut shapes)
             shapes.push(text(x + dx + SWATCH, y + dy + ROW / 2.0 + half, l.entries[i].0, TICK, ink))
         }
         if l.bar is .Some(s) {
@@ -295,6 +358,16 @@ fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
             for t in s.ticks {
                 let at = from + BAR_LENGTH * s.share(t.value)
                 shapes.push(.Text { x: at, y: y + BAR_WIDTH + 16.0, text: t.label.clone(), size: TICK, weight: .Regular, align: .Middle, angle: 0.0, color: ink })
+            }
+        }
+        if l.shapes.len() > 0 {
+            // Entries in the first row line up with taller circles beside them.
+            let down = if l.shape_spots[0].1 == 0.0 { l.lower } else { 0.0 }
+            shapes.push(heading(x + l.shape_spots[0].0, y + l.shape_spots[0].1 + down + ROW / 2.0 + AXIS_TITLE * font.CAP_HEIGHT / 2.0, l.shape_title, ink))
+            for i in 0..l.shapes.len() {
+                let (dx, dy) = (l.shape_spots[i + 1].0, l.shape_spots[i + 1].1 + down)
+                draw_swatch(.Dot, .Some(l.shapes[i].1), x + dx, y + dy, l.palette.look.soft_ink, false, mut shapes)
+                shapes.push(text(x + dx + SWATCH, y + dy + ROW / 2.0 + half, l.shapes[i].0, TICK, ink))
             }
         }
         if l.sizes.len() > 0 {
@@ -315,7 +388,7 @@ fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
     }
     for i in 0..l.entries.len() {
         let (label, color) = l.entries[i].clone()
-        draw_swatch(l.swatch, x, y, color, l.is_dashed(i), mut shapes)
+        draw_swatch(l.swatch, l.form(i), x, y, color, l.is_dashed(i), mut shapes)
         shapes.push(text(x + SWATCH, y + ROW / 2.0 + half, label, TICK, ink))
         y += ROW
     }
@@ -334,8 +407,20 @@ fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
         }
         y += h
     }
+    if l.shapes.len() > 0 {
+        if y > top { y += 18.0 }
+        if l.shape_title.len() > 0 {
+            shapes.push(heading(x, y + AXIS_TITLE * 0.8, l.shape_title, ink))
+            y += AXIS_TITLE + 10.0
+        }
+        for (label, form) in l.shapes {
+            draw_swatch(.Dot, .Some(form), x, y, l.palette.look.soft_ink, false, mut shapes)
+            shapes.push(text(x + SWATCH, y + ROW / 2.0 + half, label, TICK, ink))
+            y += ROW
+        }
+    }
     if l.sizes.len() == 0 { return }
-    if l.title.len() > 0 { y += 18.0 }
+    if l.title.len() > 0 || l.shapes.len() > 0 { y += 18.0 }
     shapes.push(heading(x, y + AXIS_TITLE * 0.8, l.size_title, ink))
     y += AXIS_TITLE + 10.0
     for (label, r) in l.sizes {

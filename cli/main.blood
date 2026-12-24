@@ -66,6 +66,7 @@ pub struct DrawArgs {
     @cli.Command(value_name: "COLUMN", help: "Column for the y axis") pub y: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column that sets the color") pub color: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Number column that sets the point size") pub size: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column of names that sets the point shape") pub shape: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column with the words for text") pub label: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column with the low end of a range") pub low: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column with the high end of a range") pub high: Option<str>
@@ -291,7 +292,7 @@ priv fn is_spec(file: str) -> bool { file == "-" || file.ends_with(".json") }
 
 priv fn spec_from(d: DrawArgs) -> bplot.Spec {
     let spec = bplot.Spec.new(d.file)
-    spec.aes = bplot.Aes { x: d.x.clone(), y: d.y.clone(), color: d.color.clone(), size: d.size.clone(), label: d.label.clone(), low: d.low.clone(), high: d.high.clone() }
+    spec.aes = bplot.Aes { x: d.x.clone(), y: d.y.clone(), color: d.color.clone(), size: d.size.clone(), shape: d.shape.clone(), label: d.label.clone(), low: d.low.clone(), high: d.high.clone() }
     let layer = bplot.Layer.new(d.geom ?? .Point)
     if d.stat is .Some(_) { layer.stat = d.stat }
     layer.position = d.position
@@ -305,7 +306,7 @@ priv fn spec_from(d: DrawArgs) -> bplot.Spec {
 priv fn only_for_data(d: DrawArgs) fails { bplot.Problems } {
     let wrong: Vec<bplot.Problem> = []
     for (flag, given, place) in [
-        ("x", d.x is .Some(_), "aes.x"), ("y", d.y is .Some(_), "aes.y"), ("color", d.color is .Some(_), "aes.color"), ("size", d.size is .Some(_), "aes.size")
+        ("x", d.x is .Some(_), "aes.x"), ("y", d.y is .Some(_), "aes.y"), ("color", d.color is .Some(_), "aes.color"), ("size", d.size is .Some(_), "aes.size"), ("shape", d.shape is .Some(_), "aes.shape")
         ("label", d.label is .Some(_), "aes.label"), ("low", d.low is .Some(_), "aes.low"), ("high", d.high is .Some(_), "aes.high")
         ("geom", d.geom is .Some(_), "layers[0].geom"), ("stat", d.stat is .Some(_), "layers[0].stat"), ("position", d.position is .Some(_), "layers[0].position")
         ("bins", d.bins is .Some(_), "layers[0].bins"), ("facet", d.facet is .Some(_), "facet.wrap")

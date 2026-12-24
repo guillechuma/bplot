@@ -119,6 +119,8 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
         if why == "" { if u.high is .Some(c) { if u.low is .Some(_) { why = reject(b.columns[c], if u.flat { b.x } else { b.y }, row, true); column = b.columns[c].name.clone() } } }
         if why == "" { if u.size is .Some(c) { if b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
         if why == "" { if u.color is .Some(c) { if !b.columns[c].meaning.is_names() && b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
+        // A color without a name is gray, and has an entry in the legend. A shape has nothing like it.
+        if why == "" { if u.shape is .Some(c) { if u.shape != u.color && b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
         // An empty label is how a layer leaves out words on purpose. Bars still have to know the row.
         if why == "" { if u.label is .Some(c) { if b.columns[c].values[row].is_nan() && !computed { continue } } }
         // A missing y leaves a gap in a line, so the line has to know about it.
@@ -350,12 +352,14 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
     if spec.labels.y is .None { spec.labels.y = .Some(axis_title(spec, b, false)) }
     if spec.labels.color is .None { if b.color() is .Some(c) { spec.labels.color = .Some(if b.worked == .Some(c) { b.columns[c].name.clone() } else { titled(b.columns[c]) }) } }
     if spec.labels.size is .None { if b.size() is .Some(c) { spec.labels.size = .Some(titled(b.columns[c])) } }
+    if spec.labels.shape is .None { if b.shape() is .Some(c) { if b.shape() != b.color() { spec.labels.shape = .Some(titled(b.columns[c])) } } }
     // Only the title, subtitle and caption have room for lines of their own.
     spec.labels.x = one_line(spec.labels.x)
     spec.labels.y = one_line(spec.labels.y)
     spec.labels.color = one_line(spec.labels.color)
     spec.labels.size = one_line(spec.labels.size)
-    if b.color() is .None && b.size() is .None { spec.legend = .None }
+    spec.labels.shape = one_line(spec.labels.shape)
+    if b.color() is .None && b.size() is .None && b.shape() is .None { spec.legend = .None }
     for i in 0..b.columns.len() {
         if b.worked == .Some(i) { continue }
         let c = b.columns[i].clone()
@@ -533,6 +537,13 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         let c = b.columns[at].clone()
         let (lo, hi) = rounded_ends(art.sizes.lo, art.sizes.hi)
         scales.push(ScaleReport { channel: "size", column: c.name.clone(), title: spec.labels.size.clone() ?? "", meaning: c.meaning, kind: .Linear, domain: .Some(ends_of(c.meaning, lo, hi)), domains: [], levels: [] })
+    }
+    if b.shape() is .Some(at) {
+        let c = b.columns[at].clone()
+        scales.push(ScaleReport { channel: "shape", column: c.name.clone(), title: spec.labels.shape.clone() ?? spec.labels.color.clone() ?? "", meaning: c.meaning, kind: .Category, domains: [], levels: c.levels.clone() })
+        if c.levels.len() > SHAPES.len() {
+            warnings.push(Problem { code: "too_many_shapes", at: "aes.shape", message: "`${c.name}` has ${c.levels.len()} values but there are ${SHAPES.len()} shapes, so some repeat", suggest: "use `facet`, or group the smaller ones as \"other\"" })
+        }
     }
     let rows = count_rows(usable, read)
     let lost: u64 = read - rows.drawn
@@ -796,7 +807,7 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64) -> LayerReport {
     for k in some {
         let at = place_name(b, u, m, k)
         let color = if u.color is .Some(_) { color_name(b, u, m.color[k]) } else { "" }
-        out.values.push(Worked { panel: panel_name(b.grid, m.panel_of(k)), at: at.clone(), color: if color == at { "" } else { color }, value: significant(if shares { m.to[k] - m.from[k] } else { values[k] }) })
+        out.values.push(Worked { panel: panel_name(b.grid, m.panel_of(k)), at: at.clone(), color: if color == at { "" } else { color }, shape: if u.shape is .Some(s) && u.shape != u.color { label_of(b.columns[s], m.shape[k]) } else { "" }, value: significant(if shares { m.to[k] - m.from[k] } else { values[k] }) })
     }
     out.listed = listed
     let all = [k for k in 0..values.len() if !values[k].is_nan() && !(values[k] == 0.0 && stat is .Bin)].len()

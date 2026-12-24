@@ -13,7 +13,7 @@ priv fn is_sound(p: Plot) -> bool {
     for s in p.scene.shapes {
         let good = match s {
             .Rect { x, y, w, h, .. } => is_near(p, x, y) && is_near(p, x + w, y + h) && w >= 0.0 && h >= 0.0
-            .Circle { x, y, r, .. } => is_near(p, x, y) && r > 0.0 && r < 200.0
+            .Circle { x, y, r, .. } | .Marker { x, y, r, .. } => is_near(p, x, y) && r > 0.0 && r < 200.0
             .Line { x1, y1, x2, y2, width, .. } => is_near(p, x1, y1) && is_near(p, x2, y2) && width > 0.0
             .Path { points, .. } | .Dashes { points, .. } | .Area { points, .. } => for (x, y) in points { if !is_near(p, x, y) { break false } } else { true }
             .Text { x, y, .. } => is_near(p, x, y)
@@ -50,7 +50,7 @@ priv fn nasty_spec(mut random: std.Tape) -> str {
     let columns: Vec<str> = ["a", "b", "c"]
     let aes = "\"x\":\"${one_of(mut random, columns)}\""
     if random.pick(5) > 0 { aes = "$aes,\"y\":\"${one_of(mut random, columns)}\"" }
-    for channel in ["color", "size", "label", "low", "high"] { if random.pick(4) == 0 { aes = "$aes,\"$channel\":\"${one_of(mut random, columns)}\"" } }
+    for channel in ["color", "size", "shape", "label", "low", "high"] { if random.pick(4) == 0 { aes = "$aes,\"$channel\":\"${one_of(mut random, columns)}\"" } }
     let layers = ""
     for k in 0..random.pick(3) + 1 {
         let geom = one_of(mut random, ["point", "line", "bar", "histogram", "text", "tile", "dash", "box", "density", "trend", "range"])

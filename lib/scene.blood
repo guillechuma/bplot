@@ -9,6 +9,8 @@ pub enum Shape {
     Rect { x: f64, y: f64, w: f64, h: f64, fill: u32 }
     /// `edge` is the width of an outline in the background's color that keeps touching circles apart.
     Circle { x: f64, y: f64, r: f64, fill: u32, edge: f64 }
+    /// A point with corners, as large as a circle of radius `r`. See [[PointShape.corners]].
+    Marker { x: f64, y: f64, r: f64, form: PointShape, fill: u32, edge: f64 }
     Line { x1: f64, y1: f64, x2: f64, y2: f64, width: f64, color: u32 }
     /// Straight pieces with round corners, drawn in one go so that see-through lines don't show joints.
     Path { points: Vec<(f64, f64)>, width: f64, color: u32 }

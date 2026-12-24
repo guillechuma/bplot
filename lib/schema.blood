@@ -70,6 +70,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("y", .Column, "Column for the y axis")
             key("color", .Column, "Column for color. Names also split lines and bars")
             key("size", .Column, "Number column for the area of points")
+            key("shape", .Column, "Column of names for the shape of points. With the same column as `color`, the plot also works without color")
             key("group", .Column, "Column that splits lines without coloring them")
             key("label", .Column, "Column with the words for `text`")
             key("low", .Column, "Column with the low end of each `range`")
@@ -88,6 +89,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
         "set" => [
             key("color", .Color, "A color, such as `#0072b2` or `steelblue`, or `ink` for the color of the theme's words")
             key("size", .Number { lo: 0.5, hi: 100.0 }, "Pixels: a point's diameter, a line's width or a text's height")
+            key("shape", .Names { names: cli.Value.choices<PointShape>() }, "The shape of every `point` in the layer")
             key("opacity", .Number { lo: 0.0, hi: 1.0 }, "From 0 to 1")
             key("x", .Place, "A place on the x axis, for `rule` and `text`. For `band`, both ends: `[10, 20]`")
             key("y", .Place, "The same for the y axis")
@@ -144,6 +146,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("y", .Text, "Title of the y axis")
             key("color", .Text, "Title of the color legend")
             key("size", .Text, "Title of the size legend")
+            key("shape", .Text, "Title of the shape legend, when it isn't the same as the color legend")
         ]
     }
 }

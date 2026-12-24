@@ -12,6 +12,8 @@ struct Marks {
     /// The value of the color and size columns.
     color: Vec<f64>
     size: Vec<f64>
+    /// The value of the shape column.
+    shape: Vec<f64>
     /// Bars only: the sides, and where they start and end.
     lo: Vec<f64>
     hi: Vec<f64>
@@ -78,7 +80,7 @@ fn Marks.only(m: Marks, panel: u64) -> Marks {
 
 fn Marks.new() -> Marks {
     Marks {
-        x: [], y: [], panel: [], split: [], color: [], size: [], lo: [], hi: [], from: [], to: []
+        x: [], y: [], panel: [], split: [], color: [], size: [], shape: [], lo: [], hi: [], from: [], to: []
         value: [], count: [], words: [], row: [], bins: .None, split_bars: false, slots: 1
         low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], means: [], past: [], skipped: [], bare: []
     }
@@ -196,6 +198,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         m.count.push(c.values.len())
         m.value.push(summary(stat, c.values.clone()))
         if stat is .Identity { m.row.push(c.row) }
+        if u.shape is .Some(s) { m.shape.push(b.columns[s].values[c.row]) }
     }
     let at: Vec<f64> = [c.at for c in cells]
     if layer.geom is .Bar | .Dash || !(position is .Identity) || bins is .Some(_) {
@@ -339,6 +342,7 @@ priv fn plain_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>) -> Marks {
     m.x = if u.x is .Some(c) { [b.columns[c].values[r] for r in order] } else { Vec.filled<f64>(order.len(), fixed_x) }
     m.y = if u.y is .Some(c) { [b.columns[c].values[r] for r in order] } else { Vec.filled<f64>(order.len(), fixed_y) }
     if u.color is .Some(c) { m.color = [b.columns[c].values[r] for r in order] }
+    if u.shape is .Some(c) { m.shape = [b.columns[c].values[r] for r in order] }
     // Words next to a sized point have to know how big it is.
     let size = if layer.geom is .Text { b.size() } else { u.size }
     if size is .Some(c) { m.size = [b.columns[c].values[r] for r in order] }

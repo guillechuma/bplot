@@ -1,0 +1,56 @@
+/// The shapes of points, for telling groups apart without color.
+namespace bplot
+
+/// In the order that names get them, so that the first ones differ the most.
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum PointShape { Circle, Triangle, Square, Cross, Diamond, Plus }
+
+priv const SHAPES: [PointShape; 6] = [.Circle, .Triangle, .Square, .Cross, .Diamond, .Plus]
+
+/// The corners around the middle at `x`, `y`. Every shape has the area of a circle of radius `r`, so that
+/// none looks more important, and the same room above and below its middle.
+fn PointShape.corners(s: PointShape, x: f64, y: f64, r: f64) -> Vec<(f64, f64)> {
+    let area = std.f64.PI * r * r
+    let around: Vec<(f64, f64)> = match s {
+        // Drawn as a real circle. These corners are only for completeness.
+        .Circle => [((k.to_f64() * std.f64.PI / 12.0).cos() * r, (k.to_f64() * std.f64.PI / 12.0).sin() * r) for k in 0..24]
+        .Square => { let a = area.sqrt() / 2.0; [(0.0 - a, 0.0 - a), (a, 0.0 - a), (a, a), (0.0 - a, a)] }
+        .Diamond => { let a = (area / 2.0).sqrt(); [(0.0, 0.0 - a), (a, 0.0), (0.0, a), (0.0 - a, 0.0)] }
+        .Triangle => {
+            let side = (area * 4.0 / 3.0f64.sqrt()).sqrt()
+            let half = side * 3.0f64.sqrt() / 4.0
+            [(0.0, 0.0 - half), (side / 2.0, half), (0.0 - side / 2.0, half)]
+        }
+        .Plus | .Cross => {
+            // Two bars a third as thick as they are long cover 5 of 9 squares.
+            let a = (area / 20.0).sqrt()
+            let b = 3.0 * a
+            let plus: Vec<(f64, f64)> = [(0.0 - a, 0.0 - b), (a, 0.0 - b), (a, 0.0 - a), (b, 0.0 - a), (b, a), (a, a), (a, b), (0.0 - a, b), (0.0 - a, a), (0.0 - b, a), (0.0 - b, 0.0 - a), (0.0 - a, 0.0 - a)]
+            if s is .Plus { plus } else { let k = 0.5f64.sqrt(); [((p.0 - p.1) * k, (p.0 + p.1) * k) for p in plus] }
+        }
+    }
+    [(x + p.0, y + p.1) for p in around]
+}
+
+/// How far the corners of any shape can be from its middle.
+priv const SHAPE_REACH: f64 = 1.8
+
+/// A point in one shape. Circles stay circles, which files store as such.
+fn point_at(form: PointShape, x: f64, y: f64, r: f64, fill: u32, edge: f64) -> Shape {
+    if form is .Circle { .Circle { x, y, r, fill, edge } } else { .Marker { x, y, r, form, fill, edge } }
+}
+
+/// The shape of one name in a column. Sorting moves names, but each keeps its shape, as it keeps its color.
+/// Rows without a name are circles.
+fn Column.shape_of(c: Column, x: f64) -> PointShape {
+    if x.is_nan() { return .Circle }
+    let i = x.to_u64()
+    let at = if c.first.len() == c.levels.len() && !c.meaning.is_ordered() { c.first[i] } else { i }
+    SHAPES[at % SHAPES.len()]
+}
+
+fn Bound.shape(b: Bound) -> Option<u64> {
+    for l in b.layers { if l.shape is .Some(c) { return .Some(c) } }
+    .None
+}

@@ -98,6 +98,7 @@ pub struct Aes {
     @std.Json(omit_empty) pub y: Option<str> = .None
     @std.Json(omit_empty) pub color: Option<str> = .None
     @std.Json(omit_empty) pub size: Option<str> = .None
+    @std.Json(omit_empty) pub shape: Option<str> = .None
     @std.Json(omit_empty) pub group: Option<str> = .None
     @std.Json(omit_empty) pub label: Option<str> = .None
     /// The two ends of a range.
@@ -111,6 +112,7 @@ pub struct Settings {
     @std.Json(omit_empty) pub color: Option<str> = .None
     /// Pixels: a point's diameter, a line's width or a text's height.
     @std.Json(omit_empty) pub size: Option<f64> = .None
+    @std.Json(omit_empty) pub shape: Option<PointShape> = .None
     @std.Json(omit_empty) pub opacity: Option<f64> = .None
     /// Places on the axes: a number, a date or a name. A band has a list with two.
     @std.Json(omit_empty) pub x: Option<std.json.Value> = .None
@@ -195,6 +197,7 @@ pub struct Labels {
     @std.Json(omit_empty) pub y: Option<str> = .None
     @std.Json(omit_empty) pub color: Option<str> = .None
     @std.Json(omit_empty) pub size: Option<str> = .None
+    @std.Json(omit_empty) pub shape: Option<str> = .None
 }
 
 @derive(Eq, Show, std.Json)
@@ -243,7 +246,7 @@ pub fn Spec.files(spec: Spec) -> Vec<(str, str)> {
 /// The channels a geom can show.
 pub fn Geom.channels(g: Geom) -> Vec<str> {
     match g {
-        .Point => ["x", "y", "color", "size"]
+        .Point => ["x", "y", "color", "size", "shape"]
         .Line | .Trend => ["x", "y", "color", "group"]
         .Bar | .Histogram | .Dash | .Box | .Density => ["x", "y", "color"]
         .Rule | .Band => []
@@ -255,7 +258,8 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
 
 pub fn Geom.settings(g: Geom) -> Vec<str> {
     match g {
-        .Point | .Dash | .Range => ["color", "size", "opacity"]
+        .Point => ["color", "size", "shape", "opacity"]
+        .Dash | .Range => ["color", "size", "opacity"]
         .Line | .Trend => ["color", "size", "opacity", "dashed"]
         .Bar | .Histogram | .Box | .Density => ["color", "opacity"]
         .Rule => ["color", "size", "opacity", "x", "y", "label", "dashed"]
@@ -367,13 +371,14 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
     match part {
         "layer" => {
             if key == "label" && value.is_str() { return .Some("words go in `set.label`, and a column goes in `aes.label`") }
-            if key is "color" | "size" | "opacity" { return .Some("\"set\": {\"$key\": $written}") }
+            if key is "marker" | "symbol" { return .Some("\"set\": {\"shape\": $written}") }
+            if key is "color" | "size" | "opacity" | "shape" { return .Some("\"set\": {\"$key\": $written}") }
             if key is "x" | "y" | "group" { return .Some("\"aes\": {\"$key\": $written}") }
             .None
         }
         "spec" => {
             if key is "title" | "subtitle" | "caption" { return .Some("\"labels\": {\"$key\": $written}") }
-            if key is "x" | "y" | "color" { return .Some("\"aes\": {\"$key\": $written}") }
+            if key is "x" | "y" | "color" | "shape" { return .Some("\"aes\": {\"$key\": $written}") }
             if key is "geom" | "mark" | "layer" { return .Some(LAYERS_EXAMPLE) }
             if key == "sql" || key == "filter" || key == "where" { return .Some("\"query\": \"SELECT * FROM data WHERE ...\"") }
             if key == "width" || key == "height" { return .Some("\"size\": [720, 480]") }
@@ -381,13 +386,14 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
         }
         "aes" => {
             if key is "fill" | "colour" | "hue" { return .Some("color") }
+            if key is "marker" | "symbol" | "style" { return .Some("shape") }
             if key is "ymin" | "xmin" | "lower" | "min" { return .Some("low") }
             if key is "ymax" | "xmax" | "upper" | "max" { return .Some("high") }
             if key == "opacity" || key == "alpha" { return .Some("a constant `opacity` goes in the layer's `set`") }
             .None
         }
         "axis" | "color_scale" => if key is "format" | "labels" | "tick_format" | "tickFormat" { .Some("a `format` in the column's `fields` entry: \"fields\": {\"column\": {\"format\": \"€{,.0f}\"}}") } else { .None }
-        "set" => if key is "dash" | "style" | "linestyle" | "line_style" | "linetype" | "line" | "stroke_dash" | "strokeDash" { .Some("\"dashed\": true") } else if key == "alpha" { .Some("opacity") } else if key == "fill" { .Some("color") } else if key == "width" { .Some("size") } else { .None }
+        "set" => if key is "dash" | "style" | "linestyle" | "line_style" | "linetype" | "line" | "stroke_dash" | "strokeDash" { .Some("\"dashed\": true") } else if key is "marker" | "symbol" { .Some("shape") } else if key == "alpha" { .Some("opacity") } else if key == "fill" { .Some("color") } else if key == "width" { .Some("size") } else { .None }
         _ => .None
     }
 }
@@ -589,7 +595,7 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
             spec.labels = Labels {
                 title: r.text(node, "labels", "title") ?? "", subtitle: r.text(node, "labels", "subtitle") ?? ""
                 caption: r.text(node, "labels", "caption") ?? "", x: r.text(node, "labels", "x")
-                y: r.text(node, "labels", "y"), color: r.text(node, "labels", "color"), size: r.text(node, "labels", "size")
+                y: r.text(node, "labels", "y"), color: r.text(node, "labels", "color"), size: r.text(node, "labels", "size"), shape: r.text(node, "labels", "shape")
             }
         }
     }
@@ -616,7 +622,7 @@ priv fn Reader.facet_scales(mut r: Reader, node: std.json.DocNode) -> Option<Fac
 priv fn Reader.aes(mut r: Reader, node: std.json.DocNode, at: str) -> Aes {
     if !r.object(node, at, "aes") { return Aes {} }
     Aes {
-        x: r.text(node, at, "x"), y: r.text(node, at, "y"), color: r.text(node, at, "color"), size: r.text(node, at, "size")
+        x: r.text(node, at, "x"), y: r.text(node, at, "y"), color: r.text(node, at, "color"), size: r.text(node, at, "size"), shape: r.text(node, at, "shape")
         group: r.text(node, at, "group"), label: r.text(node, at, "label"), low: r.text(node, at, "low"), high: r.text(node, at, "high")
     }
 }
@@ -754,6 +760,7 @@ priv fn Reader.settings(mut r: Reader, node: std.json.DocNode, at: str) -> Setti
     if !r.object(node, at, "set") { return out }
     out.color = r.text(node, at, "color")
     out.size = r.number(node, at, "size", 0.5, 100.0)
+    out.shape = r.choice<PointShape>(node, at, "shape")
     out.opacity = r.number(node, at, "opacity", 0.0, 1.0)
     out.x = r.place(node, at, "x")
     out.y = r.place(node, at, "y")

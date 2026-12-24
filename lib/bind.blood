@@ -7,6 +7,8 @@ struct Uses {
     y: Option<u64> = .None
     color: Option<u64> = .None
     size: Option<u64> = .None
+    shape: Option<u64> = .None
+    /// For points, the column of their shape when that isn't their color, so that both split them.
     group: Option<u64> = .None
     label: Option<u64> = .None
     low: Option<u64> = .None
@@ -138,6 +140,7 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
     }
     k.one_scale(layers, "color", [u.color for u in layers])
     k.one_scale(layers, "size", [u.size for u in layers])
+    k.one_scale(layers, "shape", [u.shape for u in layers])
     k.check_color(layers, spec)
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
     let x = k.side(layers, spec, true)
@@ -269,6 +272,7 @@ priv fn Aes.channel(a: Aes, name: str) -> Option<str> {
         "y" => a.y.clone()
         "color" => a.color.clone()
         "size" => a.size.clone()
+        "shape" => a.shape.clone()
         "group" => a.group.clone()
         "low" => a.low.clone()
         "high" => a.high.clone()
@@ -283,6 +287,7 @@ priv fn is_set(layer: Layer, channel: str) -> bool {
         "y" => layer.set.y is .Some(_)
         "color" => layer.set.color is .Some(_)
         "size" => layer.set.size is .Some(_)
+        "shape" => layer.set.shape is .Some(_)
         "label" => layer.set.label is .Some(_)
         _ => false
     }
@@ -307,12 +312,14 @@ priv fn Binder.uses(mut k: Binder, i: u64) -> Uses {
             "y" => out.y = column
             "color" => out.color = column
             "size" => out.size = column
+            "shape" => out.shape = column
             "group" => out.group = column
             "low" => out.low = column
             "high" => out.high = column
             _ => { out.label = column; if column is .Some(c) { k.keep_written(c) } }
         }
     }
+    if out.shape is .Some(_) && out.shape != out.color { out.group = out.shape }
     out
 }
 
@@ -349,7 +356,7 @@ priv fn Binder.unused_channels(mut k: Binder, layers: Vec<Uses>) {
             if layer.geom.channels().contains(channel) && !is_set(layer, channel) && !hidden { break true }
         } else { false }
         if !used {
-            let fix = if channel == "size" { "add a `point` layer" } else if channel == "label" { "add a `text` layer" } else if channel == "group" { "use a `line` layer" } else if channel is "low" | "high" { "add a `range` layer" } else { "add a layer that does" }
+            let fix = if channel is "size" | "shape" { "add a `point` layer" } else if channel == "label" { "add a `text` layer" } else if channel == "group" { "use a `line` layer" } else if channel is "low" | "high" { "add a `range` layer" } else { "add a layer that does" }
             k.add(Problem { code: "unused_channel", at: "aes.$channel", message: "no layer shows `$channel`", suggest: fix })
         }
     }
@@ -601,6 +608,15 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
             if !k.columns[c].meaning.is_numeric() {
                 let name = k.columns[c].name.clone()
                 k.add(Problem { code: "wrong_meaning", at: "aes.size", message: "`$name` doesn't hold numbers, and only numbers have a size", suggest: "use `aes.color` for `$name`" })
+            }
+        }
+        if layers[i].shape is .Some(c) {
+            if !k.columns[c].meaning.is_names() || k.columns[c].meaning is .Id {
+                let name = k.columns[c].name.clone()
+                k.add(Problem {
+                    code: "wrong_meaning", at: "aes.shape", message: "`$name` ${if k.columns[c].meaning is .Id { "looks like an identifier" } else { "holds ${holds_of(k.columns[c].meaning).name()}" }}, and only a few names can have a shape each"
+                    suggest: "set `fields.$name` to `category` if its values are names, or use `aes.color` or `aes.size`"
+                })
             }
         }
         let c = layers[i].color ?? continue

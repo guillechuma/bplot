@@ -120,7 +120,7 @@ priv fn alphas_in(scene: Scene) -> Vec<u32> {
     let out: Vec<u32> = [255]
     for s in scene.shapes {
         let color = match s {
-            .Rect { fill, .. } | .Circle { fill, .. } | .Area { fill, .. } => fill
+            .Rect { fill, .. } | .Circle { fill, .. } | .Marker { fill, .. } | .Area { fill, .. } => fill
             .Line { color, .. } | .Path { color, .. } | .Dashes { color, .. } | .Text { color, .. } => color
         }
         if !out.contains(color & 255) { out.push(color & 255) }
@@ -146,6 +146,17 @@ priv fn push_pdf_shape(mut out: std.bytes.Bytes, shape: Shape, paper: u32, fonts
                 pdf_color(mut out, paper, "RG")
                 out.push_str("${short(edge)} w [] 0 d ")
                 pdf_circle(mut out, x, y, r)
+                out.push_str("s\n")
+            }
+        }
+        .Marker { x, y, r, form, fill, edge } => {
+            pdf_color(mut out, fill, "rg")
+            pdf_corners(mut out, form.corners(x, y, r))
+            out.push_str("h f\n")
+            if edge > 0.0 {
+                pdf_color(mut out, paper, "RG")
+                out.push_str("${short(edge)} w 0 j [] 0 d ")
+                pdf_corners(mut out, form.corners(x, y, r))
                 out.push_str("s\n")
             }
         }

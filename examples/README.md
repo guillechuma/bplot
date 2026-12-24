@@ -14,7 +14,7 @@ beside these specs: their paths are relative to the JSON file.
 
 ### Compare measurements and uncertainty
 
-[scatter](scatter.png) ([spec](scatter.json)) · [bubbles](bubbles.png) ([spec](bubbles.json)) · [trend](trend.png) ([spec](trend.json)) · [ranges](ranges.png) ([spec](ranges.json)) · [binned](binned.png) ([spec](binned.json))
+[scatter](scatter.png) ([spec](scatter.json)) · [shapes](shapes.png) ([spec](shapes.json)) · [bubbles](bubbles.png) ([spec](bubbles.json)) · [trend](trend.png) ([spec](trend.json)) · [ranges](ranges.png) ([spec](ranges.json)) · [binned](binned.png) ([spec](binned.json))
 
 ### Follow changes over time
 
