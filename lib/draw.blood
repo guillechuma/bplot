@@ -17,7 +17,11 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
         let unsaid: Vec<u64> = []
         let faint: Vec<bool> = []
         match layer.geom {
-            .Point => hidden = draw_points(spec, art, art.marks[i], f, layer, constant, mut shapes)
+            .Point => {
+                let (below, outside) = draw_points(spec, art, art.marks[i], f, layer, constant, mut shapes)
+                hidden = below
+                cut = outside
+            }
             .Line => cut = draw_lines(art.palette, art.marks[i], f, layer, constant, mut shapes)
             .Bar | .Histogram => {
                 cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
@@ -83,7 +87,8 @@ priv fn draw_zero(f: Frame, up: bool, flat: bool, mut shapes: Vec<Shape>) {
 
 // ---- Points
 
-priv fn draw_points(spec: Spec, art: Art, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut shapes: Vec<Shape>) -> f64 {
+/// Returns the share of points hidden below others, and how many fall outside the axes.
+priv fn draw_points(spec: Spec, art: Art, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut shapes: Vec<Shape>) -> (f64, u64) {
     let n = m.len()
     let centers = Vec.with_capacity<(f64, f64)>(n)
     for i in 0..n { centers.push(f.at(m.panel_of(i), m.x[i], m.y[i])) }
@@ -102,13 +107,18 @@ priv fn draw_points(spec: Spec, art: Art, m: Marks, f: Frame, layer: Layer, cons
     }
     let opacity = layer.set.opacity ?? 1.0
     let edge = if n <= 600 { 0.8 } else { 0.0 }
+    let cut: u64 = 0
+    let shown: Vec<(f64, f64)> = []
     for i in 0..n {
+        // A mean can lie outside the ends that the spec chose, although its rows were used.
+        if !f.x.contains(m.x[i]) || !f.y.contains(m.y[i]) { cut += 1; continue }
+        shown.push(centers[i])
         let fill = constant ?? art.palette.of(if m.color.len() > 0 { m.color[i] } else { std.f64.NAN })
         if constant is .None && m.color.len() == 0 { fill = f.look.category(0) }
         let r = if layer.set.size is .Some(d) { d / 2.0 } else if m.size.len() > 0 { art.sizes.radius(m.size[i]) } else { 3.5 }
         shapes.push(.Circle { x: centers[i].0, y: centers[i].1, r, fill: faded(fill, opacity), edge })
     }
-    hidden_share(centers, (layer.set.size ?? 6.0) / 2.0)
+    (hidden_share(shown, (layer.set.size ?? 6.0) / 2.0), cut)
 }
 
 /// Moves points along a category axis. Steps of the golden ratio cover the space evenly, unlike

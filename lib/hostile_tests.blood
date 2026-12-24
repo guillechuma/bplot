@@ -1,0 +1,177 @@
+/// Data and specs that nobody means to write, but that arrive anyway.
+namespace bplot
+
+priv const NASTY: [str; 34] = [
+    "", "", "NA", "nan", "inf", "0", "-0", "1", "2", "3", "-5", "0.1", "1e99", "-1e99", "1e308", "-1.7e308", "1e999", "1e-300", "5e-324", "1e-12", "2.5e18",
+    "9007199254740993", "0001-01-01", "9999-12-31", "2024-02-29", "2024-03-01T23:59:59Z", "5:30", "-1:06:28", "08001", "Jan", "Mon", "<b>&", "é漢👍", "a very long name that goes on and on and on and on",
+]
+
+/// Fails for places that aren't on or near the page.
+priv fn is_near(p: Plot, x: f64, y: f64) -> bool { x > -2000.0 && y > -2000.0 && x < p.scene.width + 2000.0 && y < p.scene.height + 2000.0 }
+
+priv fn is_sound(p: Plot) -> bool {
+    for s in p.scene.shapes {
+        let good = match s {
+            .Rect { x, y, w, h, .. } => is_near(p, x, y) && is_near(p, x + w, y + h) && w >= 0.0 && h >= 0.0
+            .Circle { x, y, r, .. } => is_near(p, x, y) && r > 0.0 && r < 200.0
+            .Line { x1, y1, x2, y2, width, .. } => is_near(p, x1, y1) && is_near(p, x2, y2) && width > 0.0
+            .Path { points, .. } | .Area { points, .. } => for (x, y) in points { if !is_near(p, x, y) { break false } } else { true }
+            .Text { x, y, .. } => is_near(p, x, y)
+        }
+        if !good { return false }
+    }
+    for s in p.report.scales { if s.title.contains("NaN") { return false } }
+    !std.json.encode(p.report).contains("null")
+}
+
+/// A table where each column is mostly of one kind.
+priv fn nasty_table(mut random: std.Tape) -> str {
+    let out = "a,b,c\n"
+    let few: Vec<str> = [NASTY[random.pick(NASTY.len())].clone() for _ in 0..4]
+    let kinds: Vec<u64> = [random.pick(5) for _ in 0..3]
+    for _ in 0..random.pick(12) + 1 {
+        for column in 0..3 {
+            let cell = match kinds[column] {
+                0 => NASTY[random.pick(NASTY.len())].clone()
+                1 => few[random.pick(few.len())].clone()
+                2 => "${random.pick(100)}"
+                3 => "k${random.pick(6)}"
+                _ => "${random.pick(9) + 1}e${random.pick(600).to_i64() - 320}"
+            }
+            out.push(if column < 2 { "$cell," } else { "$cell\n" })
+        }
+    }
+    out
+}
+
+priv fn one_of(mut random: std.Tape, of: Vec<str>) -> str { of[random.pick(of.len())].clone() }
+
+priv fn nasty_spec(mut random: std.Tape) -> str {
+    let columns: Vec<str> = ["a", "b", "c"]
+    let aes = "\"x\":\"${one_of(mut random, columns)}\""
+    if random.pick(5) > 0 { aes = "$aes,\"y\":\"${one_of(mut random, columns)}\"" }
+    for channel in ["color", "size", "label", "low", "high"] { if random.pick(4) == 0 { aes = "$aes,\"$channel\":\"${one_of(mut random, columns)}\"" } }
+    let layers = ""
+    for k in 0..random.pick(3) + 1 {
+        let geom = one_of(mut random, ["point", "line", "bar", "histogram", "text", "tile", "dash", "box", "density", "trend", "range"])
+        let more = ""
+        if random.pick(3) == 0 { more = ",\"stat\":\"${one_of(mut random, ["count", "sum", "mean", "median", "linear", "smooth", "identity"])}\"" }
+        if random.pick(4) == 0 { more = "$more,\"position\":\"${one_of(mut random, ["stack", "dodge", "fill", "jitter", "identity"])}\"" }
+        if geom == "histogram" && random.bool() { more = "$more,\"${one_of(mut random, ["bin_width", "bins"])}\":${one_of(mut random, ["1e-9", "1", "40", "1e99"])}" }
+        if geom == "density" && random.bool() { more = "$more,\"bandwidth\":${one_of(mut random, ["1e-300", "0.001", "1", "1e99"])}" }
+        layers = "$layers${if k > 0 { "," } else { "" }}{\"geom\":\"$geom\"$more}"
+    }
+    let rest = ""
+    if random.pick(3) == 0 { rest = "$rest,\"scales\":{\"${one_of(mut random, ["x", "y"])}\":{${one_of(mut random, ["\"type\":\"log\"", "\"domain\":[-1e99,1e99]", "\"domain\":[0,1e-300]", "\"ticks\":[0,1e50]", "\"reverse\":true"])}}}" }
+    if random.pick(5) == 0 { rest = "$rest,\"facet\":{\"wrap\":\"${one_of(mut random, columns)}\"}" }
+    if random.pick(6) == 0 { rest = "$rest,\"size\":[240,180]" }
+    "{\"data\":\"d\",\"aes\":{$aes},\"layers\":[$layers]$rest}"
+}
+
+test "any data with any spec gives a sound picture or a clear problem" (seed: u64, mut random: std.Tape) {
+    let data = nasty_table(mut random)
+    let spec = nasty_spec(mut random)
+    try {
+        let p = plot_of(spec, data)?
+        assert is_sound(p)
+    } catch { Problems { list } => {
+        assert list.len() > 0
+        for problem in list { assert problem.code != "" && problem.message != "" }
+    } }
+}
+
+test "a damaged spec is refused or drawn, never a crash" (seed: u64, mut random: std.Tape) {
+    let bytes: Vec<u8> = std.bytes.of_str(nasty_spec(mut random))
+    let junk: [u8] = "{}[]\",:0e-9\\ntrue"
+    for _ in 0..random.pick(4) + 1 {
+        let at = random.pick(bytes.len())
+        if random.bool() { bytes[at] = junk[random.pick(junk.len())] } else { let _ = bytes.remove(at) ?? 0 }
+    }
+    try { assert is_sound(plot_of(std.text.from_utf8_lossy(bytes), PEOPLE)?) } catch { Problems { list } => assert list.len() > 0 }
+}
+
+test "scrambled files are read or refused, never a crash" (seed: u64, mut random: std.Tape) {
+    let parts = [",", "\"", "\n", "\r\n", "\t", ";", " ", "a", "1", "-", ".", "e9", "é", "2024-01-01", "\"\"", "#"]
+    let text = ""
+    for _ in 0..random.pick(60) { text.push(parts[random.pick(parts.len())].clone()) }
+    let bytes: Vec<u8> = std.bytes.of_str(text)
+    if random.pick(3) == 0 { bytes.push(random.pick(256).to_u8()) }
+    try {
+        let table = Table.parse(bytes)?
+        assert std.json.encode(table.describe()) != ""
+        assert table.head(3).len() <= 3
+    } catch { Problem { message, .. } => assert message != "" }
+}
+
+test "very small and very large numbers have labels that differ" {
+    assert between(0.0, 0.000000000003, .Linear, .Number) == "0 0.5×10⁻¹² 1.0×10⁻¹² 1.5×10⁻¹² 2.0×10⁻¹² 2.5×10⁻¹² 3.0×10⁻¹²"
+    assert between(1.0e18, 3.0e18, .Linear, .Number) == "1.0×10¹⁸ 1.5×10¹⁸ 2.0×10¹⁸ 2.5×10¹⁸ 3.0×10¹⁸"
+    assert between(0.000000000001, 0.00000000001, .Log, .Number) == "10⁻¹² 2×10⁻¹² 5×10⁻¹² 10⁻¹¹"
+    assert value_label(0.0000000000123456, .Number) == "1.23×10⁻¹¹" && value_label(-4.0e20, .Delta) == "−4×10²⁰" && value_label(9.999e-9, .Number) == "1×10⁻⁸"
+    assert significant(1.23456789e-30) == 1.23457e-30 && rounded(5.0e-324, 3) == 5.0e-324 && rounded(-2.5e99, 2) == -2.5e99
+}
+
+test "dates from the first year to the last one have ticks" {
+    assert time_labels("0001-01-01", "9999-12-31", 6) == "1000 2000 3000 4000 5000 6000 7000 8000 9000"
+    assert time_labels("9990-01-01", "9999-12-31", 6).starts_with("9990")
+}
+
+test "a gap in the panel column doesn't stop a line" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"line"}],"facet":{"wrap":"g"}}"#, "g,x,y\nA,1,2\nA,2,3\n,1,4\nB,1,2\nB,2,5\n")?
+    assert p.report.panels == .Some(2) && p.report.rows.drawn == 4 && p.report.warnings[0].code == "dropped_rows"
+}
+
+test "a mean outside the domain is reported, not drawn off the axes" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point","stat":"mean"}],"scales":{"y":{"domain":[0,3]}}}"#, "x,y\n1,2\n2,9\n")?
+    let circles: u64 = 0
+    for s in p.scene.shapes { if s is .Circle { .. } { circles += 1 } }
+    assert circles == 1 && p.report.warnings[0].message.starts_with("1 point is outside the axes")
+}
+
+test "bars at the ends of a domain stay whole and inside the axes" {
+    for geom in ["bar", "dash", "box"] {
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\"},\"layers\":[{\"geom\":\"$geom\"}],\"scales\":{\"x\":{\"domain\":[1,3]}}}", "x,y\n1,2\n2,3\n3,5\n4,4\n")?
+        for t in p.scene.shapes {
+            // Nothing covers the labels of the value axis.
+            if t is .Rect { x, .. } { assert x > 20.0 }
+            if t is .Line { x1, .. } { assert x1 > 20.0 }
+            if t is .Area { points, .. } { for (x, _) in points { assert x > 20.0 } }
+        }
+    }
+}
+
+test "heights that start at zero refuse a log scale" {
+    for geom in ["histogram", "density"] {
+        let found = problems_of("{\"data\":\"d\",\"aes\":{\"x\":\"age\"},\"layers\":[{\"geom\":\"$geom\"}],\"scales\":{\"y\":{\"type\":\"log\"}}}")
+        assert found.len() == 1 && found[0].starts_with("wrong_scale scales.y.type")
+    }
+}
+
+test "numbers too large to draw are refused by name" {
+    let found = try { let _ = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point"}]}"#, "x,y\n1,2\n2,1e200\n")?; "" } catch { Problems { list } => "${list[0].code} ${list[0].message}" }
+    assert found == "too_large `y` has numbers above 10¹⁰⁰, which can't be drawn"
+}
+
+test "equal values on a log axis still have an axis" {
+    for geom in ["box", "dash", "point", "bar"] {
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"g\",\"y\":\"y\"},\"layers\":[{\"geom\":\"$geom\"${if geom == "box" { "" } else { ",\"stat\":\"median\"" }}}],\"scales\":{\"y\":{\"type\":\"${if geom == "bar" { "linear" } else { "log" }}\"}}}", "g,y\nA,5\nA,5\nB,5\n")?
+        assert is_sound(p)
+    }
+}
+
+test "a histogram of one huge value has one bin around it" {
+    for x in ["1e17", "-3e99", "7000000000000000000"] {
+        let p = plot_of(r#"{"data":"d","aes":{"x":"x"},"layers":[{"geom":"histogram"}]}"#, "x\n$x\n$x\n")?
+        assert is_sound(p) && p.report.rows.drawn == 2
+        let bars: u64 = 0
+        for s in p.scene.shapes { if s is .Rect { w, h, .. } { assert w > 100.0 && h > 100.0; bars += 1 } }
+        assert bars == 1
+    }
+}
+
+test "bins too narrow for the data are refused, whatever their number" {
+    for width in ["0.0001", "1e-30", "1e-300"] {
+        let found = problems_of("{\"data\":\"d\",\"aes\":{\"x\":\"age\"},\"layers\":[{\"geom\":\"histogram\",\"bin_width\":$width}]}")
+        assert found.len() == 1 && found[0].starts_with("out_of_range layers[0].bin_width")
+    }
+}

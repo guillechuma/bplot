@@ -99,6 +99,9 @@ priv fn bandwidth_for(sorted: [f64]) -> f64 {
     if width > 0.0 { 0.9 * width * std.f64.pow(n, -0.2) } else if mean != 0.0 { mean.abs() * 0.05 } else { 1.0 }
 }
 
+/// Narrower than this, the height of a curve with an area of 1 would overflow.
+priv const NARROWEST: f64 = 1.0e-100
+
 /// Between two places on a density curve, as a share of the bandwidth.
 priv const FINENESS: f64 = 0.125
 priv const MOST_STEPS: f64 = 4096.0
@@ -163,11 +166,17 @@ priv fn density_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
         let raw = c.values.clone()
         std.slice.sort_f64(mut raw)
         let sorted: Vec<f64> = [kind.even(x) for x in raw]
-        let width = if layer.bandwidth is .Some(w) { if kind is .Time { w * DAY } else { w } } else { bandwidth_for(sorted) }
+        // Next to large numbers, a much smaller distance is lost to rounding.
+        let narrowest = NARROWEST.max(0.0000000001 * sorted[0].abs().max(sorted[sorted.len() - 1].abs()))
+        let width = if layer.bandwidth is .Some(w) { if kind is .Time { w * DAY } else { w } } else { bandwidth_for(sorted).max(narrowest) }
+        if width < narrowest {
+            fail Problems { list: [Problem { code: "out_of_range", at: "layers[$i].bandwidth", message: "this is too small for numbers as large as these", suggest: "leave out `bandwidth`" }] }
+        }
         let bounded = !(kind is .Log | .Time) && !(meaning is .Delta)
-        let least = if bounded && raw[0] >= 0.0 { 0.0 } else { std.f64.NEG_INFINITY }
-        let end = if meaning is .Fraction { 1.0 } else if meaning is .Percent { 100.0 } else { std.f64.INFINITY }
-        let (places, heights) = density_curve(sorted, width, least, if raw[raw.len() - 1] <= end { end } else { std.f64.INFINITY })
+        // On a log scale these are powers of ten, and numbers end soon after them.
+        let least = if kind is .Log { -300.0f64.min(sorted[0]) } else if bounded && raw[0] >= 0.0 { 0.0 } else { std.f64.NEG_INFINITY }
+        let end = if kind is .Log { 300.0 } else if meaning is .Fraction { 1.0 } else if meaning is .Percent { 100.0 } else { std.f64.INFINITY }
+        let (places, heights) = density_curve(sorted, width, least, if sorted[sorted.len() - 1] <= end { end } else { std.f64.INFINITY })
         // Over a histogram, the curve is as high as bars with the same rows would be.
         if bins is .Some(w) { for h in mut heights { h *= raw.len().to_f64() * w.width } }
         for h in heights { tallest = tallest.max(h) }

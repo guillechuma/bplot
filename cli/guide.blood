@@ -284,14 +284,14 @@ pub const RECIPES: [Recipe; 26] = [
     {"geom": "dash", "stat": "median", "set": {"color": "ink"}}
   ]
 }"## }
-    Recipe { name: "ranges", about: "Means with their 95% confidence ranges, side by side", spec: r##"{
+    Recipe { name: "ranges", about: "Error bars: means with their 95% confidence ranges, side by side", spec: r##"{
   "data": "penguins.csv",
   "query": "SELECT * FROM data WHERE sex IS NOT NULL",
   "aes": {"x": "species", "y": "body_mass_g", "color": "sex"},
   "layers": [{"geom": "range"}, {"geom": "point", "stat": "mean"}],
   "labels": {"title": "Males are heavier in every species", "caption": "Dots are means. Lines are their 95% confidence intervals."}
 }"## }
-    Recipe { name: "schedule", about: "From a start to an end for each name", spec: r##"{
+    Recipe { name: "schedule", about: "A schedule or Gantt chart: from a start to an end for each name", spec: r##"{
   "data": "plan.csv",
   "aes": {"y": "task", "low": "start", "high": "end", "color": "team"},
   "layers": [{"geom": "range", "set": {"size": 14}}],

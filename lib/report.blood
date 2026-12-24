@@ -220,6 +220,7 @@ priv fn rounded_ends(lo: f64, hi: f64) -> (f64, f64) {
     if hi <= lo { return (lo, hi) }
     let digits = 4.0 - (hi - lo).log10().floor()
     if digits < 0.0 { return (lo.round(), hi.round()) }
-    let round = [std.num.parse_f64(std.text.fmt_f64_fixed(x, digits.min(17.0).to_u64())) ?? x for x in [lo, hi]]
+    if digits > 17.0 { return (rounded(lo, 5), rounded(hi, 5)) }
+    let round = [std.num.parse_f64(std.text.fmt_f64_fixed(x, digits.to_u64())) ?? x for x in [lo, hi]]
     (round[0], round[1])
 }

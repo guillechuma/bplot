@@ -5,6 +5,10 @@ priv const MINUTE: f64 = 60.0
 priv const HOUR: f64 = 3600.0
 priv const DAY: f64 = 86400.0
 
+/// The first day of year 0 and the last of year 9999, counted from 1970. Years have four digits.
+priv const FIRST_DAY: f64 = -719_528.0
+priv const LAST_DAY: f64 = 2_932_896.0
+
 /// The number written in `cell[from..to]`, when it's all digits.
 priv fn digits_in(cell: [u8], from: u64, to: u64) -> Option<u64> {
     if to > cell.len() || from >= to { return .None }
@@ -67,7 +71,7 @@ priv fn day_of(year: u64, month: std.time.Month, day: u64) -> Option<f64> {
     .Some(std.time.days_from_civil(date).to_f64() * DAY)
 }
 
-priv fn date_at(x: f64) -> std.time.Date { std.time.civil_from_days((x / DAY).floor().max(-719_528.0).min(2_932_896.0).to_i64()) }
+priv fn date_at(x: f64) -> std.time.Date { std.time.civil_from_days((x / DAY).floor().max(FIRST_DAY).min(LAST_DAY).to_i64()) }
 
 /// `2024-03-01`, or `2024-03-01T14:30:00` when the time isn't midnight.
 pub fn iso(x: f64) -> str {
@@ -181,7 +185,8 @@ priv fn time_ticks(lo: f64, hi: f64, most: u64) -> Vec<Tick> {
         .Months(step) => {
             let month = (month_of(lo) - 1).div_floor(step) * step
             let before = std.f64.NAN
-            while month_start(month) <= hi {
+            // No month starts after year 9999, so its end isn't a place to wait for.
+            while month < 120_000 && month_start(month) <= hi {
                 let at = month_start(month)
                 if at >= lo {
                     ticks.push(Tick { value: at, label: if step >= 12 { "${date_at(at).year}" } else { month_label(at, before) } })

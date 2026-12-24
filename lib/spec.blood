@@ -421,9 +421,17 @@ priv fn Reader.whole(mut r: Reader, node: std.json.DocNode, at: str, key: str, h
 }
 
 /// Reads a number, a date or a name. What it stands for depends on the column.
+/// Whether a number isn't too large to draw.
+priv fn Reader.fits_page(mut r: Reader, value: std.json.DocNode, at: str) -> bool {
+    if !value.is_number() { return true }
+    if value.as_f64() is .Some(x) { if x.abs() <= LARGEST { return true } }
+    r.problems.push(Problem { code: "out_of_range", at: at.clone(), message: "numbers can't be above 10¹⁰⁰" })
+    false
+}
+
 priv fn Reader.place(mut r: Reader, node: std.json.DocNode, at: str, key: str) -> Option<std.json.Value> {
     let value = node.get(key)?
-    if value.is_number() || value.is_str() || value.is_array() { return .Some(value.to_value()) }
+    if value.is_number() || value.is_str() || value.is_array() { return if r.fits_page(value, child(at, key)) { .Some(value.to_value()) } else { .None } }
     r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be a number, a date or a name" })
     .None
 }
@@ -433,7 +441,7 @@ priv fn Reader.ticks(mut r: Reader, node: std.json.DocNode, at: str) -> Option<V
     let out: Vec<std.json.Value> = []
     if value.is_array() {
         let items = value.elems()
-        while items.next(value) is .Some(item) { if item.is_number() || item.is_str() { out.push(item.to_value()) } }
+        while items.next(value) is .Some(item) { if !r.fits_page(item, "$at.ticks") { return .None }; if item.is_number() || item.is_str() { out.push(item.to_value()) } }
         if out.len() > 0 && out.len() == value.len() { return .Some(out) }
     }
     r.problems.push(Problem { code: "wrong_type", at: "$at.ticks", message: "this must be a list of numbers or dates", suggest: "[0, 50, 100]" })
@@ -445,6 +453,7 @@ priv fn Reader.ends(mut r: Reader, node: std.json.DocNode, at: str) -> Option<Ve
     let value = node.get("domain")?
     if value.is_array() && value.len() == 2 {
         let (a, b) = (value.at(0)?, value.at(1)?)
+        if !r.fits_page(a, "$at.domain") || !r.fits_page(b, "$at.domain") { return .None }
         if (a.is_number() && b.is_number()) || (a.is_str() && b.is_str()) { return .Some([a.to_value(), b.to_value()]) }
     }
     r.problems.push(Problem { code: "wrong_type", at: "$at.domain", message: "this must be two numbers or two dates", suggest: "[0, 100]" })
@@ -629,9 +638,9 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
             layer.position = .Some(position)
         }
         layer.bins = r.whole(item, at, "bins", 500)
-        layer.bin_width = r.number(item, at, "bin_width", 0.0, std.f64.INFINITY)
+        layer.bin_width = r.number(item, at, "bin_width", 1.0e-300, LARGEST)
         if layer.bin_width is .Some(w) { if w == 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.bin_width", message: "this must be above zero" }) } }
-        layer.bandwidth = r.number(item, at, "bandwidth", 0.0, std.f64.INFINITY)
+        layer.bandwidth = r.number(item, at, "bandwidth", 1.0e-300, LARGEST)
         if layer.bandwidth is .Some(w) {
             if w == 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.bandwidth", message: "this must be above zero" }) }
             if !(geom is .Density) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bandwidth", message: "`bandwidth` is for `density`" }) }

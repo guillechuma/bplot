@@ -120,8 +120,13 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
             m.skipped.push(if color != "" { color } else { panel_name(b.grid, c.panel) })
             continue
         }
-        let curve = Curve { panel: c.panel, split: c.split, color: c.color, place: [], low: [], high: [], line: [] }
         let fit = straight_line(xs, ys)
+        if !(stat is .Smooth) && !(fit.spread > 1.0e-290 && (fit.slope * DAY).is_finite()) {
+            // The xs are so close together that the squares of their distances vanish.
+            m.skipped.push(if color != "" { color } else { panel_name(b.grid, c.panel) })
+            continue
+        }
+        let curve = Curve { panel: c.panel, split: c.split, color: c.color, place: [], low: [], high: [], line: [] }
         let t = t_95(n - 2)
         let near = std.num.max((SPAN * n.to_f64()).floor().to_u64(), std.num.min(n, 4))
         let places: Vec<f64> = [xs[0] + (xs[n - 1] - xs[0]) * s.to_f64() / (TREND_STEPS - 1).to_f64() for s in 0..TREND_STEPS]

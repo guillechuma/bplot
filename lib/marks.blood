@@ -142,8 +142,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     if stat is .Bin {
         let found = choose_bins(positions, layer, b.columns[place], along, "layers[$i]")?
         for p in mut positions {
-            let bin = ((p - found.start) / found.width + 0.000000001).floor().max(0.0).to_u64()
-            p = std.num.min(bin, found.count - 1).to_f64()
+            p = ((p - found.start) / found.width + 0.000000001).floor().max(0.0).min((found.count - 1).to_f64())
         }
         bins = .Some(found)
     }
@@ -478,10 +477,10 @@ priv const DAY_WIDTHS: [f64; 8] = [1.0, 2.0, 7.0, 14.0, 28.0, 91.0, 182.0, 364.0
 
 priv fn choose_bins(values: Vec<f64>, layer: Layer, c: Column, kind: ScaleKind, at: str) -> Bins fails { Problems } {
     let (lo, hi) = extent(values)
-    let span = hi - lo
+    let span = if kind.is_same_place(lo, hi) || hi - lo < 1.0e-300 { 0.0 } else { hi - lo }
     let whole = c.meaning.is_whole() || (for x in values { if x != x.floor() { break false } } else { true })
     if layer.bins is .Some(n) {
-        return if span > 0.0 { Bins { start: lo, width: span / n.to_f64(), count: n } } else { Bins { start: lo - 0.5, width: 1.0, count: 1 } }
+        return if span > 0.0 { Bins { start: lo, width: span / n.to_f64(), count: n } } else { one_bin(lo) }
     }
     let width: f64 = 1.0
     if layer.bin_width is .Some(w) {
@@ -490,18 +489,22 @@ priv fn choose_bins(values: Vec<f64>, layer: Layer, c: Column, kind: ScaleKind, 
     } else if span > 0.0 {
         let most = bin_count(values, span)
         width = if kind is .Time { time_width(span, most) } else { if c.meaning is .Duration && !(kind is .Log) { duration_step(span, most) } else { tick_step(span, most, whole && !(kind is .Log)) } }
-    } else if kind is .Time { width = DAY }
+    } else if kind is .Time { width = DAY } else if lo.abs() > 1.0e12 { return one_bin(lo) }
     // Whole numbers sit in the middle of their bin instead of on its edge.
     let shift = if whole && kind is .Linear && width == 1.0 { 0.5 } else if kind is .Time && width % (7.0 * DAY) == 0.0 { -4.0 * DAY } else { 0.0 }
     let start = ((lo + shift) / width + 0.000000001).floor() * width - shift
-    let count = (((hi - start) / width + 0.000000001).floor() + 1.0).to_u64()
+    let bins = ((hi - start) / width + 0.000000001).floor() + 1.0
+    if bins > 2001.0 {
+        fail Problems { list: [Problem { code: "out_of_range", at: "$at.bin_width", message: "this makes ${value_label(bins, .Count)} bins", suggest: "use a width near ${value_label(span / 30.0, .Number)}, or `bins`" }] }
+    }
+    let count = bins.max(1.0).to_u64()
     // A last bin that would only hold values on its edge joins the one before.
     if count > 1 && start + (count - 1).to_f64() * width >= hi - 0.000000001 * width && shift == 0.0 && !whole { count -= 1 }
-    if count > 2000 {
-        fail Problems { list: [Problem { code: "out_of_range", at: "$at.bin_width", message: "this makes $count bins", suggest: "use a width near ${value_label(span / 30.0, .Number)}, or `bins`" }] }
-    }
     Bins { start, width, count }
 }
+
+/// A bin around a single value, wide enough to tell its two ends apart.
+priv fn one_bin(x: f64) -> Bins { let width = std.f64.max(1.0, 0.1 * if x.abs() > 1.0e12 { x.abs() } else { 0.0 }); Bins { start: x - width / 2.0, width, count: 1 } }
 
 /// Freedman and Diaconis's rule: narrower bins for more rows, and for values that sit close together.
 priv fn bin_count(values: Vec<f64>, span: f64) -> u64 {

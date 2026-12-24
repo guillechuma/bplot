@@ -77,7 +77,43 @@ pub struct DrawArgs {
 }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
-    cli.run_as<Bplot>("bplot", VERSION, { args => run(args)? })
+    let first = std.sys.Env.arg(0)
+    if first is .None || first == .Some("help") {
+        std.sys.Stdio.write_out(FIRST_PAGE)?
+        return 0
+    }
+    let args = try { cli.try_parse_env_as<Bplot>("bplot", VERSION)? } catch { wrong => {
+        let code = cli.report(wrong)
+        if code != 0 { std.sys.Stdio.eprintln(hint_for(first ?? "")) }
+        return code
+    } }
+    run(args)?
+}
+
+/// What `bplot` alone prints. It has to be enough for someone who has never seen the program.
+priv const FIRST_PAGE: str = """
+bplot draws good-looking plots from a CSV or TSV file, as PNG or SVG.
+
+  bplot guide              how to use it, on one page. Agents: read this first
+  bplot guide recipes      complete specs to copy: bars, lines, heatmaps, error bars, schedules and more
+  bplot describe FILE      a file's columns, what they mean, and their values
+  bplot draw FILE ...      draw a plot from a JSON spec, or from a CSV file and flags
+  bplot check SPEC         find every mistake in a spec without drawing it
+  bplot edit SPEC ...      change parts of a spec
+  bplot schema             the JSON Schema for specs
+
+Try it: bplot draw data.csv --x COLUMN --y COLUMN -o plot.png
+All flags: bplot draw --help
+
+"""
+
+priv const COMMANDS: [str; 6] = ["describe", "check", "draw", "edit", "guide", "schema"]
+
+/// What to try after wrong command-line use.
+priv fn hint_for(first: str) -> str {
+    for name in COMMANDS { if name == first { return "`bplot guide` explains this command, with examples." } }
+    if first.starts_with("-") { return "Run `bplot` alone to see the commands." }
+    "To draw a file, use `bplot draw FILE`. Run `bplot` alone to see the other commands."
 }
 
 /// Runs one command. Returns the exit code.

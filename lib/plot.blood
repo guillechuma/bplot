@@ -120,7 +120,7 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
         // An empty label is how a layer leaves out words on purpose. Bars still have to know the row.
         if why == "" { if u.label is .Some(c) { if b.columns[c].values[row].is_nan() && !computed { continue } } }
         // A missing y leaves a gap in a line, so the line has to know about it.
-        if why == "" || (line && layer.stat is .Some(.Identity) && !b.columns[u.x ?? 0].values[row].is_nan() && why.starts_with("missing")) { drawn.push(row) }
+        if why == "" || (line && layer.stat is .Some(.Identity) && b.grid.of(row) < b.grid.count && !b.columns[u.x ?? 0].values[row].is_nan() && why.starts_with("missing")) { drawn.push(row) }
         if why == "" { continue }
         let at: u64 = 0
         while at < out.len() && (out[at].why != why || out[at].column != column) { at += 1 }
@@ -184,7 +184,22 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
     for t in ticks { lo = lo.min(t); hi = hi.max(t) }
     if lo > hi { lo = 0.0; hi = 1.0 }
     let fixed = false
-    if side.domain is .Some(ends) { lo = ends.0; hi = ends.1; fixed = true } else if fills(spec) && bars { lo = 0.0; hi = 1.0; fixed = true }
+    if side.domain is .Some(ends) {
+        lo = ends.0
+        hi = ends.1
+        fixed = true
+        // A bar at the end of the domain is shown whole, not over the axis labels.
+        for i in 0..marks.len() {
+            if marks[i].to.len() == 0 || b.layers[i].flat == is_x { continue }
+            for v in marks[i].lo { lo = lo.min(v) }
+            for v in marks[i].hi { hi = hi.max(v) }
+        }
+    } else if fills(spec) && bars {
+        lo = 0.0
+        hi = 1.0
+        for t in ticks { lo = lo.min(t); hi = hi.max(t) }
+        fixed = true
+    }
     AxisPlan {
         names, is_names: side.names is .Some(_), ticks, signs: axis.signs ?? true, blank: is_density(spec, b, is_x)
         range: Range {
@@ -597,8 +612,9 @@ priv fn panel_name(g: Grid, i: u64) -> str {
 /// Six digits, which keeps reports short and free of rounding noise.
 priv fn significant(x: f64) -> f64 {
     if x == 0.0 || x == x.floor() { return x }
-    let digits = (5.0 - x.abs().log10().floor()).max(0.0).min(17.0)
-    std.num.parse_f64(std.text.fmt_f64_fixed(x, digits.to_u64())) ?? x
+    let digits = 5.0 - x.abs().log10().floor()
+    if digits > 17.0 { return rounded(x, 6) }
+    std.num.parse_f64(std.text.fmt_f64_fixed(x, digits.max(0.0).to_u64())) ?? x
 }
 
 priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, mut warnings: Vec<Problem>) {
@@ -645,7 +661,7 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         }
     }
     if placed.cut[i] > 0 {
-        let what = match layer.geom { .Rule | .Band => "the ${name_of(layer.geom)} is", .Dash => "${placed.cut[i]} dashes are", .Box => "parts of ${placed.cut[i]} boxes are", .Range => "parts of ${placed.cut[i]} ranges are", .Bar | .Histogram => "${placed.cut[i]} bars reach", _ => "${placed.cut[i]} places on the line are" }
+        let what = match layer.geom { .Rule | .Band => "the ${name_of(layer.geom)} is", .Point => if placed.cut[i] == 1 { "1 point is" } else { "${placed.cut[i]} points are" }, .Dash => if placed.cut[i] == 1 { "1 dash is" } else { "${placed.cut[i]} dashes are" }, .Box => if placed.cut[i] == 1 { "parts of 1 box are" } else { "parts of ${placed.cut[i]} boxes are" }, .Range => if placed.cut[i] == 1 { "parts of 1 range are" } else { "parts of ${placed.cut[i]} ranges are" }, .Bar | .Histogram => if placed.cut[i] == 1 { "1 bar reaches" } else { "${placed.cut[i]} bars reach" }, _ => if placed.cut[i] == 1 { "1 place on the line is" } else { "${placed.cut[i]} places on the line are" } }
         warnings.push(Problem { code: "outside_domain", at: at.clone(), message: "$what outside the axes, so ${if layer.geom is .Line | .Trend { "the line is cut there" } else if layer.geom is .Box | .Range { "they are cut there" } else { "not drawn" }}", suggest: "widen or remove `domain`" })
     }
     let unsaid = placed.unsaid[i].clone()

@@ -190,3 +190,8 @@ test "describe shows rows, and times as the file has them" {
         assert out.contains(r#""first":[{"time":"2025-06-02 00:05","ms":"7"},{"time":"2025-06-01 10:00","ms":null}]"#)
     }
 }
+
+test "bplot alone names every command, and wrong commands get a hint" {
+    for name in COMMANDS { assert FIRST_PAGE.contains("bplot $name ") }
+    assert hint_for("plot").contains("bplot draw FILE") && hint_for("draw").contains("bplot guide") && hint_for("--x").contains("commands")
+}
