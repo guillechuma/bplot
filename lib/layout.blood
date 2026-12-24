@@ -112,13 +112,17 @@ priv fn fitted(text: str, size: f64, weight: font.Weight, room: f64) -> str {
 /// Lines a title, subtitle or caption can take.
 priv const MOST_LINES: u64 = 3
 
-/// `text` in lines that fit `room`. What doesn't fit in the last one is cut.
+/// `text` in lines that fit `room`, with the line breaks it has. What doesn't fit in the last one is cut.
 priv fn wrapped(text: str, size: f64, weight: font.Weight, room: f64) -> Vec<str> {
     let lines: Vec<str> = []
-    for word in text.split(" ") {
-        let last = lines.len()
-        let joined = if last == 0 { word.clone() } else { "${lines[last - 1]} $word" }
-        if last > 0 && (last == MOST_LINES || font.text_width(joined, size, weight) <= room) { lines[last - 1] = joined } else { lines.push(word.clone()) }
+    for part in text.split("\n") {
+        let fresh = true
+        for word in part.split(" ") {
+            let last = lines.len()
+            let joined = if last == 0 { word.clone() } else { "${lines[last - 1]} $word" }
+            if last > 0 && (last == MOST_LINES || (!fresh && font.text_width(joined, size, weight) <= room)) { lines[last - 1] = joined } else { lines.push(word.clone()) }
+            fresh = false
+        }
     }
     [fitted(l, size, weight, room) for l in lines]
 }
@@ -337,12 +341,12 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
         ("y", labels.y.clone() ?? "", AXIS_TITLE, .Regular, panels_bottom - panels_top)
     ] {
         // Whatever isn't drawn whole ends in an ellipsis of its own.
-        let whole = if name is "x" | "y" { font.text_width(words, size, weight) <= room } else { std.text.join(wrapped(words, size, weight, room), " ") == words }
+        let whole = if name is "x" | "y" { font.text_width(words, size, weight) <= room } else { std.text.join(wrapped(words, size, weight, room), " ") == words.replace("\n", " ") }
         if !whole { placed.cut_titles.push(name.clone()) }
     }
     legend.draw(if sideways { MARGIN } else { width - MARGIN - legend.width }, if sideways { legend_y } else { panels_top }, panels_bottom - panels_top, mut shapes)
 
-    let title = if labels.title.len() > 0 { labels.title.clone() } else { "${labels.y ?? ""} by ${labels.x ?? ""}" }
+    let title = if labels.title.len() > 0 { labels.title.replace("\n", " ") } else { "${labels.y ?? ""} by ${labels.x ?? ""}" }
     (Scene { width, height, title: move title, shapes: move shapes, paper: look.paper, unit: size.unit }, move placed)
 }
 

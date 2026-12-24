@@ -130,7 +130,8 @@ The resolved spec shows the expansion.
 Several rows for one bar is an error unless the layer sets `stat` to `sum`, `mean` or `median`. Adding
 them up silently is a common way to get a wrong chart. Means and medians can't be stacked.
 
-The numbers behind `box`, `density`, `trend` and `range` are in the report. Means use Student's t, and shares
+The numbers behind bars, lines, `box`, `density`, `trend` and `range` are in the report, each set once. Long lines list
+their first, lowest, highest and last value. Means use Student's t, and shares
 Wilson's method, which works for few rows and for shares near 0% or 100%. Quarters are worked out as R and NumPy do
 by default, densities use Silverman's bandwidth, and smooth trends are
 loess over the nearest 75% of the points, with the width of that window evened out so the line has no corners.

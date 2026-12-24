@@ -39,7 +39,7 @@ pub struct PanelEnds {
     pub domain: Vec<std.json.Value>
 }
 
-/// One value the plot worked out, such as the height of a bar.
+/// One value in the plot, such as the height of a bar or a place on a line.
 @derive(Eq, Show, std.Json)
 pub struct Worked {
     @std.Json(omit_empty) pub panel: str = ""
@@ -102,11 +102,15 @@ pub struct LayerReport {
     pub stat: Stat
     /// Points, bars or words drawn, or places joined by lines.
     pub marks: u64
-    /// Only for values that aren't in the data already.
+    /// What bars, lines and worked-out marks show. Points of rows aren't listed.
     @std.Json(omit_empty) pub values: Vec<Worked>
+    /// An earlier or later layer that lists the same values.
+    @std.Json(omit_empty) pub same_values_as: Option<u64> = .None
     @std.Json(omit_empty) pub spreads: Vec<Spread>
     @std.Json(omit_empty) pub fits: Vec<Fit>
     @std.Json(omit_empty) pub ranges: Vec<MeanRange>
+    /// Which values are listed, when it isn't simply the first ones.
+    @std.Json(omit_empty) pub listed: str = ""
     /// Values left out of these lists to keep them short.
     @std.Json(omit_empty) pub more: Option<u64> = .None
 }

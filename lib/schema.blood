@@ -137,7 +137,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("colors", .TextList, "The colors of names, in order, at most $MOST_COLORS. The first is also the color of plain marks")
         ]
         _ => [
-            key("title", .Text, "Above the plot")
+            key("title", .Text, "Above the plot. `\\n` starts a new line, here and in the other two")
             key("subtitle", .Text, "Below the title")
             key("caption", .Text, "Small, at the bottom, such as the source")
             key("x", .Text, "Title of the x axis")

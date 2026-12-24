@@ -350,6 +350,11 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
     if spec.labels.y is .None { spec.labels.y = .Some(axis_title(spec, b, false)) }
     if spec.labels.color is .None { if b.color() is .Some(c) { spec.labels.color = .Some(if b.worked == .Some(c) { b.columns[c].name.clone() } else { titled(b.columns[c]) }) } }
     if spec.labels.size is .None { if b.size() is .Some(c) { spec.labels.size = .Some(titled(b.columns[c])) } }
+    // Only the title, subtitle and caption have room for lines of their own.
+    spec.labels.x = one_line(spec.labels.x)
+    spec.labels.y = one_line(spec.labels.y)
+    spec.labels.color = one_line(spec.labels.color)
+    spec.labels.size = one_line(spec.labels.size)
     if b.color() is .None && b.size() is .None { spec.legend = .None }
     for i in 0..b.columns.len() {
         if b.worked == .Some(i) { continue }
@@ -548,6 +553,13 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         layers.push(layer_report(spec, b, art.marks[i], i))
         layer_warnings(spec, b, art.marks[i], placed, i, mut warnings)
     }
+    for i in 0..layers.len() {
+        let j = twin(spec, b, art, i) ?? continue
+        layers[i].values = []
+        layers[i].listed = ""
+        layers[i].more = .None
+        layers[i].same_values_as = .Some(j)
+    }
     if placed.squeezed {
         warnings.push(Problem { code: "crowded_labels", at: "aes.x", message: "some labels on the x axis were left out because they don't fit", suggest: "swap `x` and `y`, or use a wider `size`" })
     }
@@ -680,6 +692,52 @@ priv fn count_rows(usable: Vec<UsableRows>, read: u64) -> Rows {
     Rows { read, drawn, dropped }
 }
 
+priv fn one_line(text: Option<str>) -> Option<str> { if text is .Some(t) { .Some(t.replace("\n", " ")) } else { .None } }
+
+/// Up to this many places along an axis of dates or numbers, all are listed.
+priv const FEW_PLACES: u64 = 12
+
+/// Which of the values at `marks` to list, and what to say about the choice. `lines` tells which line, or
+/// color of bars, each belongs to. The ends and extremes of a long line say more than its first values.
+priv fn chosen(marks: Vec<u64>, lines: Vec<u64>, values: Vec<f64>, along_names: bool) -> (Vec<u64>, str) {
+    if along_names || marks.len() <= FEW_PLACES { return (marks[0..std.num.min(marks.len(), MOST_VALUES)].to_vec(), "") }
+    let place: Map<u64, u64> = Map.new()
+    // For each line: its first, lowest, highest and last mark.
+    let spots: Vec<[u64; 4]> = []
+    for k in marks {
+        let n = place.lookup(lines[k]) ?? spots.len()
+        if n == spots.len() { place.insert(lines[k], n); spots.push([k, k, k, k]) }
+        let s = spots[n]
+        spots[n] = [s[0], if values[k] < values[s[1]] { k } else { s[1] }, if values[k] > values[s[2]] { k } else { s[2] }, k]
+    }
+    if spots.len() * 4 > MOST_VALUES { return ([s[3] for s in spots[0..std.num.min(spots.len(), MOST_VALUES)]], "the last value of each line") }
+    let out: Vec<u64> = []
+    for s in spots {
+        let own: Vec<u64> = [s[0], s[1], s[2], s[3]]
+        own.sort_u64()
+        own.dedup()
+        for k in own { out.push(k) }
+    }
+    if out.len() == marks.len() { return (out, "") }
+    (out, if spots.len() == 1 { "the first, lowest, highest and last value" } else { "the first, lowest, highest and last value of each color or line" })
+}
+
+/// Another layer that lists the same values as layer `i`: a range of the same means, or an earlier layer.
+priv fn twin(spec: Spec, b: Bound, art: Art, i: u64) -> Option<u64> {
+    let (own, u) = (spec.layers[i].clone(), b.layers[i])
+    if own.stat is .None | .Some(.Identity) || own.geom is .Range | .Text | .Histogram | .Tile | .Box | .Density | .Trend || own.position is .Some(.Fill) || own.bins is .Some(_) { return .None }
+    let earlier: Option<u64> = .None
+    for j in 0..spec.layers.len() {
+        let (other, v) = (spec.layers[j].clone(), b.layers[j])
+        if i == j || other.stat != own.stat || v.x != u.x || v.y != u.y || v.color != u.color || v.group != u.group { continue }
+        // A range leaves out groups with a single row.
+        if other.geom is .Range { if art.marks[j].skipped.len() == 0 { return .Some(j) }; continue }
+        if earlier is .None && j < i && other.geom is .Bar | .Line | .Point | .Dash && !(other.position is .Some(.Fill)) && other.bins is .None { earlier = .Some(j) }
+    }
+    // A range comes first wherever it is, because the earlier layer leaves its values to it as well.
+    earlier
+}
+
 /// Places reported for each smooth trend.
 priv const SMOOTH_VALUES: u64 = 5
 
@@ -688,10 +746,21 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64) -> LayerReport {
     let u = b.layers[i]
     let stat = layer.stat ?? .Identity
     let out = LayerReport { geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.geom is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], spreads: [], fits: [], ranges: [] }
-    if stat is .Identity || layer.geom is .Text { return out }
+    if layer.geom is .Text || (stat is .Identity && !(layer.geom is .Bar | .Line)) { return out }
+    let along_names = m.bins is .Some(_) || (if u.flat { b.y.kind } else { b.x.kind }) is .Category
     if layer.geom is .Range {
-        out.ranges = [r.clone() for r in m.means[0..std.num.min(m.means.len(), MOST_VALUES)]]
-        if m.means.len() > MOST_VALUES { out.more = .Some(m.means.len() - MOST_VALUES) }
+        let keys: Vec<str> = []
+        let lines: Vec<u64> = []
+        for r in m.means {
+            let key = "${r.panel}\n${r.color}"
+            let n = for k in 0..keys.len() { if keys[k] == key { break k } } else { keys.len() }
+            if n == keys.len() { keys.push(key) }
+            lines.push(n)
+        }
+        let (some, listed) = chosen([k for k in 0..m.means.len()], lines, [r.mean for r in m.means], along_names)
+        out.ranges = [m.means[k].clone() for k in some]
+        out.listed = listed
+        if m.means.len() > some.len() { out.more = .Some(m.means.len() - some.len()) }
         return out
     }
     if m.spreads.len() + m.fits.len() > 0 || m.curves.len() > 0 {
@@ -716,16 +785,22 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64) -> LayerReport {
         return out
     }
     let shares = layer.position is .Some(.Fill)
-    for k in 0..m.value.len() {
-        if m.value[k] == 0.0 && stat is .Bin { continue }
-        if out.values.len() == MOST_VALUES {
-            out.more = .Some(m.value.len() - k)
-            break
-        }
-        let at = place_name(b, u, m, k)
-        let color = if u.color is .Some(c) { if m.color[k].is_nan() { "No value" } else { b.columns[c].levels[m.color[k].to_u64()].clone() } } else { "" }
-        out.values.push(Worked { panel: panel_name(b.grid, m.panel[k]), at, color, value: significant(if shares { m.to[k] - m.from[k] } else { m.value[k] }) })
+    let values = if m.value.len() > 0 { m.value.clone() } else { m.y.clone() }
+    if stat is .Identity {
+        // Lines without a color can't be told apart in a list, and dates or names aren't amounts.
+        let measure = b.columns[(if u.flat { u.x } else { u.y }) ?? return out].meaning
+        if !measure.is_numeric() || (u.group is .Some(_) && u.group != u.color) { return out }
     }
+    let lines: Vec<u64> = [(if k < m.split.len() { m.split[k] } else { 0 }) * b.grid.count + m.panel_of(k) for k in 0..values.len()]
+    let (some, listed) = chosen([k for k in 0..values.len() if !values[k].is_nan() && !(values[k] == 0.0 && stat is .Bin)], lines, values, along_names)
+    for k in some {
+        let at = place_name(b, u, m, k)
+        let color = if u.color is .Some(_) { color_name(b, u, m.color[k]) } else { "" }
+        out.values.push(Worked { panel: panel_name(b.grid, m.panel_of(k)), at: at.clone(), color: if color == at { "" } else { color }, value: significant(if shares { m.to[k] - m.from[k] } else { values[k] }) })
+    }
+    out.listed = listed
+    let all = [k for k in 0..values.len() if !values[k].is_nan() && !(values[k] == 0.0 && stat is .Bin)].len()
+    if all > some.len() { out.more = .Some(all - some.len()) }
     out
 }
 

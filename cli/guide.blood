@@ -170,7 +170,8 @@ priv const STYLE: str = """
 - **Dates** in a spec are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`. Files can also
   have `25/12/2024`, and semicolons with decimal commas. `describe` says how it read them, and a `query`
   gets the dates year first and the numbers with points.
-- **Titles** go on up to three lines, and margins and ticks are handled for you. Leave out `size` unless asked.
+- **Titles**, subtitles and captions go on up to three lines. Write `\\n` to choose where a line ends:
+  `"title": "Sales doubled\\nin the north"`. Margins and ticks are handled for you. Leave out `size` unless asked.
   A PNG has twice as many pixels as `size`, so that it looks sharp. For labels at
   chosen places, use `"scales": {"x": {"ticks": [0, 2, 4, 8, 12]}}`. An empty title, `"x": ""`, leaves no space.
 - bplot plots tidy data: one row for each thing, one column for each kind of value. Join, filter and
@@ -284,6 +285,9 @@ to get the report with the image. Piping either command also selects JSON.
 2. Check `guesses` and `scales`. If a numeric code became a measurement, set its type in `fields`,
    for example `"fields": {"store": "category"}`. Use `bplot check plot.json --resolved` to inspect defaults.
 3. Check `layers` for the statistics used. A bar summing many rows is one mark, not one row.
+   `values` and `ranges` have the numbers behind bars, lines and means, so quote those instead of reading them off
+   the image. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
+   `same_values_as` is the position in `layers` of the layer that lists the same numbers.
 4. Read `warnings` and `notes` when present. For `hidden_words`, try `bplot edit plot.json size=wide -w`
    and redraw. Inspect the image too: a successful command can still leave labels out.
 
