@@ -271,6 +271,44 @@ test "facts reach the title, the report and a saved spec" {
 }
 
 // A property test can't use the database engine, so this makes its own random tables.
+test "the plots of a figure share files, and can have their own" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        for folder in ["in", "out"] { std.sys.Fs.make_dir_all(folder)? }
+        std.sys.Fs.write("in/d.csv", std.bytes.of_str("k,v\na,1\nb,2\nc,3\n"))?
+        std.sys.Fs.write("in/e.csv", std.bytes.of_str("t,u\n1,5\n2,6\n"))?
+        let bars = r#""aes":{"x":"k","y":"v"},"layers":[{"geom":"bar"}]"#
+        let figure = r#"{"data":"d.csv","facts":{"n":"SELECT count(*) FROM data"},"plots":[{BARS},{"query":"SELECT * FROM data WHERE v > 1","facts":{"top":"SELECT max(v) FROM plotted"},BARS,"labels":{"title":"Up to {top}"}},{"data":"e.csv","aes":{"x":"t","y":"u"},"layers":[{"geom":"line"}]}],"labels":{"title":"All {n}"}}"#.replace("BARS", bars)
+        std.sys.Fs.write("in/f.json", std.bytes.of_str(figure))?
+        let (code, out) = bplot_with(["check", "in/f.json"])?
+        assert code == 0 && out.contains(r#""rows":{"read":7,"drawn":7}"#) && out.contains(r#""title":"All 3""#) && out.contains(r#""title":"Up to 3""#)
+        // The saved figure finds each file from its own folder.
+        let (saved, _) = bplot_with(["draw", "in/f.json", "--save-spec", "out/g.json"])?
+        let text = std.text.from_utf8_lossy(std.sys.Fs.read("out/g.json")?)
+        assert saved == 0 && text.contains("../in/d.csv") && text.contains("../in/e.csv") && !text.contains("null") && !text.contains("\"aes\": {}")
+        let (_, again) = bplot_with(["check", "out/g.json"])?
+        assert again == out
+        let (wide, resolved) = bplot_with(["check", "in/f.json", "--resolved"])?
+        assert wide == 0 && resolved.contains("\"layout\"") && bplot.Spec.parse(resolved)?.plots.len() == 3
+        assert files_of("in/f.json") == ["in/f.json", "in/d.csv", "in/e.csv"]
+
+        let (_, rows) = bplot_with(["describe", "in/f.json"])?
+        assert rows.contains("\"k\"")
+        std.sys.Fs.write("in/own.json", std.bytes.of_str(r#"{"plots":[{"data":"d.csv",BARS}]}"#.replace("BARS", bars)))?
+        let (none, why) = bplot_with(["describe", "in/own.json"])?
+        assert none == 1 && why.contains("no_shared_data") && why.contains("d.csv")
+        // A file that isn't there is one mistake, however many plots use it.
+        std.sys.Fs.write("in/lost.json", std.bytes.of_str(r#"{"data":"x.csv","plots":[{BARS},{BARS},{"data":"y.csv",BARS}]}"#.replace("BARS", bars)))?
+        let (lost, said) = bplot_with(["check", "in/lost.json"])?
+        assert lost == 1 && said.contains(r#""at":"data""#) && said.contains(r#""at":"plots[2].data""#) && !said.contains("plots[0]") && !said.contains("plots[1]")
+    }
+}
+
+test "edit changes a plot of a figure" {
+    let figure = r#"{"data":"d.csv","plots":[{"aes":{"x":"a","y":"b"},"layers":[{"geom":"point"}]}]}"#
+    let out = try { edited(figure, ["plots[0].labels.title=Up\\nand down", "layout=[\"a\"]"])? } catch { bplot.Problems { list } => list[0].code.clone() }
+    assert out.contains("Up\\nand down") && !out.contains("\\\\n") && out.contains("layout")
+}
+
 test "selecting everything gives back the same cells" {
     let words = ["a", "it's", "two words", "x\"y", "p,q", "é", ""]
     let random = std.rand.seeded(7)

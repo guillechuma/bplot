@@ -70,6 +70,7 @@ Only `data`, `aes` and `layers` are required.
 | `scales` | For `x` and `y`: `type` (such as `log`), `domain`, `reverse`, `sort`. For `color`: `type`, `domain`, `reverse`, `values` |
 | `facet` | `wrap` with one column and optionally `columns`, or `rows` and `cols`. `scales` gives panels their own ends |
 | `labels` | `title`, `subtitle`, `caption`, and a name for any channel |
+| `plots` | Several plots on one page instead of `aes` and `layers`. See [Figures](#figures) |
 | `legend` | `right`, `bottom`, `top` or `none` |
 | `theme` | `light` or `dark` |
 | `size` | `small`, `medium`, `wide`, or a width and height. Chosen to fit names and panels if left out |
@@ -103,6 +104,32 @@ runs standard SQL inside `bplot`, using Blood's own SQLite engine, `bsqlite`:
   found, so `bplot` works out which one and suggests the closest.
 - A query can return millions of rows, but sorting is limited to 128 MB. Charts sort for themselves.
 - `date('now')` is the real date, so only a query that uses it can give different plots on different days.
+
+### Figures
+
+A paper's figure is often several plots with letters, and lining them up by hand has to be done again after every
+change. So one spec can hold them:
+
+```json
+{
+  "data": "penguins.csv",
+  "plots": [{"aes": {}, "layers": []}, {"aes": {}, "layers": []}, {"aes": {}, "layers": []}],
+  "layout": ["aab", "ccc"],
+  "size": "180mm"
+}
+```
+
+- Each of `plots` is a spec without `theme`, `size` and what only a figure has. It takes `data`, `query`, `fields`,
+  `scales.color` and `legend` from the figure if it has none. A `query` belongs to its data, so a plot with other
+  data doesn't take it.
+- `layout` is the notation of matplotlib's `subplot_mosaic` and of patchwork. The letters are the ones in the picture.
+- `arrange` in `lib/layout.blood` measures what is around the panels of one plot, and `draw_arranged` draws it. A
+  figure arranges each plot with the most space that its row and column need, until no plot needs more.
+- A name has one color in all plots that color by a column of that name. The first such column that several plots
+  need a legend for gets one for the whole figure. Color bars, sizes and shapes stay with their plot.
+- The report has one report for each plot, and all notes and warnings together, with places such as
+  `plots[1].layers[0]`. A place in what the figure shares has no `plots` in front.
+- Axes aren't shared: each plot has its own ends. `facet` with one scale is for comparing the same plot.
 
 ### Facts in titles
 

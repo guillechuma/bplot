@@ -151,21 +151,27 @@ pub struct Guess {
 @derive(Eq, Show, std.Json)
 pub struct Report {
     pub ok: bool = true
+    /// What a figure calls the plot.
+    @std.Json(omit_empty) pub letter: str = ""
     @std.Json(omit_empty) pub output: str = ""
     /// The process of the window that shows the plot. Ending it closes the window.
     @std.Json(omit_empty) pub window: Option<u64> = .None
     /// Rows in each file, when a query made the rows below.
     @std.Json(omit_empty) pub tables: Map<str, u64>
+    /// In a figure, the rows of all its plots together.
     pub rows: Rows
     /// The titles with their facts filled in, when there are any, and the facts before rounding.
     @std.Json(omit_empty) pub labels: Option<Said> = .None
     @std.Json(omit_empty) pub facts: Vec<Fact>
     /// Width and height, as in the spec. A PNG has twice as many pixels each way, or 300 per inch of a size on paper.
+    /// For a plot in a figure, its part of the page.
     pub size: std.json.Value
     /// How many small plots there are, when there is more than one.
     @std.Json(omit_empty) pub panels: Option<u64> = .None
-    pub layers: Vec<LayerReport>
-    pub scales: Vec<ScaleReport>
+    /// The plots of a figure. Its notes and warnings are all below, with where they belong.
+    @std.Json(omit_empty) pub plots: Vec<Report>
+    @std.Json(omit_empty) pub layers: Vec<LayerReport>
+    @std.Json(omit_empty) pub scales: Vec<ScaleReport>
     @std.Json(omit_empty) pub guesses: Vec<Guess>
     /// Choices made for the reader that change what the picture means.
     @std.Json(omit_empty) pub notes: Vec<Problem>

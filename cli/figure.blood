@@ -1,0 +1,65 @@
+/// Reading what the plots of a figure are drawn from.
+namespace bplot_cli
+
+/// The figure of a spec with `plots`, whose paths start at `base`.
+priv fn figure_from(spec: bplot.Spec, base: str) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+    let shelf = Shelf { keeps: true, paths: [], tables: [] }
+    let inputs: Vec<bplot.Input> = []
+    let tables: Vec<Map<str, u64>> = []
+    let warnings: Vec<bplot.Problem> = []
+    let problems: Vec<bplot.Problem> = []
+    for i in 0..spec.plots.len() {
+        let part = spec.part(i)
+        // A query that several plots share runs once.
+        let same: Option<u64> = for j in 0..inputs.len() { if part.facts.is_empty() && spec.part(j).data == part.data && spec.part(j).query == part.query { break .Some(j) } } else { .None }
+        if same is .Some(j) && problems.len() == 0 {
+            inputs.push(bplot.Input { table: inputs[j].table.clone() })
+            tables.push(tables[j].clone())
+            continue
+        }
+        try {
+            let data = load_data(part, base, mut shelf)?
+            for w in data.warnings { warnings.push(loaded_problem(spec, i, w)) }
+            tables.push(data.rows.clone())
+            inputs.push(bplot.Input { table: data.table, facts: data.facts })
+        } catch { bplot.Problems { list } => for p in list {
+            let placed = loaded_problem(spec, i, p)
+            if !problems.contains(placed) { problems.push(placed) }
+        } }
+    }
+    let facts: Vec<bplot.Fact> = []
+    if !spec.facts.is_empty() {
+        try {
+            let data = load_data(spec, base, mut shelf)?
+            facts = data.facts
+            for w in data.warnings { warnings.push(w.clone()) }
+        } catch { bplot.Problems { list } => for p in list { if !problems.contains(p) { problems.push(p.clone()) } } }
+    }
+    if problems.len() > 0 { fail bplot.Problems { list: problems } }
+    let plot = bplot.draw_figure(themed(spec, base)?, move inputs, facts)?
+    for i in 0..tables.len() { plot.report.plots[i].tables = tables[i].clone() }
+    for w in warnings { if !plot.report.warnings.contains(w) { plot.report.warnings.push(w.clone()) } }
+    move plot
+}
+
+/// A problem from loading plot `i`, with its place in the figure. One without a place is about the file.
+priv fn loaded_problem(spec: bplot.Spec, i: u64, p: bplot.Problem) -> bplot.Problem {
+    bplot.Problem { at: spec.place_in(i, if p.at == "" { "data" } else { p.at }), ..p.clone() }
+}
+
+/// Files that were read, for figures whose plots share them. Standard input can only be read once.
+struct Shelf {
+    keeps: bool
+    paths: Vec<str>
+    tables: Vec<bplot.Table>
+}
+
+fn Shelf.table(mut s: Shelf, path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+    for i in 0..s.paths.len() { if s.paths[i] == path { return s.tables[i].clone() } }
+    let table = load_table(path, base)?
+    if s.keeps {
+        s.paths.push(path.clone())
+        s.tables.push(table.clone())
+    }
+    table
+}

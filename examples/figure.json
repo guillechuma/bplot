@@ -1,0 +1,58 @@
+{
+  "data": "penguins.csv",
+  "query": "SELECT * FROM data WHERE body_mass_g IS NOT NULL",
+  "plots": [
+    {
+      "aes": {
+        "x": "flipper_length_mm",
+        "y": "body_mass_g",
+        "color": "species"
+      },
+      "layers": [
+        {
+          "geom": "point",
+          "set": {
+            "opacity": 0.6,
+            "size": 5
+          }
+        },
+        {
+          "geom": "trend"
+        }
+      ]
+    },
+    {
+      "aes": {
+        "x": "species",
+        "y": "body_mass_g",
+        "color": "species"
+      },
+      "layers": [
+        {
+          "geom": "box"
+        }
+      ],
+      "labels": {
+        "x": ""
+      }
+    },
+    {
+      "aes": {
+        "x": "bill_length_mm",
+        "color": "species"
+      },
+      "layers": [
+        {
+          "geom": "density"
+        }
+      ]
+    }
+  ],
+  "layout": [
+    "aab",
+    "aac"
+  ],
+  "legend": "bottom",
+  "theme": "print",
+  "size": "180mm"
+}

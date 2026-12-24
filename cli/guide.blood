@@ -10,6 +10,8 @@ pub enum Topic {
     Stats
     Style
     Themes
+    /// Several plots on one page.
+    Figures
     Sql
     Reports
     /// Every key a spec can have.
@@ -33,7 +35,8 @@ sales data, which is in bplot's repository:
     bplot draw plot.json -o plot.svg
 
 Use `bplot guide charts` to choose a plot, `stats` for calculations, `style` for labels and scales,
-`themes` for backgrounds and colors, `sql` for joins, and `reports` to check the result. See `keys` for valid options and `recipes` for examples.
+`themes` for backgrounds and colors, `figures` for several plots on one page, `sql` for joins, and `reports` to
+check the result. See `keys` for valid options and `recipes` for examples.
 
 ## Writing a spec by hand
 
@@ -250,6 +253,38 @@ priv fn palettes_json() -> str {
     std.json.encode_pretty(std.json.Value.parse(both) ?? return both)
 }
 
+priv const FIGURES: str = """
+## Several plots on one page
+
+A spec with `plots` is a figure. Each plot has its own `aes` and `layers`, and what they have in common goes beside
+`plots`:
+
+    {"data": "penguins.csv",
+     "plots": [
+       {"aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"}, "layers": [{"geom": "point"}]},
+       {"aes": {"x": "species", "y": "body_mass_g"}, "layers": [{"geom": "box"}]},
+       {"aes": {"x": "bill_length_mm", "color": "species"}, "layers": [{"geom": "density"}],
+        "labels": {"title": "Bill length"}}],
+     "layout": ["aab", "ccc"],
+     "size": "180mm"}
+
+- The first plot is `a`, the second `b`, and so on. **`layout`** has a text for each row with the letters of its
+  plots: here `a` is twice as wide as `b`, and `c` is below both. `.` leaves a place empty. Left out, two plots are
+  beside each other, or below each other on a page for one column.
+- bplot lines up the panels and writes the letters. `"letters": "upper"` writes A, B, C, and `"none"` none.
+- **Data**: a plot can have its own `data` and `query`. Otherwise it uses the figure's.
+- **Colors**: a name has the same color in every plot with that color column, and one legend explains it for all of
+  them. `scales.color` beside `plots` sets colors for the whole figure. A plot with its own `legend` keeps it.
+- `theme` and `size` are for the whole figure, and `labels` beside `plots` can have a `title`, `subtitle` and
+  `caption`. A paper usually wants no title there. The height follows from the plots if `size` is only a width.
+- In the report, `plots` has the numbers of each plot. `notes` and `warnings` are together at the end, with places
+  such as `plots[1].layers[0]`. Use the same places to change a plot:
+  `bplot edit figure.json 'plots[1].labels.title=Mass by species' -w`.
+
+Use `facet` instead when every plot is the same one for a different part of the data.
+
+"""
+
 priv const SQL: str = """
 ## Joins and filters with `query`
 
@@ -335,7 +370,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 38] = [
+pub const RECIPES: [Recipe; 39] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -576,6 +611,29 @@ pub const RECIPES: [Recipe; 38] = [
   "theme": "print",
   "size": ["85mm", "65mm"]
 }"## }
+    Recipe { name: "figure", about: "Three plots on one page for a paper, with letters and one legend", spec: r##"{
+  "data": "penguins.csv",
+  "query": "SELECT * FROM data WHERE body_mass_g IS NOT NULL",
+  "plots": [
+    {
+      "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
+      "layers": [{"geom": "point", "set": {"opacity": 0.6, "size": 5}}, {"geom": "trend"}]
+    },
+    {
+      "aes": {"x": "species", "y": "body_mass_g", "color": "species"},
+      "layers": [{"geom": "box"}],
+      "labels": {"x": ""}
+    },
+    {
+      "aes": {"x": "bill_length_mm", "color": "species"},
+      "layers": [{"geom": "density"}]
+    }
+  ],
+  "layout": ["aab", "aac"],
+  "legend": "bottom",
+  "theme": "print",
+  "size": "180mm"
+}"## }
     Recipe { name: "panels", about: "The same plot for each value of a column", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -640,12 +698,13 @@ pub const RECIPES: [Recipe; 38] = [
 
 pub fn guide(topic: Topic) -> str {
     match topic {
-        .Start => std.text.join([QUICK.trim(), CHARTS.trim(), STATS.trim(), STYLE.trim(), themes_text(), SQL.trim(), REPORTS.trim()], "\n\n")
+        .Start => std.text.join([QUICK.trim(), CHARTS.trim(), STATS.trim(), STYLE.trim(), themes_text(), FIGURES.trim(), SQL.trim(), REPORTS.trim()], "\n\n")
         .Quick => QUICK.trim()
         .Charts => CHARTS.trim()
         .Stats => STATS.trim()
         .Style => STYLE.trim()
         .Themes => themes_text()
+        .Figures => FIGURES.trim()
         .Sql => SQL.trim()
         .Reports => REPORTS.trim()
         .Keys => keys_text()
@@ -689,6 +748,10 @@ priv fn keys_text() -> str {
 priv fn place_name(part: str) -> str {
     match part {
         "spec" => "The spec"
+        "figure" => "A spec for a figure, which has `plots`"
+        "plot" => "Each of `plots`"
+        "figure_labels" => "`labels` of a figure"
+        "figure_scales" => "`scales` of a figure"
         "aes" => "`aes`, in the spec or a layer"
         "layer" => "Each of `layers`"
         "set" => "`set`, in a layer"

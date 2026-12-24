@@ -18,6 +18,7 @@ pub fn files_of(file: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } {
     let named: Vec<str> = try {
         let (spec, base) = load_spec(file)?
         let paths = [beside(path, base) for (_, path) in spec.files()]
+        for plot in spec.plots { for (_, path) in plot.files() { paths.push(beside(path, base)) } }
         if spec.theme_file() is .Some(path) { paths.push(beside(path, base)) }
         paths
     } catch { bplot.Problems { .. } => [] }

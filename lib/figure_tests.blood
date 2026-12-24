@@ -1,0 +1,142 @@
+/// Several plots on one page.
+namespace bplot
+
+priv const BIRDS: str = "kind,wing,mass\nauk,10,1.5\nauk,12,1.9\nowl,30,2.5\nowl,34,2.2\nemu,20,36\nemu,22,41\n"
+priv const BIRD_DOTS: str = r#"{"aes":{"x":"wing","y":"mass","color":"kind"},"layers":[{"geom":"point"}]}"#
+priv const WAVES: str = r#"{"aes":{"x":"mass","color":"kind"},"layers":[{"geom":"density"}],"labels":{"title":"Mass"}}"#
+priv const BOXES: str = r#"{"aes":{"x":"kind","y":"wing"},"layers":[{"geom":"box"}]}"#
+priv const COLUMNS: str = r#"{"aes":{"x":"mass","y":"kind"},"layers":[{"geom":"bar","stat":"sum"}],"legend":"none"}"#
+
+/// A figure of `plots` that all use `tables[0]`, or each its own table when there are several.
+priv fn figure_of(plots: Vec<str>, more: str, tables: Vec<str> = [BIRDS]) -> Plot fails { Problems } {
+    let spec = Spec.parse("{\"data\":\"d\",$more\"plots\":[${std.text.join(plots, ",")}]}")?
+    let inputs: Vec<Input> = []
+    for i in 0..spec.plots.len() {
+        let text = tables[std.num.min(i, tables.len() - 1)].clone()
+        inputs.push(Input { table: Table.parse(std.bytes.of_str(text)) ?? fail Problems { list: [] } })
+    }
+    draw_figure(spec, move inputs)?
+}
+
+/// The code and place of each problem.
+priv fn wrong_figure(plots: Vec<str>, more: str) -> str {
+    try { let _ = figure_of(plots, more)?; "fine" } catch { Problems { list } => std.text.join(["${p.code} ${p.at}" for p in list], ", ") }
+}
+
+/// Where the text `words` is, as often as it is written.
+priv fn places_of(p: Plot, words: str) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for s in p.scene.shapes { if s is .Text { x, y, text, .. } { if text == words { out.push((x, y)) } } }
+    out
+}
+
+test "plots get letters in order, and one legend for the colors they share" {
+    let p = figure_of([BIRD_DOTS, WAVES, BOXES], "")?
+    assert p.report.plots.len() == 3 && p.report.plots[2].letter == "c" && p.resolved.layout == ["ab", "cc"]
+    assert p.report.rows.read == 18 && p.report.rows.drawn == 18
+    let (a, b, c) = (places_of(p, "a"), places_of(p, "b"), places_of(p, "c"))
+    assert a.len() == 1 && a[0].1 == b[0].1 && a[0].0 < b[0].0 && c[0].0 == a[0].0 && c[0].1 > a[0].1
+    assert places_of(p, "Kind").len() == 2 && places_of(p, "auk").len() == 2
+    assert places_of(figure_of([BIRD_DOTS, WAVES, BOXES], r#""letters":"upper","#)?, "A").len() == 1
+    assert places_of(figure_of([BIRD_DOTS, WAVES], r#""letters":"none","#)?, "a").len() == 0
+    // A plot that says where its legend goes keeps its own, and so does the only one that needs any.
+    assert places_of(figure_of([BIRD_DOTS, WAVES.replace("\"layers\"", "\"legend\":\"top\",\"layers\"")], "")?, "auk").len() == 2
+    assert places_of(figure_of([BIRD_DOTS, BOXES], r#""legend":"bottom","#)?, "Kind").len() == 2
+    assert places_of(figure_of([BIRD_DOTS, WAVES], r#""legend":"none","#)?, "auk").len() == 0
+}
+
+test "a name has the same color in every plot" {
+    let p = figure_of([BIRD_DOTS, BIRD_DOTS], "", [BIRDS, "kind,wing,mass\nowl,1,2\nkiwi,2,3\nauk,3,4\n"])?
+    let colors: Map<str, u32> = Map.new()
+    let dots: Vec<u32> = []
+    for s in p.scene.shapes { if s is .Circle { fill, .. } { dots.push(fill >> 8) } }
+    // Six birds, three birds, and four names in the legend.
+    assert dots.len() == 13
+    let (auk, owl, emu) = (dots[0], dots[2], dots[4])
+    assert dots[6] == owl && dots[8] == auk && dots[7] != auk && dots[7] != owl && dots[7] != emu
+    assert dots[9] == auk && dots[10] == owl && dots[11] == emu && dots[12] == dots[7]
+    let chosen = figure_of([BIRD_DOTS, BIRD_DOTS], r##""scales":{"color":{"values":{"owl":"#102030"}}},"##)?
+    assert std.text.from_utf8_lossy(chosen.scene.to_svg()?.view_of()).contains("#102030")
+}
+
+/// A plot in a figure is the plot of its own spec, so its numbers are the same.
+test "a figure reports what its plots report alone" {
+    let p = figure_of([BIRD_DOTS, COLUMNS], "")?
+    let parts = [BIRD_DOTS, COLUMNS]
+    for i in 0..2 {
+        let alone = plot_of("{\"data\":\"d\",${parts[i][1..parts[i].len()]}", BIRDS)?
+        assert p.report.plots[i].layers == alone.report.layers && p.report.plots[i].rows == alone.report.rows
+    }
+}
+
+test "panels line up in every layout" (seed: u64, mut random: std.Tape) {
+    let layouts: Vec<Vec<str>> = [["ab", "cc"], ["aab", "aac"], ["abc"], ["a", "b", "c"], ["a.b", "ccc"], ["ab", "cb"], ["aabbcc"]]
+    let layout = layouts[random.pick(layouts.len())].clone()
+    let kinds = [BIRD_DOTS, WAVES, BOXES, COLUMNS]
+    let plots: Vec<str> = [kinds[random.pick(4)].clone() for _ in 0..3]
+    let size = [r#""wide""#, r#""180mm""#, "[1100,900]", "[1400,1000]"][random.pick(4)]
+    let more = "\"layout\":${std.json.encode(layout)},\"size\":$size,"
+    let spec = Spec.parse("{\"data\":\"d\",$more\"plots\":[${std.text.join(plots, ",")}]}")?
+    let inputs: Vec<Input> = [Input { table: Table.parse(std.bytes.of_str(BIRDS)) ?? return } for _ in 0..3]
+    let parts = ready_parts(spec, move inputs)?
+    let spans = spans_of(layout, 3)?
+    let body = Panel { x: 20.0, y: 20.0, w: 1100.0, h: 860.0 }
+    let grid = lined_up(spec, parts, spans, body, .None)?
+    let panels: Vec<Panel> = []
+    for i in 0..3 {
+        let own = arrange(parts[i].spec, parts[i].b, parts[i].art, grid.places[i])?
+        let (at, first) = (grid.corners[i], own.frame.panels[0])
+        panels.push(Panel { x: at.0 + first.x, y: at.1 + first.y, w: first.w, h: first.h })
+    }
+    for i in 0..3 {
+        let (p, s) = (panels[i], spans[i])
+        assert p.x > body.x && p.y > body.y && p.x + p.w <= body.x + body.w + 0.1 && p.y + p.h < body.y + body.h
+        for j in 0..i {
+            let (q, t) = (panels[j], spans[j])
+            if s.left == t.left { assert (p.x - q.x).abs() < 0.1 }
+            if s.right == t.right { assert (p.x + p.w - q.x - q.w).abs() < 0.1 }
+            if s.top == t.top { assert (p.y - q.y).abs() < 0.1 }
+            if s.bottom == t.bottom { assert (p.y + p.h - q.y - q.h).abs() < 0.1 }
+        }
+    }
+    assert is_sound(figure_of(plots, more)?)
+}
+
+test "a layout that can't be drawn says why" {
+    for (layout, words) in [
+        (r#"["ab","c"]"#, "same number"), (r#"["ab"]"#, "`c` has no place"), (r#"["abc","cba"]"#, "rectangle"), (r#"["abcd"]"#, "isn't a plot")
+        (r#"["ab","ca"]"#, "rectangle"), (r#"[]"#, "text for each row"), (r#""abc""#, "must be a list")
+    ] {
+        let said = try { let _ = figure_of([BIRD_DOTS, BIRD_DOTS, BIRD_DOTS], "\"layout\":$layout,")?; "" } catch { Problems { list } => list[0].message.clone() }
+        assert said.contains(words)
+    }
+}
+
+test "a problem names its plot, or the figure it comes from" {
+    assert wrong_figure([BIRD_DOTS, BIRD_DOTS.replace("wing", "wings")], "") == "unknown_column plots[1].aes.x"
+    assert wrong_figure([BIRD_DOTS, BIRD_DOTS.replace("point", "dots")], "") == "unknown_name plots[1].layers[0].geom"
+    assert wrong_figure([BIRD_DOTS], r#""fields":{"beak":"number"},"#) == "unknown_column fields.beak"
+    assert wrong_figure([BIRD_DOTS], r#""aes":{"x":"wing"},"#) == "unknown_key aes"
+    assert wrong_figure([BIRD_DOTS], r#""labels":{"x":"Wing"},"#) == "unknown_key labels.x"
+    assert wrong_figure([BIRD_DOTS.replace("\"layers\"", "\"size\":\"wide\",\"layers\"")], "") == "unknown_key plots[0].size"
+    assert wrong_figure([], "") == "wrong_type plots"
+    assert wrong_figure([BIRD_DOTS, BIRD_DOTS, BIRD_DOTS], r#""layout":["abc"],"size":[300,200],"#) == "too_small size"
+    // A key that only a figure has gets a hint in a spec for one plot.
+    assert problems_of("{\"data\":\"d\",\"letters\":\"upper\",${BIRD_DOTS[1..BIRD_DOTS.len()]}")[0].contains("bplot guide figures")
+}
+
+test "the finished spec of a figure draws the same picture" {
+    let more = r#""size":"180mm","theme":"print","labels":{"title":"Birds","caption":"Made up"},"#
+    let first = figure_of([BIRD_DOTS, WAVES, COLUMNS], more)?
+    let inputs: Vec<Input> = [Input { table: Table.parse(std.bytes.of_str(BIRDS)) ?? return } for _ in 0..3]
+    let again = draw_figure(first.resolved, move inputs)?
+    assert first.scene.to_svg()?.view_of().eq(again.scene.to_svg()?.view_of())
+    assert std.json.encode(first.resolved.size) == std.json.encode(again.resolved.size) && std.json.encode(first.report.size).starts_with("[\"180mm\"")
+}
+
+test "a page for one column puts plots below each other and the legend at the bottom" {
+    let p = figure_of([BIRD_DOTS, WAVES], r#""size":"85mm","#)?
+    assert p.resolved.layout == ["a", "b"] && p.resolved.legend == .Some(.Bottom)
+    let names = places_of(p, "auk")
+    assert names.len() == 1 && names[0].1 > places_of(p, "b")[0].1
+}

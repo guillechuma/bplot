@@ -22,7 +22,7 @@ beside these specs: their paths are relative to the JSON file.
 
 ### Combine or split data
 
-[heatmap](heatmap.png) ([spec](heatmap.json)) · [palette](palette.png) ([spec](palette.json)) · [panels](panels.png) ([spec](panels.json)) · [own-scales](own-scales.png) ([spec](own-scales.json)) · [pace](pace.png) ([spec](pace.json)) · [journal](journal.png) ([PDF](journal.pdf), [spec](journal.json)) · [joined](joined.png) ([spec](joined.json)) · [headline](headline.png) ([spec](headline.json))
+[heatmap](heatmap.png) ([spec](heatmap.json)) · [palette](palette.png) ([spec](palette.json)) · [panels](panels.png) ([spec](panels.json)) · [own-scales](own-scales.png) ([spec](own-scales.json)) · [pace](pace.png) ([spec](pace.json)) · [journal](journal.png) ([PDF](journal.pdf), [spec](journal.json)) · [figure](figure.png) ([spec](figure.json)) · [joined](joined.png) ([spec](joined.json)) · [headline](headline.png) ([spec](headline.json))
 
 ### Choose a theme
 

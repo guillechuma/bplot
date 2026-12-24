@@ -1,0 +1,391 @@
+/// Several plots on one page: lined up, with a letter each, and with one legend for the colors they share.
+namespace bplot
+
+/// What one plot of a figure is drawn from.
+pub struct Input {
+    pub table: Table
+    /// The answers to the plot's own `facts`.
+    pub facts: Vec<Fact> = []
+}
+
+/// Between the plots of a figure.
+priv const PLOT_GAP: f64 = 28.0
+/// The title and the letter of a plot in a figure.
+priv const PLOT_TITLE: f64 = 14.0
+/// The most plots in a figure.
+pub const MOST_PLOTS: u64 = 12
+/// Pages narrower than this have their plots below each other and legends at the bottom, unless the spec says
+/// otherwise.
+priv const NARROW: f64 = 600.0
+/// How often to measure again after moving panels. Labels change with the room they have, but settle quickly.
+priv const MOST_ROUNDS: u64 = 8
+
+/// The cells of the page that a plot takes, up to and including the last ones.
+@derive(Copy, Eq, Show)
+struct Span { left: u64, right: u64, top: u64, bottom: u64 }
+
+/// The spec of plot `i` with what it takes from the figure: the data, the colors, the theme and the legend's place.
+pub fn Spec.part(figure: Spec, i: u64) -> Spec {
+    let out = figure.plots[i].clone()
+    // A query belongs to its data, so a plot with other data doesn't take it.
+    if out.data is .Null {
+        out.data = figure.data.clone()
+        if out.query == "" { out.query = figure.query.clone() }
+    }
+    for name in figure.fields.keys() { if out.fields.lookup(name) is .None { if figure.fields.lookup(name) is .Some(field) { out.fields.insert(name.clone(), field) } } }
+    if out.scales.color == plain_colors() { out.scales.color = figure.scales.color.clone() }
+    out.theme = figure.theme.clone()
+    if out.legend is .None { out.legend = figure.legend }
+    out
+}
+
+priv fn plain_colors() -> ColorScale { ColorScale { values: Map.new(), dashed: [] } }
+
+/// Where a problem of plot `i` is in the figure's spec: in the plot, or in the figure when the plot took it from there.
+pub fn Spec.place_in(figure: Spec, i: u64, at: str) -> str {
+    if at == "" { return "plots[$i]" }
+    let own = figure.plots[i].clone()
+    let bytes: [u8] = at
+    let end: u64 = 0
+    while end < bytes.len() && bytes[end] != '.' && bytes[end] != '[' { end += 1 }
+    let inside = match at[0..end] {
+        "aes" | "layers" | "facet" | "labels" | "facts" => true
+        "data" => !(own.data is .Null)
+        "query" => own.query != "" || !(own.data is .Null)
+        "fields" => for name in own.fields.keys() { if at == "fields.$name" || at.starts_with("fields.$name.") { break true } } else { false }
+        "scales" => !at.starts_with("scales.color") || own.scales.color != plain_colors()
+        "legend" => own.legend is .Some(_)
+        // Files, and what only a figure has.
+        _ => false
+    }
+    if inside { "plots[$i].$at" } else { at.clone() }
+}
+
+/// Draws a figure. `inputs` has what each of its `plots` is drawn from, and `facts` the answers to its own.
+pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = []) -> Plot fails { Problems } {
+    let figure = asked.clone()
+    let (labels, about_facts) = filled(asked, facts)?
+    figure.labels = labels
+    if figure.legend is .None { figure.legend = .Some(if is_narrow(asked) { .Bottom } else { .Right }) }
+    let parts = ready_parts(figure, move inputs)?
+    share_colors(mut parts)
+    let common = common_legend(asked, parts)
+
+    let look = asked.look()
+    let page = page_for(mut figure, parts, common)?
+    let place = Place { width: page.w, height: page.h ?? SIZES[1].2 }
+    let shapes: Vec<Shape> = []
+    let (top, bottom) = page_words(figure.labels, place, look, mut shapes)
+    let legend = common_legend_in(place, common, figure.legend ?? .Right)
+    let body = Panel { x: MARGIN, y: top, w: place.width - 2.0 * MARGIN, h: bottom - top }
+    let legend_y = top
+    if legend.height > 0.0 {
+        body.h -= legend.height + LEGEND_GAP
+        if legend.place is .Top { body.y += legend.height + LEGEND_GAP } else { legend_y = bottom - legend.height }
+    } else if legend.width > 0.0 { body.w -= legend.width + LEGEND_GAP }
+
+    let spans = try { spans_of(figure.layout, parts.len())? } catch { p => fail Problems { list: [p] } }
+    let grid = lined_up(figure, parts, spans, body, common)?
+    let report = Report { rows: Rows { read: 0, drawn: 0, dropped: [] }, size: figure.size.clone() ?? .Null, tables: Map.new(), facts: facts.clone(), plots: [], layers: [], scales: [], guesses: [], notes: [], warnings: about_facts }
+    figure.plots = []
+    for i in 0..parts.len() {
+        let place = grid.places[i].clone()
+        let (own, placed) = draw_arranged(parts[i].spec, parts[i].b, parts[i].art, arrange(parts[i].spec, parts[i].b, parts[i].art, place)?, place)
+        for s in own { shapes.push(s.moved(grid.corners[i].0, grid.corners[i].1)) }
+        let (said, spec) = finished(parts[i].clone(), placed)
+        report.rows.read += said.rows.read
+        report.rows.drawn += said.rows.drawn
+        said.letter = letter_of(figure, i)
+        said.size = shown_size(place, page.unit)
+        for n in said.notes { report.notes.push(Problem { at: asked.place_in(i, n.at), ..n.clone() }) }
+        for w in said.warnings { report.warnings.push(Problem { at: asked.place_in(i, w.at), ..w.clone() }) }
+        said.notes = []
+        said.warnings = []
+        report.plots.push(move said)
+        figure.plots.push(without_shared(spec, asked.plots[i]))
+    }
+    legend.draw(if legend.width > 0.0 { place.width - MARGIN - legend.width } else { MARGIN }, if legend.width > 0.0 { body.y + grid.first_panel } else { legend_y }, body.h, mut shapes)
+    for name in cut_words(figure.labels, place) { report.warnings.push(Problem { code: "cut_title", at: "labels.$name", message: "this is too long for the figure, so its end was cut off", suggest: "shorten it, or use a larger `size`" }) }
+    if legend.cut.len() > 0 { report.warnings.push(Problem { code: "cut_legend", at: "legend", message: "the legend has no room for the end of ${listed(legend.cut)}", suggest: "use shorter names, or set `legend` to `bottom`" }) }
+
+    let title = if figure.labels.title != "" { spoken(figure.labels) } else { std.text.join([spoken(p.spec.labels) for p in parts], "; ") }
+    let scene = Scene { width: place.width, height: place.height, title, shapes, paper: look.paper, unit: page.unit }
+    if unknown_characters(scene) is .Some(p) { report.warnings.push(p) }
+    // Plots with the same data often have the same thing to say.
+    report.notes = once(report.notes)
+    report.warnings = once(report.warnings)
+    if facts.len() > 0 {
+        report.labels = .Some(Said { title: figure.labels.title.clone(), subtitle: figure.labels.subtitle.clone(), caption: figure.labels.caption.clone() })
+        figure.labels = asked.labels.clone()
+    }
+    Plot { scene: move scene, report: move report, resolved: move figure }
+}
+
+/// Every plot with its marks and axes. Fails with the problems of all plots together.
+priv fn ready_parts(asked: Spec, move inputs: Vec<Input>) -> Vec<Ready> fails { Problems } {
+    let problems: Vec<Problem> = []
+    if asked.theme_file() is .Some(file) { problems.push(Problem { code: "theme_not_read", at: "theme", message: "the theme file `$file` wasn't read" }) }
+    if inputs.len() != asked.plots.len() { problems.push(Problem { code: "inputs_missing", at: "plots", message: "there are ${asked.plots.len()} plots and ${inputs.len()} tables for them" }) }
+    if problems.len() > 0 { fail Problems { list: problems } }
+    // A figure's `fields` can be about columns that only some plots have.
+    for name in asked.fields.keys() {
+        if for input in inputs { if input.table.find(name) is .Some(_) { break false } } else { true } {
+            let all: Vec<str> = []
+            for input in inputs { for n in input.table.names { if !all.contains(n) { all.push(n.clone()) } } }
+            problems.push(Problem { code: "unknown_column", at: "fields.$name", message: "no plot has a column `$name`. The columns are ${listed(all)}", suggest: closest(name, all) })
+        }
+    }
+    let parts: Vec<Ready> = []
+    let i: u64 = 0
+    for input in move inputs {
+        let Input { table, facts } = move input
+        let spec = asked.part(i)
+        for name in asked.fields.keys() { if table.find(name) is .None && asked.plots[i].fields.lookup(name) is .None { spec.fields.remove(name) } }
+        try { parts.push(ready(spec, move table, facts)?) } catch { Problems { list } => for p in list { problems.push(Problem { at: asked.place_in(i, p.at), ..p.clone() }) } }
+        i += 1
+    }
+    if problems.len() > 0 { fail Problems { list: once(problems) } }
+    parts
+}
+
+priv fn once(all: Vec<Problem>) -> Vec<Problem> {
+    let out: Vec<Problem> = []
+    for p in all { if !out.contains(p) { out.push(p.clone()) } }
+    out
+}
+
+/// Gives a name the same color in every plot that colors by a column of that name.
+priv fn share_colors(mut parts: Vec<Ready>) {
+    let names: Map<str, Vec<str>> = Map.new()
+    for p in parts {
+        let c = p.b.color() ?? continue
+        if !p.b.columns[c].meaning.is_names() { continue }
+        let all = names.lookup(p.b.columns[c].name) ?? []
+        for level in color_order(p.b.columns[c]) { if !all.contains(level) { all.push(level.clone()) } }
+        names.insert(p.b.columns[c].name.clone(), all)
+    }
+    for i in 0..parts.len() {
+        let c = parts[i].b.color() ?? continue
+        if names.lookup(parts[i].b.columns[c].name) is .Some(all) { if parts[i].b.columns[c].meaning.is_names() { parts[i].art.palette = palette_for(parts[i].b, parts[i].spec, parts[i].rows, all) } }
+    }
+}
+
+/// The names that a figure explains once, for all plots that color by `column`.
+priv struct Common {
+    /// Whether each plot is one of them.
+    has: Vec<bool>
+    title: str
+    swatch: Swatch
+    names: ColorNames
+    palette: Palette
+}
+
+/// The first color column that at least two plots would need a legend for. A plot with a `legend` of its own keeps it.
+priv fn common_legend(asked: Spec, parts: Vec<Ready>) -> Option<Common> {
+    let columns = [if asked.plots[i].legend is .Some(_) { "" } else { legend_column(parts[i]) } for i in 0..parts.len()]
+    let column = ""
+    for i in 0..columns.len() { if column == "" && columns[i] != "" && place_among(columns[i], columns[i + 1..columns.len()]) is .Some(_) { column = columns[i].clone() } }
+    if column == "" { return .None }
+    let has = [c == column for c in columns]
+    let first = place_among(column, columns) ?? return .None
+    let out = Common { has, title: parts[first].spec.labels.color.clone() ?? "", swatch: color_swatch(parts[first].spec, parts[first].b, parts[first].art.palette), names: ColorNames { names: [], gap: false, other: .None }, palette: parts[first].art.palette.clone() }
+    for i in 0..parts.len() {
+        if !out.has[i] { continue }
+        let p = parts[i].clone()
+        let own = color_names(p.spec, p.b, p.art.marks, p.art.palette, p.b.color() ?? continue)
+        // A square suits marks of different kinds.
+        if color_swatch(p.spec, p.b, p.art.palette) != out.swatch { out.swatch = .Box }
+        out.names.gap = out.names.gap || own.gap
+        if out.names.other is .None { out.names.other = own.other }
+        for n in own.names {
+            if place_among(n.name, [m.name.clone() for m in out.names.names]) is .Some(k) {
+                out.names.names[k].dashed = out.names.names[k].dashed || n.dashed
+                if out.names.names[k].form is .None { out.names.names[k].form = n.form }
+            } else { out.names.names.push(n.clone()) }
+        }
+    }
+    .Some(out)
+}
+
+/// The column whose names a plot's legend would explain with colors, or empty.
+priv fn legend_column(p: Ready) -> str {
+    let c = p.b.color() ?? return ""
+    if !p.art.palette.names || p.spec.legend is .Some(.None) || color_repeats_axis(p.b) || lines_are_named(p.b, p.art.marks) { "" } else { p.b.columns[c].name.clone() }
+}
+
+priv fn common_legend_in(place: Place, common: Option<Common>, where: LegendPlace) -> Legend {
+    if common is .Some(c) { legend_of_names(where, c.palette, c.title, c.swatch, c.names, place.width - 2.0 * place.margin) } else { Legend.empty(.None, no_palette(.None, look_of("light"))) }
+}
+
+/// The size of the page, with a height that suits the plots if the spec leaves it out. Fills in `size` and `layout`.
+priv fn page_for(mut figure: Spec, parts: Vec<Ready>, common: Option<Common>) -> PageSize fails { Problems } {
+    let asked = figure.page_size()
+    if figure.layout.len() == 0 { figure.layout = usual_layout(parts.len(), is_narrow(figure)) }
+    let spans = try { spans_of(figure.layout, parts.len())? } catch { p => fail Problems { list: [p] } }
+    let most: u64 = 0
+    for row in 0..figure.layout.len() { most = std.num.max(most, [s for s in spans if s.top <= row && row <= s.bottom].len()) }
+    let width = if asked is .Some(page) { page.w } else if most <= 1 { 720.0 } else if most == 2 { 960.0 } else { 1280.0 }
+    if asked is .Some(page) { if page.h is .Some(_) { return page } }
+    let place = Place { width, height: 0.0 }
+    let unused: Vec<Shape> = []
+    let (top, bottom) = page_words(figure.labels, place, figure.look(), mut unused)
+    let legend = common_legend_in(place, common, figure.legend ?? .Right)
+    let h = top - bottom + if legend.height > 0.0 { legend.height + LEGEND_GAP } else { 0.0 } + PLOT_GAP * (figure.layout.len() - 1).to_f64()
+    let across = width - 2.0 * MARGIN - if legend.width > 0.0 { legend.width + LEGEND_GAP } else { 0.0 }
+    for need in row_needs(parts, spans, figure.layout, across) { h += need }
+    figure.size = .Some(if asked is .Some(_) { with_height(figure, h) } else { pixels_of(width, h.min(4000.0).round()) })
+    figure.page_size() ?? PageSize { w: width, h: .Some(h), unit: SCREEN_UNIT }
+}
+
+priv fn is_narrow(figure: Spec) -> bool { if figure.page_size() is .Some(page) { page.w < NARROW } else { false } }
+
+/// Two plots beside each other, with the last one as wide as the page if it is alone in its row.
+priv fn usual_layout(count: u64, narrow: bool) -> Vec<str> {
+    if narrow || count == 1 { return [plot_letter(i) for i in 0..count] }
+    [if i + 1 < count { "${plot_letter(i)}${plot_letter(i + 1)}" } else { "${plot_letter(i)}${plot_letter(i)}" } for i in 0..count if i % 2 == 0]
+}
+
+priv fn plot_letter(i: u64) -> str { "abcdefghijklmnopqrstuvwxyz"[i..i + 1].clone() }
+
+/// What the figure calls plot `i`.
+priv fn letter_of(figure: Spec, i: u64) -> str {
+    match figure.letters ?? .Lower {
+        .Lower => plot_letter(i)
+        .Upper => std.text.ascii_upper_str(plot_letter(i))
+        .None => ""
+    }
+}
+
+/// The cells of each plot in a layout such as `["aab", "ccc"]`: a text for each row, with a letter for each plot and
+/// `.` where nothing goes.
+fn spans_of(layout: Vec<str>, count: u64) -> Vec<Span> fails { Problem } {
+    let wrong = Problem { code: "bad_layout", at: "layout", message: "", suggest: "[${std.text.join(["\"$row\"" for row in usual_layout(count, false)], ", ")}]" }
+    if layout.len() == 0 || layout[0] == "" { wrong.message = "this must have a text for each row"; fail wrong }
+    for row in layout { if row.len() != layout[0].len() { wrong.message = "every row must have the same number of letters, and `$row` has ${row.len()} instead of ${layout[0].len()}"; fail wrong } }
+    let known = "abcdefghijklmnopqrstuvwxyz"[0..count].clone()
+    for row in layout { for i in 0..row.len() { if row[i..i + 1] != "." && !known.contains(row[i..i + 1]) { wrong.message = "`${row[i..i + 1]}` in `$row` isn't a plot. The $count plots are `$known`, in the order of `plots`, and `.` is an empty place"; fail wrong } } }
+    let out: Vec<Span> = []
+    for i in 0..count {
+        let letter = plot_letter(i)
+        let rows = [k for k in 0..layout.len() if layout[k].contains(letter)]
+        if rows.len() == 0 { wrong.message = "plot `$letter` has no place"; fail wrong }
+        let (top, bottom) = (rows[0], rows[rows.len() - 1])
+        let (left, right) = (layout[top].find(letter) ?? 0, layout[top].rfind(letter) ?? 0)
+        for k in 0..layout.len() {
+            for j in 0..layout[k].len() {
+                if (layout[k][j..j + 1] == letter) != (k >= top && k <= bottom && j >= left && j <= right) { wrong.message = "the places of plot `$letter` must form a rectangle"; fail wrong }
+            }
+        }
+        out.push(Span { left, right, top, bottom })
+    }
+    out
+}
+
+/// The height that suits each row: what its plots need. Rows are alike when a plot covers several.
+priv fn row_needs(parts: Vec<Ready>, spans: Vec<Span>, layout: Vec<str>, width: f64) -> Vec<f64> {
+    let out: Vec<f64> = [160.0 for _ in layout]
+    let same = for s in spans { if s.top != s.bottom { break true } } else { false }
+    for i in 0..parts.len() {
+        let s = spans[i]
+        let natural = natural_size(parts[i].b)
+        let wide = width * (s.right - s.left + 1).to_f64() / layout[0].len().to_f64()
+        let fixed = parts[i].b.y.names is .Some(_) || parts[i].b.grid.count > 1
+        let each = (if fixed { natural[1] } else { (natural[1] * wide / natural[0]).max(280.0).min(360.0) }) / (s.bottom - s.top + 1).to_f64()
+        for row in 0..layout.len() { if same || row == s.top { out[row] = out[row].max(each) } }
+    }
+    out
+}
+
+/// The part of the page for each plot, so that panels in a row share their top and bottom, and those in a column
+/// their left and right.
+priv struct LinedUp {
+    places: Vec<Place>
+    corners: Vec<(f64, f64)>
+    /// How far below the top of the plots the first panels start.
+    first_panel: f64
+}
+
+priv fn lined_up(figure: Spec, parts: Vec<Ready>, spans: Vec<Span>, body: Panel, common: Option<Common>) -> LinedUp fails { Problems } {
+    let (across, down) = (figure.layout[0].len(), figure.layout.len())
+    let needs = row_needs(parts, spans, figure.layout, body.w)
+    let (left, right): (Vec<f64>, Vec<f64>) = ([0.0 for _ in 0..across], [0.0 for _ in 0..across])
+    let (top, bottom): (Vec<f64>, Vec<f64>) = ([0.0 for _ in 0..down], [0.0 for _ in 0..down])
+    let out = LinedUp { places: [], corners: [], first_panel: 0.0 }
+    // The space around panels depends on their size, and their size on that space.
+    for _ in 0..MOST_ROUNDS {
+        let free_w = body.w - sum_of(left) - sum_of(right) - PLOT_GAP * (across - 1).to_f64()
+        let free_h = body.h - sum_of(top) - sum_of(bottom) - PLOT_GAP * (down - 1).to_f64()
+        let xs = edges(body.x, left, right, [free_w / across.to_f64() for _ in 0..across])
+        let ys = edges(body.y, top, bottom, [free_h * n / sum_of(needs) for n in needs])
+        out.places = []
+        out.corners = []
+        let settled = true
+        for i in 0..parts.len() {
+            let s = spans[i]
+            let place = Place {
+                width: xs[s.right].1 - xs[s.left].0, height: ys[s.bottom].1 - ys[s.top].0, margin: 0.0, title_size: PLOT_TITLE, letter: letter_of(figure, i)
+                least: Insets { left: left[s.left], right: right[s.right], top: top[s.top], bottom: bottom[s.bottom] }
+                colors_shared: if common is .Some(c) { c.has[i] } else { false }
+            }
+            let own = try { arrange(parts[i].spec, parts[i].b, parts[i].art, place)?.insets } catch { Problems { .. } => fail Problems { list: [Problem {
+                code: "too_small", at: "size", message: "there is no room for plot `${plot_letter(i)}`", suggest: "use a larger `size`, or fewer plots beside each other in `layout`"
+            }] } }
+            for (need, all, k) in [(own.left, "left", s.left), (own.right, "right", s.right), (own.top, "top", s.top), (own.bottom, "bottom", s.bottom)] {
+                let have = match all { "left" => left[k], "right" => right[k], "top" => top[k], _ => bottom[k] }
+                if need <= have + 0.01 { continue }
+                settled = false
+                match all { "left" => { left[k] = need }, "right" => { right[k] = need }, "top" => { top[k] = need }, _ => { bottom[k] = need } }
+            }
+            out.places.push(place)
+            out.corners.push((xs[s.left].0, ys[s.top].0))
+        }
+        out.first_panel = top[0]
+        if settled { return out }
+    }
+    out
+}
+
+/// Where each column or row starts and ends, with its space before and after the panels.
+priv fn edges(from: f64, before: Vec<f64>, after: Vec<f64>, sizes: Vec<f64>) -> Vec<(f64, f64)> {
+    let at = from
+    let out: Vec<(f64, f64)> = []
+    for i in 0..sizes.len() {
+        let end = at + before[i] + sizes[i] + after[i]
+        out.push((at, end))
+        at = end + PLOT_GAP
+    }
+    out
+}
+
+/// How large a part of the page is, in pixels or mm.
+priv fn shown_size(place: Place, unit: f64) -> std.json.Value {
+    if unit == SCREEN_UNIT { return pixels_of(place.width.round(), place.height.round()) }
+    let items = std.buf.new<std.json.Value>()
+    for side in [place.width, place.height] { items.push(.Str { value: length_like("mm", (side * unit * MM_PER_POINT).round()) }) }
+    .List { items: move items }
+}
+
+/// The finished spec of a plot, without what it takes from the figure.
+priv fn without_shared(spec: Spec, asked: Spec) -> Spec {
+    let out = spec.clone()
+    out.data = asked.data.clone()
+    out.query = asked.query.clone()
+    out.theme = .Null
+    out.size = .None
+    out.legend = asked.legend
+    out
+}
+
+/// The shape, moved right and down.
+fn Shape.moved(s: Shape, dx: f64, dy: f64) -> Shape {
+    match s {
+        .Rect { x, y, w, h, fill } => .Rect { x: x + dx, y: y + dy, w, h, fill }
+        .Circle { x, y, r, fill, edge } => .Circle { x: x + dx, y: y + dy, r, fill, edge }
+        .Marker { x, y, r, form, fill, edge } => .Marker { x: x + dx, y: y + dy, r, form, fill, edge }
+        .Line { x1, y1, x2, y2, width, color } => .Line { x1: x1 + dx, y1: y1 + dy, x2: x2 + dx, y2: y2 + dy, width, color }
+        .Path { points, width, color } => .Path { points: [(p.0 + dx, p.1 + dy) for p in points], width, color }
+        .Dashes { points, width, color } => .Dashes { points: [(p.0 + dx, p.1 + dy) for p in points], width, color }
+        .Area { points, fill } => .Area { points: [(p.0 + dx, p.1 + dy) for p in points], fill }
+        .Text { x, y, text, size, weight, align, angle, color } => .Text { x: x + dx, y: y + dy, text: text.clone(), size, weight, align, angle, color }
+    }
+}

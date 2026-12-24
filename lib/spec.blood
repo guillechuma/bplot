@@ -79,6 +79,11 @@ pub enum WordSide { Above, Below, Left, Right, Center }
 @std.Json(rename_all: "snake_case")
 pub enum LegendPlace { Right, Bottom, Top, None }
 
+/// How the plots of a figure are named.
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum Letters { Lower, Upper, None }
+
 /// What a column means, when the guess needs correcting.
 @derive(Eq, Show, std.Json)
 pub struct Field {
@@ -204,7 +209,8 @@ pub struct Labels {
 
 @derive(Eq, Show, std.Json)
 pub struct Spec {
-    /// A path, or an object with a path for each table name. See [[Spec.files]].
+    /// A path, or an object with a path for each table name. See [[Spec.files]]. Null in a plot that uses the data
+    /// of its figure.
     pub data: std.json.Value
     /// SQL that makes the rows to plot. The caller runs it, because this package has no files.
     @std.Json(omit_empty) pub query: str = ""
@@ -212,11 +218,17 @@ pub struct Spec {
     @std.Json(omit_empty) pub facts: Map<str, str>
     pub fields: Map<str, Field>
     pub aes: Aes
-    pub layers: Vec<Layer>
+    @std.Json(omit_empty) pub layers: Vec<Layer>
+    /// The plots of a figure, which has no `aes` and `layers` of its own. See [[draw_figure]].
+    @std.Json(omit_empty) pub plots: Vec<Spec>
+    /// Where the plots go: a text for each row, with a letter for each plot. See [[spans_of]].
+    @std.Json(omit_empty) pub layout: Vec<str>
+    @std.Json(omit_empty) pub letters: Option<Letters> = .None
     pub scales: Scales
     @std.Json(omit_empty) pub facet: Option<Facet> = .None
     pub labels: Labels
-    pub legend: LegendPlace
+    /// Right of the plot if left out.
+    @std.Json(omit_empty) pub legend: Option<LegendPlace> = .None
     /// A name, the path of a theme file, or an object of [[ThemeParts]].
     pub theme: std.json.Value
     /// Width and height in pixels, of which PNGs have twice as many so they stay sharp. Or lengths on paper such as
@@ -229,9 +241,9 @@ pub const SIZES: [(str, f64, f64); 3] = [("small", 480.0, 360.0), ("medium", 720
 
 pub fn Spec.new(data: str) -> Spec {
     Spec {
-        data: .Str { value: data.clone() }, facts: Map.new(), fields: Map.new(), aes: Aes {}, layers: []
+        data: .Str { value: data.clone() }, facts: Map.new(), fields: Map.new(), aes: Aes {}, layers: [], plots: [], layout: []
         scales: Scales { x: Axis {}, y: Axis {}, color: ColorScale { values: Map.new(), dashed: [] } }
-        labels: Labels {}, legend: .Right, theme: .Str { value: "light" }
+        labels: Labels {}, theme: .Str { value: "light" }
     }
 }
 
@@ -341,7 +353,7 @@ pub fn Spec.parse(text: str) -> Spec fails { Problems } {
         b => fail Problems { list: [bad_json(b, text)] }
     }
     let r = Reader { problems: [] }
-    let spec = r.spec(doc.root())
+    let spec = if doc.root().get("plots") is .Some(_) { r.figure(doc.root()) } else { r.spec(doc.root(), "spec") }
     if r.problems.len() > 0 { fail Problems { list: move r.problems } }
     spec
 }
@@ -381,7 +393,17 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
             if key is "x" | "y" | "group" { return .Some("\"aes\": {\"$key\": $written}") }
             .None
         }
+        "figure" => {
+            if key is "aes" | "layers" | "facet" { return .Some("put it in each of `plots`") }
+            if key is "columns" | "ncol" | "cols" | "rows" | "grid" | "mosaic" { return .Some("\"layout\": [\"ab\", \"cc\"]") }
+            better_place("spec", key, value)
+        }
+        "figure_labels" => if key is "x" | "y" | "color" | "size" | "shape" { .Some("put it in the `labels` of each plot") } else { .None }
+        "figure_scales" => if key is "x" | "y" { .Some("put it in the `scales` of each plot") } else { .None }
+        "plot" => if key is "theme" | "size" | "layout" | "letters" { .Some("put it beside `plots`, because it is for the whole figure") } else { better_place("spec", key, value) }
         "spec" => {
+            if key is "layout" | "letters" | "mosaic" { return .Some("only a figure has it, which has `plots` instead of `aes` and `layers`. See `bplot guide figures`") }
+            if key is "panels" | "subplots" | "figures" { return .Some("\"plots\": [{\"aes\": ..., \"layers\": ...}, ...]") }
             if key is "title" | "subtitle" | "caption" { return .Some("\"labels\": {\"$key\": $written}") }
             if key is "x" | "y" | "color" | "shape" { return .Some("\"aes\": {\"$key\": $written}") }
             if key is "geom" | "mark" | "layer" { return .Some(LAYERS_EXAMPLE) }
@@ -555,33 +577,14 @@ priv fn Reader.data(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
 
 priv const DATA_EXAMPLE: str = "{\"visits\": \"visits.csv\", \"stores\": \"stores.csv\"}"
 
-priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
+/// Reads a plot on its own, or one of a figure when `part` is `plot`.
+priv fn Reader.spec(mut r: Reader, root: std.json.DocNode, part: str) -> Spec {
     let spec = Spec.new("")
-    if !r.object(root, "", "spec") { return spec }
+    if !r.object(root, "", part) { return spec }
     for (key, example) in [("data", "\"data.csv\""), ("aes", "{\"x\": \"column\", \"y\": \"column\"}"), ("layers", LAYERS_EXAMPLE)] {
-        if root.get(key) is .None { r.problems.push(Problem { code: "missing_key", at: key.clone(), message: "`$key` is required", suggest: example.clone() }) }
+        if root.get(key) is .None && (key != "data" || part == "spec") { r.problems.push(Problem { code: "missing_key", at: key.clone(), message: "`$key` is required", suggest: example.clone() }) }
     }
-    if root.get("data") is .Some(node) { r.data(node, mut spec) }
-    if r.text(root, "", "query") is .Some(sql) {
-        if sql.trim() == "" { r.problems.push(Problem { code: "empty_query", at: "query", message: "the query is empty", suggest: "leave `query` out to plot the file as it is" }) }
-        spec.query = sql
-    } else if spec.data is .Object { .. } && root.get("query") is .None {
-        r.problems.push(Problem { code: "missing_key", at: "query", message: "named files need a `query` that says how to use them", suggest: "SELECT * FROM ${quoted_first(spec)}" })
-    }
-    if root.get("facts") is .Some(node) {
-        if !node.is_object() {
-            r.problems.push(Problem { code: "wrong_type", at: "facts", message: "this must be an object with a `SELECT` for each name", suggest: "{\"top\": \"SELECT max(x) FROM data\"}" })
-        } else {
-            let each = node.fields()
-            while each.next(node) is .Some(field) {
-                let name = field.key_str()
-                let sql = r.text(node, "facts", name) ?? continue
-                if !is_fact_name(name) { r.problems.push(Problem { code: "bad_name", at: "facts", message: "`$name` can't be the name of a fact. Use letters, digits and `_`, and start with a letter" }) }
-                if sql.trim() == "" { r.problems.push(Problem { code: "empty_query", at: "facts.$name", message: "the SQL is empty", suggest: "SELECT max(x) FROM data" }) }
-                spec.facts.insert(name, sql)
-            }
-        }
-    }
+    r.source(root, mut spec, true)
     if root.get("fields") is .Some(node) { r.fields(node, mut spec) }
     if root.get("aes") is .Some(node) { spec.aes = r.aes(node, "aes") }
     if root.get("layers") is .Some(node) { r.layers(node, mut spec) }
@@ -618,10 +621,81 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
             }
         }
     }
-    if root.get("theme") is .Some(node) { r.theme(node, "theme", true); spec.theme = node.to_value() }
-    spec.legend = r.choice<LegendPlace>(root, "", "legend") ?? .Right
-    if root.get("size") is .Some(node) { spec.size = r.size(node) }
+    // The theme of a plot in a figure is the figure's.
+    if part == "plot" { spec.theme = .Null } else if root.get("theme") is .Some(node) { r.theme(node, "theme", true); spec.theme = node.to_value() }
+    spec.legend = r.choice<LegendPlace>(root, "", "legend")
+    if root.get("size") is .Some(node) && part == "spec" { spec.size = r.size(node) }
     spec
+}
+
+/// Reads a figure: several plots, and what they have in common.
+priv fn Reader.figure(mut r: Reader, root: std.json.DocNode) -> Spec {
+    let spec = Spec.new("")
+    if !r.object(root, "", "figure") { return spec }
+    r.source(root, mut spec, false)
+    if root.get("fields") is .Some(node) { r.fields(node, mut spec) }
+    if root.get("scales") is .Some(node) { if r.object(node, "scales", "figure_scales") { if node.get("color") is .Some(color) { spec.scales.color = r.color_scale(color) } } }
+    if root.get("labels") is .Some(node) {
+        if r.object(node, "labels", "figure_labels") {
+            spec.labels = Labels { title: r.text(node, "labels", "title") ?? "", subtitle: r.text(node, "labels", "subtitle") ?? "", caption: r.text(node, "labels", "caption") ?? "" }
+        }
+    }
+    if root.get("theme") is .Some(node) { r.theme(node, "theme", true); spec.theme = node.to_value() }
+    spec.legend = r.choice<LegendPlace>(root, "", "legend")
+    spec.letters = r.choice<Letters>(root, "", "letters")
+    if root.get("size") is .Some(node) { spec.size = r.size(node) }
+
+    let list = root.get("plots") ?? return spec
+    if !list.is_array() || list.len() == 0 || list.len() > MOST_PLOTS {
+        r.problems.push(Problem { code: "wrong_type", at: "plots", message: "this must be a list of 1 to $MOST_PLOTS plots", suggest: "[{\"aes\": {\"x\": \"column\", \"y\": \"column\"}, \"layers\": $LAYERS_EXAMPLE}]" })
+        return spec
+    }
+    let items = list.elems()
+    while items.next(list) is .Some(node) {
+        // Problems in a plot are found as in a spec of its own, and then get the plot's place in front.
+        let i = spec.plots.len()
+        let own = Reader { problems: [] }
+        let plot = own.spec(node, "plot")
+        for p in own.problems { r.problems.push(Problem { at: if p.at == "" { "plots[$i]" } else { "plots[$i].${p.at}" }, ..p.clone() }) }
+        if plot.data is .Null && node.get("data") is .None {
+            if spec.data is .Null && root.get("data") is .None { r.problems.push(Problem { code: "missing_key", at: "plots[$i].data", message: "this plot has no data, and neither has the figure", suggest: "put `data` beside `plots` if all of them use it" }) }
+            if spec.data is .Object { .. } && spec.query == "" && plot.query == "" { r.problems.push(Problem { code: "missing_key", at: "plots[$i].query", message: "named files need a `query`, here or beside `plots`", suggest: "SELECT * FROM ${quoted_first(spec)}" }) }
+        }
+        spec.plots.push(plot)
+    }
+    if !spec.facts.is_empty() && spec.data is .Null { r.problems.push(Problem { code: "missing_key", at: "data", message: "the figure's `facts` need `data` beside them", suggest: "put facts about one plot's data in that plot" }) }
+    if root.get("layout") is .Some(node) {
+        spec.layout = texts_of(node.to_value())
+        if !node.is_array() || spec.layout.len() != node.len() { r.problems.push(Problem { code: "wrong_type", at: "layout", message: "this must be a list with a text for each row, such as `[\"ab\", \"cc\"]`" }) } else {
+            try { let _ = spans_of(spec.layout, spec.plots.len())? } catch { p => r.problems.push(p) }
+        }
+    }
+    spec
+}
+
+/// Reads `data`, `query` and `facts`. Files with names need a query, except in a figure, whose plots can have one.
+priv fn Reader.source(mut r: Reader, root: std.json.DocNode, mut spec: Spec, needs_query: bool) {
+    if root.get("data") is .Some(node) { r.data(node, mut spec) } else { spec.data = .Null }
+    if r.text(root, "", "query") is .Some(sql) {
+        if sql.trim() == "" { r.problems.push(Problem { code: "empty_query", at: "query", message: "the query is empty", suggest: "leave `query` out to plot the file as it is" }) }
+        spec.query = sql
+    } else if needs_query && spec.data is .Object { .. } && root.get("query") is .None {
+        r.problems.push(Problem { code: "missing_key", at: "query", message: "named files need a `query` that says how to use them", suggest: "SELECT * FROM ${quoted_first(spec)}" })
+    }
+    if root.get("facts") is .Some(node) {
+        if !node.is_object() {
+            r.problems.push(Problem { code: "wrong_type", at: "facts", message: "this must be an object with a `SELECT` for each name", suggest: "{\"top\": \"SELECT max(x) FROM data\"}" })
+        } else {
+            let each = node.fields()
+            while each.next(node) is .Some(field) {
+                let name = field.key_str()
+                let sql = r.text(node, "facts", name) ?? continue
+                if !is_fact_name(name) { r.problems.push(Problem { code: "bad_name", at: "facts", message: "`$name` can't be the name of a fact. Use letters, digits and `_`, and start with a letter" }) }
+                if sql.trim() == "" { r.problems.push(Problem { code: "empty_query", at: "facts.$name", message: "the SQL is empty", suggest: "SELECT max(x) FROM data" }) }
+                spec.facts.insert(name, sql)
+            }
+        }
+    }
 }
 
 priv fn Reader.facet_scales(mut r: Reader, node: std.json.DocNode) -> Option<FacetScales> {
@@ -995,4 +1069,13 @@ fn Spec.page_size(spec: Spec) -> Option<PageSize> {
         return .Some(PageSize { w: items[0].as_f64()?, h: .Some(items[1].as_f64()?), unit: SCREEN_UNIT })
     }
     .None
+}
+
+/// `spec`'s width on paper, with a height of `h` scene units.
+fn with_height(spec: Spec, h: f64) -> std.json.Value {
+    let mm = (h * PRINT_UNIT * MM_PER_POINT).max(PAPER_LEAST[1]).min(PAPER_MOST).round()
+    let across = (spec.size ?? .Null).as_str() ?? ""
+    let items = std.buf.new<std.json.Value>()
+    for text in [across.clone(), length_like(across, mm)] { items.push(.Str { value: text.clone() }) }
+    .List { items: move items }
 }

@@ -149,9 +149,21 @@ test "ends of a value axis never change what bars add up to" {
 
 test "the schema and the reader know the same keys" {
     let all = std.json.Value.parse(schema()) ?? .Null
-    let properties = all.get_view("properties") ?? return
-    assert properties.len() == keys_of("spec").len()
-    for part in PARTS { assert keys_of(part).len() > 1 }
+    let nothing: std.json.Value = .Null
+    let parts = all.get_view("$$defs") ?? nothing
+    assert parts.len() == PARTS.len()
+    for part in PARTS {
+        let properties = (parts.get_view(part) ?? nothing).get_view("properties") ?? nothing
+        assert properties.len() == keys_of(part).len() && properties.len() > 0
+    }
+    // Every place that names a part names one that is there.
+    let (mark, rest) = ("#/$$defs/", schema())
+    while rest.contains(mark) {
+        let at = rest.find(mark)?
+        rest = rest[at + mark.len()..rest.len()].clone()
+        let named = rest[0..rest.find("\"") ?? 0].clone()
+        assert keys_of(named).len() > 0
+    }
 }
 
 /// The value axis share where each bar starts and ends, for vertical bars.

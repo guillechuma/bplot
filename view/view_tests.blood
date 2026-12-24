@@ -23,6 +23,20 @@ test "changes to the spec and its data are followed once the files stay the same
     }
 }
 
+test "a figure is followed with the files of all its plots" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        let plot = r#""aes":{"x":"x","y":"y"},"layers":[{"geom":"point"}]"#
+        write("d.csv", DATA)?
+        write("e.csv", DATA)?
+        write("f.json", "{\"data\":\"d.csv\",\"plots\":[{$plot},{\"data\":\"e.csv\",$plot}],\"labels\":{\"title\":\"Both\"}}")?
+        let s = Showing.new("f.json")
+        s.load()
+        assert s.title == "Both" && s.problems.len() == 0 && !s.follow()
+        write("e.csv", "$DATA${"4,9\n"}")?
+        assert !s.follow() && s.follow()
+    }
+}
+
 test "a broken spec keeps the last plot and says what is wrong, until it is mended" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
         write("d.csv", DATA)?

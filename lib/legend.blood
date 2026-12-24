@@ -21,8 +21,25 @@ struct Palette {
     part: (f64, f64)
 }
 
-priv fn palette_for(b: Bound, spec: Spec, rows: [u64]) -> Palette {
-    let out = Palette { column: b.color(), names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: spec.scales.color.reverse ?? false, dashed: [], look: spec.look(), ramp: .None, part: (0.0, 1.0) }
+/// The names of a color column in the order that decides their colors.
+priv fn color_order(c: Column) -> Vec<str> {
+    if c.first.len() != c.levels.len() || c.meaning.is_ordered() { return c.levels.clone() }
+    let out = c.levels.clone()
+    for i in 0..c.levels.len() { out[c.first[i]] = c.levels[i].clone() }
+    out
+}
+
+priv fn place_among(name: str, all: [str]) -> Option<u64> { for i in 0..all.len() { if all[i] == name { break .Some(i) } } else { .None } }
+
+/// A palette before anything is known about its column.
+priv fn no_palette(column: Option<u64>, look: Look) -> Palette {
+    Palette { column, names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: false, dashed: [], look, ramp: .None, part: (0.0, 1.0) }
+}
+
+/// `all` has the names of every plot with this color column, so that each keeps its color, or is empty.
+priv fn palette_for(b: Bound, spec: Spec, rows: [u64], all: Vec<str> = []) -> Palette {
+    let out = no_palette(b.color(), spec.look())
+    out.reversed = spec.scales.color.reverse ?? false
     let at = out.column ?? return out
     let c = b.columns[at].clone()
     out.ramp = out.look.ramp(spec.scales.color)
@@ -30,12 +47,12 @@ priv fn palette_for(b: Bound, spec: Spec, rows: [u64]) -> Palette {
     if c.meaning.is_names() {
         out.names = true
         out.dashed = [spec.scales.color.dashed.contains(l) for l in c.levels]
-        let n = c.levels.len()
-        for i in 0..n {
+        let n = std.num.max(c.levels.len(), all.len())
+        for i in 0..c.levels.len() {
             // Sorting moves names, but each keeps its color, so that it has the same one in every plot.
             // Colors that show an order follow the new one.
-            let keeps = c.first.len() == n && !c.meaning.is_ordered() && !(if out.ramp is .Some(r) { r.is_smooth() } else { false })
-            let at = if keeps { c.first[i] } else { i }
+            let keeps = c.first.len() == c.levels.len() && !c.meaning.is_ordered() && !(if out.ramp is .Some(r) { r.is_smooth() } else { false })
+            let at = if all.len() > 0 { place_among(c.levels[i], all) ?? i } else if keeps { c.first[i] } else { i }
             let k = if out.reversed { n - 1 - at } else { at }
             // Names with an order go from dark to light.
             let usual = if out.ramp is .Some(r) { r.of_name(k, n, out.part) } else if c.meaning.is_ordered() && n > 1 { out.look.ordered(k, n) } else { out.look.category(k) }
@@ -120,7 +137,7 @@ fn Sizes.radius(s: Sizes, x: f64) -> f64 {
 }
 
 /// What a color stands for in the plot, and so in the legend.
-@derive(Copy)
+@derive(Copy, Eq)
 enum Swatch { Dot, Dash, Box }
 
 struct Legend {
@@ -160,44 +177,95 @@ priv const MOST_ENTRIES: u64 = 16
 /// Between entries side by side.
 priv const ENTRY_GAP: f64 = 16.0
 
-/// Works out what the legend holds and how much room it needs. `room` is the width available.
-priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, sizes: Sizes, room: f64) -> Legend {
-    let sideways = spec.legend is .Top | .Bottom
-    let most_width = if sideways { room * 0.5 } else { 0.28 * room }
-    let out = Legend {
-        place: spec.legend, width: 0.0, height: 0.0, title: "", swatch: .Dot, entries: [], dashed: [], forms: [], bar: .None, palette: palette.clone(), shape_title: "", shapes: [], shape_spots: []
+fn Legend.empty(place: LegendPlace, palette: Palette) -> Legend {
+    Legend {
+        place, width: 0.0, height: 0.0, title: "", swatch: .Dot, entries: [], dashed: [], forms: [], bar: .None, palette: palette.clone(), shape_title: "", shapes: [], shape_spots: []
         size_title: "", sizes: [], spots: [], lower: 0.0, cut: []
     }
-    if spec.legend is .None { return out }
-    if palette.column is .Some(c) && !color_repeats_axis(b) && !lines_are_named(b, layers) {
+}
+
+/// What a color stands for in a legend.
+struct ColorName {
+    name: str
+    color: u32
+    dashed: bool
+    form: Option<PointShape>
+}
+
+struct ColorNames {
+    names: Vec<ColorName>
+    /// Whether some marks have no name.
+    gap: bool
+    /// The shape in the rows without a name, when the others have one.
+    other: Option<PointShape>
+}
+
+priv fn color_swatch(spec: Spec, b: Bound, palette: Palette) -> Swatch {
+    let (out, dashes): (Swatch, bool) = (.Dot, true)
+    for i in 0..b.layers.len() {
+        if b.layers[i].color is .None { continue }
+        if spec.layers[i].geom is .Bar | .Tile | .Box | .Density { out = .Box }
+        if !(spec.layers[i].geom is .Line | .Dash | .Trend | .Range) && !b.layers[i].ends { dashes = false }
+    }
+    // A dot can't show which lines are dashed.
+    if dashes || (out is .Dot && palette.dashed.contains(true)) { .Dash } else { out }
+}
+
+/// The names of color column `c` with everything a legend shows of them.
+priv fn color_names(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, c: u64) -> ColorNames {
+    let gap = for i in 0..layers.len() {
+        if b.layers[i].color is .Some(_) { for x in layers[i].color { if x.is_nan() { break } } else { continue }; break true }
+    } else { false }
+    let own = b.shape() == .Some(c)
+    let same: Option<PointShape> = if own || !(color_swatch(spec, b, palette) is .Dot) { .None } else { one_shape(spec, b) }
+    let column = b.columns[c].clone()
+    ColorNames {
+        names: [ColorName { name: column.levels[i].clone(), color: palette.colors[i], dashed: palette.dashed[i], form: if own { .Some(column.shape_of(i.to_f64())) } else { same } } for i in 0..column.levels.len()]
+        gap, other: if own { .Some(.Circle) } else { same }
+    }
+}
+
+/// Adds the names, as far as they fit `room` and aren't too many.
+priv fn Legend.list(mut l: Legend, all: ColorNames, room: f64) {
+    let shown = std.num.min(all.names.len(), MOST_ENTRIES)
+    for n in all.names[0..shown] {
+        let fits = fitted(n.name, TICK, .Regular, room)
+        if fits != n.name { l.cut.push(n.name.clone()) }
+        l.entries.push((fits, n.color))
+    }
+    if all.gap { l.entries.push(("No value", l.palette.look.no_value)) }
+    if shown < all.names.len() { l.entries.push(("and ${all.names.len() - shown} more", 0)) }
+    l.dashed = [n.dashed for n in all.names]
+    if all.other is .Some(other) { l.forms = [if i < shown { all.names[i].form ?? other } else { other } for i in 0..l.entries.len()] }
+}
+
+/// The legend of a figure, for names that have the same color in several of its plots.
+priv fn legend_of_names(place: LegendPlace, palette: Palette, title: str, swatch: Swatch, names: ColorNames, room: f64) -> Legend {
+    let sideways = place is .Top | .Bottom
+    let most = if sideways { 0.5 * room } else { 0.28 * room }
+    let out = Legend.empty(place, palette)
+    out.title = fitted(title, AXIS_TITLE, .Semibold, most)
+    if out.title != title { out.cut.push(title.clone()) }
+    out.swatch = swatch
+    out.list(names, if sideways { room - title_indent(out.title) } else { most } - SWATCH)
+    if sideways { out.flow(room) } else { out.stack() }
+    out
+}
+
+/// Works out what the legend holds and how much room it needs. `room` is the width available. Shared colors are in
+/// a legend of the whole figure.
+priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, sizes: Sizes, room: f64, colors_shared: bool) -> Legend {
+    let place = spec.legend ?? .Right
+    let sideways = place is .Top | .Bottom
+    let most_width = if sideways { room * 0.5 } else { 0.28 * room }
+    let out = Legend.empty(place, palette)
+    if place is .None { return out }
+    if palette.column is .Some(c) && !color_repeats_axis(b) && !lines_are_named(b, layers) && !colors_shared {
         out.title = fitted(spec.labels.color ?? "", AXIS_TITLE, .Semibold, most_width)
-        let dashes = true
-        for i in 0..b.layers.len() {
-            if b.layers[i].color is .None { continue }
-            if spec.layers[i].geom is .Bar | .Tile | .Box | .Density { out.swatch = .Box }
-            if !(spec.layers[i].geom is .Line | .Dash | .Trend | .Range) && !b.layers[i].ends { dashes = false }
-        }
-        // A dot can't show which lines are dashed.
-        if dashes || (out.swatch is .Dot && palette.dashed.contains(true)) { out.swatch = .Dash }
-        out.dashed = palette.dashed.clone()
+        out.swatch = color_swatch(spec, b, palette)
         if palette.names {
-            let levels = b.columns[c].levels.clone()
-            let shown = std.num.min(levels.len(), MOST_ENTRIES)
             // A legend above or below the plot has whole rows for its names.
-            let name_room = if sideways { room - title_indent(out.title) } else { most_width } - SWATCH
-            for i in 0..shown {
-                out.entries.push((fitted(levels[i], TICK, .Regular, name_room), palette.colors[i]))
-                if out.entries[i].0 != levels[i] { out.cut.push(levels[i].clone()) }
-            }
-            let gap = for i in 0..layers.len() {
-                if b.layers[i].color is .Some(_) { for x in layers[i].color { if x.is_nan() { break } } else { continue }; break true }
-            } else { false }
-            if gap { out.entries.push(("No value", palette.look.no_value)) }
-            if shown < levels.len() { out.entries.push(("and ${levels.len() - shown} more", 0)) }
-            // The fallback for names beyond the list and for rows without one is a circle.
-            if b.shape() == .Some(c) { out.forms = [if i < shown { b.columns[c].shape_of(i.to_f64()) } else { .Circle } for i in 0..out.entries.len()] } else if out.swatch is .Dot {
-                if one_shape(spec, b) is .Some(s) { out.forms = [s for _ in out.entries] }
-            }
+            out.list(color_names(spec, b, layers, palette, c), if sideways { room - title_indent(out.title) } else { most_width } - SWATCH)
         } else {
             let meaning = b.columns[c].meaning
             let kind: ScaleKind = if palette.log { .Log } else if meaning.is_time() { .Time } else { .Linear }

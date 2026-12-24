@@ -153,14 +153,15 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
             let (spec, base) = if file.ends_with(".json") { load_spec(file)? } else { (bplot.Spec.new(file), "") }
             if query is .Some(sql) { spec.query = checked(sql)? }
             spec.facts = Map.new()
-            let table = load_data(spec, base)?.table
+            if spec.data is .Null { fail only(bplot.Problem { code: "no_shared_data", at: "data", message: "the plots of this figure have data of their own", suggest: "bplot describe ${if spec.plots.len() > 0 && spec.plots[0].files().len() > 0 { spec.plots[0].files()[0].1.clone() } else { "data.csv" }}" }) }
+            let table = load_data(spec, base, mut Shelf { keeps: false, paths: [], tables: [] })?.table
             let found = table.describe()
             found.first = table.head(rows)
             if json { std.json.encode(found) } else { describe_text(found) }
         }
         .Check { spec, resolved, .. } => {
             let plot = open_plot(spec)?
-            if resolved { std.json.encode_pretty(plot.resolved) } else if json { std.json.encode(plot.report) } else { report_text(plot.report) }
+            if resolved { if plot.resolved.plots.is_empty() { std.json.encode_pretty(plot.resolved) } else { tidy(std.json.encode_pretty(plot.resolved)) } } else if json { std.json.encode(plot.report) } else { report_text(plot.report) }
         }
         .Draw(d) => draw(d, json)?
         .View { spec, .. } => view(spec, json)?
@@ -184,7 +185,7 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
         // Paths in a spec start at its folder, and this one starts here.
         spec.theme = .Str { value: if theme.ends_with(".json") && base != "" { std.path.resolve(theme) ?? theme.clone() } else { theme.clone() } }
     }
-    if d.legend is .Some(place) { spec.legend = place }
+    if d.legend is .Some(place) { spec.legend = .Some(place) }
     if d.title is .Some(title) { spec.labels.title = with_breaks(title) }
     if d.save_spec is .Some(path) {
         if d.spec || !path.ends_with(".json") {
@@ -225,6 +226,18 @@ priv fn portable_spec(spec: bplot.Spec, base: str, path: str) -> str needs { std
     if exists(path) && !holds_spec(path) {
         fail only(bplot.Problem { code: "not_a_spec", at: "--save-spec", message: "`$path` already exists and isn't a valid bplot spec, so it was left alone", suggest: "choose another name" })
     }
+    let saved = spec.clone()
+    if spec.theme_file() is .Some(file) {
+        let source = std.path.resolve(beside(file, base)) ?? fail only(bplot.Problem { code: "cannot_read", at: "--save-spec", message: "can't resolve `$file`" })
+        saved = spec.with_base(std.path.relative(folder, source))
+    }
+    saved.data = portable_data(spec, base, folder)?
+    for i in 0..spec.plots.len() { saved.plots[i].data = portable_data(spec.plots[i], base, folder)? }
+    tidy(std.json.encode_pretty(saved))
+}
+
+/// The files of a spec with their paths seen from `folder`.
+priv fn portable_data(spec: bplot.Spec, base: str, folder: str) -> std.json.Value needs { std.sys.Fs } fails { bplot.Problems } {
     let keys = std.buf.new<str>()
     let values = std.buf.new<std.json.Value>()
     for (name, file) in spec.files() {
@@ -235,36 +248,31 @@ priv fn portable_spec(spec: bplot.Spec, base: str, path: str) -> str needs { std
         keys.push(name.clone())
         values.push(.Str { value: std.path.relative(folder, source) })
     }
-    let saved = spec.clone()
-    if spec.theme_file() is .Some(file) {
-        let source = std.path.resolve(beside(file, base)) ?? fail only(bplot.Problem { code: "cannot_read", at: "--save-spec", message: "can't resolve `$file`" })
-        saved = spec.with_base(std.path.relative(folder, source))
-    }
-    saved.data = if spec.data.is_object() { .Object { keys: move keys, values: move values } } else { values[0].clone() }
-    tidy(std.json.encode_pretty(saved))
+    if spec.data.is_object() { .Object { keys: move keys, values: move values } } else if values.len() > 0 { values[0].clone() } else { .Null }
 }
 
 /// A spec without the parts that are empty.
 priv fn tidy(spec: str) -> str {
     let value = std.json.Value.parse(spec) ?? return spec.clone()
-    let full = std.json.Value.parse(without_empty(value, true)) ?? return spec.clone()
+    let full = std.json.Value.parse(without_empty(value)) ?? return spec.clone()
     std.json.encode_pretty(full)
 }
 
-/// `aes` is required, so it stays.
-priv fn without_empty(value: std.json.Value, top: bool) -> str {
+/// `aes` is required beside `layers`, so it stays there.
+priv fn without_empty(value: std.json.Value) -> str {
     match value {
         .Object { keys, values } => {
             let parts: Vec<str> = []
             for i in 0..keys.len() {
-                let inside = without_empty(values[i], false)
-                if inside != "{}" || (top && keys[i] == "aes") { parts.push("${std.json.encode(keys[i])}:$inside") }
+                let inside = without_empty(values[i])
+                let required = keys[i] == "aes" && (for k in 0..keys.len() { if keys[k] == "layers" { break true } } else { false })
+                if inside != "{}" && inside != "null" || required { parts.push("${std.json.encode(keys[i])}:$inside") }
             }
             "{${std.text.join(parts, ",")}}"
         }
         .List { items } => {
             let parts: Vec<str> = []
-            for i in 0..items.len() { parts.push(without_empty(items[i], false)) }
+            for i in 0..items.len() { parts.push(without_empty(items[i])) }
             "[${std.text.join(parts, ",")}]"
         }
         _ => std.json.encode(value)
@@ -347,7 +355,8 @@ priv fn load_spec(path: str) -> (bplot.Spec, str) needs { std.sys.Fs, std.sys.St
 
 /// The plot of a spec whose paths start at `base`.
 priv fn plot_from(spec: bplot.Spec, base: str) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
-    let data = load_data(spec, base)?
+    if !spec.plots.is_empty() { return figure_from(spec, base)? }
+    let data = load_data(spec, base, mut Shelf { keeps: false, paths: [], tables: [] })?
     let plot = bplot.draw(themed(spec, base)?, data.table, data.facts)?
     plot.report.tables = data.rows
     for w in data.warnings { plot.report.warnings.push(w.clone()) }
@@ -363,11 +372,11 @@ struct Loaded {
 }
 
 /// Reads a spec's files, and runs its query and facts if it has them.
-priv fn load_data(spec: bplot.Spec, base: str) -> Loaded needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn load_data(spec: bplot.Spec, base: str, mut shelf: Shelf) -> Loaded needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let rows: Map<str, u64> = Map.new()
     let sources: Vec<Source> = []
     for (name, path) in spec.files() {
-        let table = load_table(path, base)?
+        let table = shelf.table(path, base)?
         if spec.query == "" && spec.facts.is_empty() { return Loaded { table: move table, rows } }
         if spec.query != "" { rows.insert(name.clone(), table.rows) }
         sources.push(Source { name: name.clone(), table: move table })
@@ -404,17 +413,29 @@ priv fn number(x: f64) -> str {
 /// One end of a scale: a rounded number, or a date as it is.
 priv fn end(v: std.json.Value) -> str { if v.as_f64() is .Some(x) { number(x) } else { v.as_str() ?? "" } }
 
+/// The titles that facts are part of, one on each line.
+priv fn titles_of(r: bplot.Report) -> Vec<str> {
+    let said = r.labels ?? return []
+    ["  $name: ${text.replace("\n", " ")}" for (name, text) in [("title", said.title.clone()), ("subtitle", said.subtitle.clone()), ("caption", said.caption.clone())] if text != ""]
+}
+
 priv fn report_text(r: bplot.Report) -> str {
     let lines: Vec<str> = []
     if r.output.len() > 0 { lines.push("wrote ${r.output}") }
+    if r.plots.len() > 0 {
+        lines.push("${r.plots.len()} plots")
+        for said in titles_of(r) { lines.push(said.clone()) }
+        for p in r.plots { lines.push("${if p.letter == "" { "plot" } else { p.letter.clone() }}: ${report_text(p).replace("\n", "\n  ")}") }
+        for n in r.notes { lines.push(problem_text("note", n)) }
+        for w in r.warnings { lines.push(problem_text("warning", w)) }
+        return std.text.join(lines, "\n")
+    }
     if !r.tables.is_empty() {
         let read = ["${r.tables.lookup(name) ?? 0} rows in `$name`" for name in r.tables.keys()]
         lines.push("query: ${std.text.join(read, ", ")}, ${r.rows.read} rows returned")
     }
     lines.push("${r.rows.drawn} of ${r.rows.read} rows drawn")
-    if r.labels is .Some(said) {
-        for (name, text) in [("title", said.title.clone()), ("subtitle", said.subtitle.clone()), ("caption", said.caption.clone())] { if text != "" { lines.push("  $name: ${text.replace("\n", " ")}") } }
-    }
+    for said in titles_of(r) { lines.push(said.clone()) }
     for s in r.scales {
         let range = if s.domain is .Some(ends) { "${end(ends[0])} to ${end(ends[1])}" } else if s.domains.len() > 0 { std.text.join(["${p.panel} ${end(p.domain[0])} to ${end(p.domain[1])}" for p in s.domains], ", ") } else { few(s.levels, s.levels.len()) }
         lines.push("  ${s.channel}: ${s.column}, $range")

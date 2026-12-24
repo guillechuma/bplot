@@ -8,8 +8,36 @@ pub struct Plot {
     pub resolved: Spec
 }
 
-/// Draws `spec` using `table`, with the answers to its `facts`.
+/// Draws `spec` using `table`, with the answers to its `facts`. For a spec with `plots`, see [[draw_figure]].
 pub fn draw(asked: Spec, move table: Table, facts: Vec<Fact> = []) -> Plot fails { Problems } {
+    let r = ready(asked, move table, facts)?
+    let page = r.spec.page_size() ?? PageSize { w: SIZES[1].1, h: .None, unit: SCREEN_UNIT }
+    let place = Place { width: page.w, height: page.h ?? SIZES[1].2 }
+    let (shapes, placed) = draw_arranged(r.spec, r.b, r.art, arrange(r.spec, r.b, r.art, place)?, place)
+    let scene = Scene { width: place.width, height: place.height, title: spoken(r.spec.labels), shapes, paper: r.spec.look().paper, unit: page.unit }
+    let (report, resolved) = finished(move r, placed)
+    if unknown_characters(scene) is .Some(p) { report.warnings.push(p) }
+    Plot { scene: move scene, report: move report, resolved: move resolved }
+}
+
+/// A plot with everything decided except its place on the page.
+priv struct Ready {
+    asked: Spec
+    /// With every default filled in, and the facts in the titles.
+    spec: Spec
+    b: Bound
+    art: Art
+    usable: Vec<UsableRows>
+    /// The rows that decide the ends of the color and size scales.
+    rows: Vec<u64>
+    read: u64
+    read_as: Vec<Problem>
+    facts: Vec<Fact>
+    about_facts: Vec<Problem>
+}
+
+/// Reads the columns of `table`, and works out the marks, axes and colors.
+priv fn ready(asked: Spec, move table: Table, facts: Vec<Fact>) -> Ready fails { Problems } {
     if asked.theme_file() is .Some(file) { fail Problems { list: [Problem { code: "theme_not_read", at: "theme", message: "the theme file `$file` wasn't read" }] } }
     let spec = asked.clone()
     let (labels, about_facts) = filled(asked, facts)?
@@ -52,22 +80,29 @@ pub fn draw(asked: Spec, move table: Table, facts: Vec<Fact> = []) -> Plot fails
     for i in 1..usable.len() { if usable[i].drawn.len() > any.len() { any = usable[i].drawn.clone() } }
     resolve(mut spec, b, marks)
     let art = Art { x: axis_plans(spec, b, marks, true)?, y: axis_plans(spec, b, marks, false)?, palette: palette_for(b, spec, any), sizes: sizes_for(b, any), marks: move marks }
-    let (scene, placed) = compose(spec, b, art)?
-    let report = report_on(asked, spec, b, art, placed, usable, read, read_as)
-    let unknown = missing_characters(scene)
-    if unknown != "" {
-        report.warnings.push(Problem { code: "missing_characters", message: "the font has no $unknown, so a PNG shows an empty box or nothing there", suggest: "write it another way, or draw an SVG" })
-    }
-    for w in about_facts { report.warnings.push(w.clone()) }
-    if facts.len() > 0 {
+    Ready { asked: asked.clone(), spec: move spec, b: move b, art: move art, usable: move usable, rows: move any, read, read_as, facts: facts.clone(), about_facts }
+}
+
+/// The report of a drawn plot, and its spec with every default filled in.
+priv fn finished(move r: Ready, placed: Placed) -> (Report, Spec) {
+    let report = report_on(r.asked, r.spec, r.b, r.art, placed, r.usable, r.read, r.read_as)
+    for w in r.about_facts { report.warnings.push(w.clone()) }
+    let spec = r.spec.clone()
+    if r.facts.len() > 0 {
         report.labels = .Some(Said { title: spec.labels.title.clone(), subtitle: spec.labels.subtitle.clone(), caption: spec.labels.caption.clone() })
-        report.facts = facts.clone()
+        report.facts = r.facts.clone()
         // The finished spec still asks for its facts, so it can be drawn again with other data.
-        spec.labels.title = asked.labels.title.clone()
-        spec.labels.subtitle = asked.labels.subtitle.clone()
-        spec.labels.caption = asked.labels.caption.clone()
+        spec.labels.title = r.asked.labels.title.clone()
+        spec.labels.subtitle = r.asked.labels.subtitle.clone()
+        spec.labels.caption = r.asked.labels.caption.clone()
     }
-    Plot { scene: move scene, report: move report, resolved: move spec }
+    (report, spec)
+}
+
+priv fn unknown_characters(scene: Scene) -> Option<Problem> {
+    let unknown = missing_characters(scene)
+    if unknown == "" { return .None }
+    .Some(Problem { code: "missing_characters", message: "the font has no $unknown, so a PNG shows an empty box or nothing there", suggest: "write it another way, or draw an SVG" })
 }
 
 /// The different characters in the scene that the bundled font can't draw.
@@ -372,7 +407,8 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
     spec.labels.color = one_line(spec.labels.color)
     spec.labels.size = one_line(spec.labels.size)
     spec.labels.shape = one_line(spec.labels.shape)
-    if b.color() is .None && b.size() is .None && b.shape() is .None { spec.legend = .None }
+    if b.color() is .None && b.size() is .None && b.shape() is .None { spec.legend = .Some(.None) }
+    if spec.legend is .None { spec.legend = .Some(.Right) }
     for i in 0..b.columns.len() {
         if b.worked == .Some(i) { continue }
         let c = b.columns[i].clone()
@@ -384,11 +420,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
         if page.h is .None {
             // Names need the same room at any width, and everything else keeps its shape.
             let h = if b.y.names is .Some(_) { natural[1] } else { natural[1] * page.w / natural[0] }
-            let mm = (h * page.unit * MM_PER_POINT).max(PAPER_LEAST[1]).min(PAPER_MOST).round()
-            let items = std.buf.new<std.json.Value>()
-            let across = (spec.size ?? .Null).as_str() ?? ""
-            for text in [across.clone(), length_like(across, mm)] { items.push(.Str { value: text.clone() }) }
-            spec.size = .Some(.List { items: move items })
+            spec.size = .Some(with_height(spec, h))
         }
     } else { spec.size = .Some(pixels_of(natural[0], natural[1])) }
     for i in 0..spec.layers.len() {
@@ -616,7 +648,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         let some = ["`$name`" for name in placed.cut_names[0..std.num.min(placed.cut_names.len(), 5)]]
         warnings.push(Problem {
             code: "cut_legend", at: "legend", message: "the legend has no room for the end of ${std.text.join(some, ", ")}"
-            suggest: if spec.legend is .Top | .Bottom { "use shorter names, or a larger `size`" } else { "set `legend` to `bottom`, where names can be longer" }
+            suggest: if spec.legend is .Some(.Top) | .Some(.Bottom) { "use shorter names, or a larger `size`" } else { "set `legend` to `bottom`, where names can be longer" }
         })
     }
     let notes: Vec<Problem> = []
@@ -681,7 +713,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     }
     let guesses: Vec<Guess> = [Guess { column: c.name.clone(), meaning: c.meaning } for c in b.columns if c.guessed]
     Report {
-        facts: []
+        facts: [], plots: []
         tables: Map.new()
         rows, size: spec.size.clone() ?? .Null, panels: if b.grid.count > 1 { .Some(b.grid.count) } else { .None }, layers: move layers
         scales: move scales, guesses, notes: move notes, warnings: move warnings

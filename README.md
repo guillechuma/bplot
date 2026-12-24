@@ -6,7 +6,7 @@ Written in [Blood](https://github.com/anomalyco/blood).
 
 ![Visits in three cities over time, with a target at 200](examples/lines.png)
 
-[See the spec](examples/lines.json) · [Browse all 38 examples](examples/README.md) · [Build from source](#building)
+[See the spec](examples/lines.json) · [Browse all 39 examples](examples/README.md) · [Build from source](#building)
 
 ## Make your first chart
 
@@ -78,6 +78,19 @@ A typed number can be wrong, or out of date after the next export. Name it under
 bplot fills in the braces each time it draws, and lists the numbers before rounding in its report.
 [See a full spec](examples/headline.json).
 
+### Put several plots on one page
+
+A spec with `plots` is a figure. Its panels line up, a name keeps its color in every plot, and one legend explains
+the colors. `layout` says where the plots go, and `size` can be the width of a journal page:
+
+```json
+{"data": "penguins.csv", "plots": [{"aes": ..., "layers": ...}, ...], "layout": ["aab", "aac"], "size": "180mm"}
+```
+
+![Three plots of penguins with the letters a, b and c](examples/figure.png)
+
+[See a full spec](examples/figure.json), or run `bplot guide figures`.
+
 ## Find help
 
 | Task | Command |
@@ -87,6 +100,7 @@ bplot fills in the braces each time it draws, and lists the numbers before round
 | Understand aggregation, trends and intervals | `bplot guide stats` |
 | Set labels, colors, scales and ordering | `bplot guide style` |
 | Choose a background and colors | `bplot guide themes` |
+| Put several plots on one page | `bplot guide figures` |
 | Filter, join or reshape data | `bplot guide sql` |
 | Investigate missing rows or hidden labels | `bplot guide reports` |
 | Look up spec keys or get JSON Schema | `bplot guide keys` or `bplot schema` |

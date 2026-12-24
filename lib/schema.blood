@@ -49,7 +49,7 @@ priv fn key(name: str, move holds: KeyType, about: str) -> Key { Key { name: nam
 priv fn part(name: str) -> KeyType { .Part { part: name.clone() } }
 
 /// The parts of a spec, in the order to explain them.
-pub const PARTS: [str; 11] = ["spec", "aes", "layer", "set", "field", "scales", "axis", "color_scale", "facet", "labels", "theme"]
+pub const PARTS: [str; 15] = ["spec", "figure", "plot", "figure_labels", "figure_scales", "aes", "layer", "set", "field", "scales", "axis", "color_scale", "facet", "labels", "theme"]
 
 /// The keys of one part of a spec.
 pub fn keys_of(name: str) -> Vec<Key> {
@@ -68,6 +68,38 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("theme", .Theme, "The background, with colors that suit it: ${listed(theme_names())}, the path of a theme file, or an object. `bplot guide themes` says what each is for")
             key("size", .Size, "`small` (480×360), `medium` (720×480), `wide` (960×480) or `[width, height]` in pixels. For print, a width such as `\"85mm\"`, or `[\"85mm\", \"60mm\"]` (`cm` and `in` work too): text is then 7 points and PNGs have 300 dpi. Chosen to fit if left out")
         ]
+        "figure" => [
+            key("data", .Data, "The file or files of the plots that have no `data` of their own")
+            key("query", .Text, "The `SELECT` for the plots that have no `query` or `data` of their own")
+            key("facts", .Selects, "Numbers and names for the figure's titles, as in a spec")
+            Key { required: true, ..key("plots", .PartList { part: "plot" }, "The plots in order: the first is `a`, the second `b`, and so on. At most $MOST_PLOTS") }
+            key("layout", .TextList, "Where the plots go: a text for each row with the letter of each plot. In `[\"aab\", \"ccc\"]`, `a` is twice as wide as `b`, and `c` is below both. `.` leaves a place empty. Two beside each other if left out")
+            key("letters", .Names { names: cli.Value.choices<Letters>() }, "How the plots are named in the picture. `lower` if left out")
+            key("fields", .Fields, "What columns mean, for all plots that have them")
+            key("scales", part("figure_scales"), "The colors, for all plots")
+            key("labels", part("figure_labels"), "Titles of the whole figure")
+            key("legend", .Names { names: cli.Value.choices<LegendPlace>() }, "Where legends go. Colors that several plots share have one for the whole figure")
+            key("theme", .Theme, "The background and colors of the whole figure, as in a spec")
+            key("size", .Size, "The size of the whole figure, as in a spec. For two columns of a journal, about `\"180mm\"`")
+        ]
+        "plot" => [
+            key("data", .Data, "Another file than the figure's")
+            key("query", .Text, "Another `SELECT` than the figure's")
+            key("facts", .Selects, "Numbers and names for this plot's titles")
+            Key { required: true, ..key("aes", part("aes"), "Which column each channel shows") }
+            Key { required: true, ..key("layers", .PartList { part: "layer" }, "What to draw, bottom first") }
+            key("fields", .Fields, "What columns mean, on top of the figure's")
+            key("scales", part("scales"), "Changes to the axes and colors")
+            key("facet", part("facet"), "Repeat the plot for each value of a column")
+            key("labels", part("labels"), "The plot's own titles")
+            key("legend", .Names { names: cli.Value.choices<LegendPlace>() }, "A legend for this plot alone, or `none`")
+        ]
+        "figure_labels" => [
+            key("title", .Text, "Above all plots")
+            key("subtitle", .Text, "Below the title")
+            key("caption", .Text, "Small, at the bottom, such as the source")
+        ]
+        "figure_scales" => [key("color", part("color_scale"), "The colors")]
         "aes" => [
             key("x", .Column, "Column for the x axis")
             key("y", .Column, "Column for the y axis")
@@ -155,12 +187,15 @@ pub fn keys_of(name: str) -> Vec<Key> {
     }
 }
 
-/// JSON Schema for a spec.
+/// JSON Schema for a spec, which is one plot or a figure of several.
 pub fn schema() -> str {
-    let body = object_schema("spec", "\"$$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"title\":\"bplot spec\",")
+    let parts = ["${std.json.encode(name)}:${object_schema(name, "")}" for name in PARTS]
+    let body = "{\"$$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"title\":\"bplot spec\",\"if\":{\"required\":[\"plots\"]},\"then\":${schema_of("figure")},\"else\":${schema_of("spec")},\"$$defs\":{${std.text.join(parts, ",")}}}"
     let value = std.json.Value.parse(body) ?? return body
     std.json.encode_pretty(value)
 }
+
+priv fn schema_of(part: str) -> str { "{\"$$ref\":\"#/$$defs/$part\"}" }
 
 priv fn object_schema(part: str, head: str) -> str {
     let all = keys_of(part)
@@ -185,12 +220,12 @@ priv fn key_schema(k: Key) -> str {
         .Places => "{\"type\":\"array\",\"items\":$place,$about}"
         .Ends => "{\"type\":\"array\",\"items\":$place,\"minItems\":2,\"maxItems\":2,$about}"
         .Size => "{\"anyOf\":[{\"enum\":[\"small\",\"medium\",\"wide\"]},{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2},$length,{\"type\":\"array\",\"items\":$length,\"minItems\":2,\"maxItems\":2}],$about}"
-        .Part { part } => object_schema(part, "$about,")
-        .PartList { part } => "{\"type\":\"array\",\"minItems\":1,\"items\":${object_schema(part, "")},$about}"
-        .Fields => "{\"type\":\"object\",\"additionalProperties\":{\"anyOf\":[{\"enum\":${std.json.encode(cli.Value.choices<Meaning>())}},${object_schema("field", "")}]},$about}"
+        .Part { part } => "{\"$$ref\":\"#/$$defs/$part\",$about}"
+        .PartList { part } => "{\"type\":\"array\",\"minItems\":1,\"items\":${schema_of(part)},$about}"
+        .Fields => "{\"type\":\"object\",\"additionalProperties\":{\"anyOf\":[{\"enum\":${std.json.encode(cli.Value.choices<Meaning>())}},${schema_of("field")}]},$about}"
         .ColorMap | .Selects => "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"},$about}"
         .Palette => "{\"anyOf\":[{\"enum\":${std.json.encode(palette_names())}},{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1}],$about}"
-        .Theme => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"},${object_schema("theme", "")}],$about}"
+        .Theme => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"},${schema_of("theme")}],$about}"
         .ThemeName => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"}],$about}"
         .TextList => "{\"type\":\"array\",\"items\":{\"type\":\"string\"},$about}"
     }
