@@ -63,7 +63,6 @@ fn Marks.only(m: Marks, panel: u64) -> Marks {
     out.curves = [c.clone() for c in m.curves if c.panel == panel]
     let n = m.panel.len()
     let keep: Vec<u64> = [k for k in 0..n if m.panel[k] == panel]
-    // Notes at a fixed place are in every panel.
     out.x = picked(m.x, keep, n)
     out.y = picked(m.y, keep, n)
     out.lo = picked(m.lo, keep, n)
@@ -355,7 +354,7 @@ priv fn plain_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>) -> Marks {
             m.x = [fixed_x]
             m.y = [fixed_y]
             m.words = [layer.set.label.clone() ?? ""]
-            m.panel = []
+            m.panel = if b.grid.count > 1 { [panel_of_note(b.grid, layer) ?? 0] } else { [] }
             m.color = []
             m.size = []
         }

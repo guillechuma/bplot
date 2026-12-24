@@ -53,3 +53,47 @@ test "without room for a note, the advice is about the plot" {
     let found = [w.clone() for w in p.report.warnings if w.code == "covering_note"]
     assert found[0].message.contains("points") && found[0].suggest.contains("`labels.subtitle`")
 }
+
+priv const FARMS: str = "x,y,farm,year\n0,0,North,2023\n10,10,North,2024\n0,0,South,2023\n10,100,South,2024\n"
+
+/// A plot of the farms with one note, whose settings are `set`.
+priv fn farms(set: str, facet: str) -> Plot fails { Problems } {
+    plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\"},\"layers\":[{\"geom\":\"point\"},{\"geom\":\"text\",\"set\":{\"x\":3,\"y\":8,\"label\":\"Here\"$set}}]$facet}", FARMS)?
+}
+
+priv fn note_x(p: Plot) -> Vec<f64> { [x for s in p.scene.shapes if s is .Text { x, text, .. } && text == "Here"] }
+
+priv fn first_problem(set: str, facet: str) -> str {
+    try { let _ = farms(set, facet)?; "" } catch { Problems { list } => "${list[0].code} ${list[0].at} ${list[0].suggest}" }
+}
+
+test "a note is in the panel it names, and otherwise in the first one, which the report says" {
+    let wrap = r#","facet":{"wrap":"farm"}"#
+    let (first, second) = (farms("", wrap)?, farms(r#","panel":"South""#, wrap)?)
+    assert note_x(first).len() == 1 && note_x(second).len() == 1 && note_x(second)[0] > note_x(first)[0] + 100.0
+    let said = [n.message.clone() for n in first.report.notes if n.code == "first_panel"]
+    assert said.eq(["the note `Here` is only in the first panel, `North`"])
+    assert [n.code.clone() for n in second.report.notes if n.code == "first_panel"].len() == 0
+    assert [n.code.clone() for n in farms("", "")?.report.notes if n.code == "first_panel"].len() == 0
+    // Rows and columns have both names, as in the report.
+    assert note_x(farms(r#","panel":"South, 2024""#, r#","facet":{"rows":"farm","cols":"year"}"#)?)[0] > note_x(farms(r#","panel":"South, 2023""#, r#","facet":{"rows":"farm","cols":"year"}"#)?)[0]
+}
+
+test "a panel that isn't there, or can't be chosen, is an error" {
+    let wrap = r#","facet":{"wrap":"farm"}"#
+    assert first_problem(r#","panel":"Sout""#, wrap) == "unknown_level layers[1].set.panel South"
+    assert first_problem(r#","panel":"South""#, "").starts_with("no_panels layers[1].set.panel")
+    let rows = try { let _ = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\",\"label\":\"year\"},\"layers\":[{\"geom\":\"point\"},{\"geom\":\"text\",\"set\":{\"panel\":\"South\"}}]$wrap}", FARMS)?; "" } catch { Problems { list } => list[0].code.clone() }
+    assert rows == "not_for_geom"
+}
+
+priv fn x_ends(p: Plot, panel: u64) -> str {
+    for s in p.report.scales { if s.channel == "x" { return std.json.encode(s.domains[panel]) } }
+    ""
+}
+
+test "a note only widens the axes of its own panel" {
+    let spec = r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point"},{"geom":"text","set":{"x":FAR,"y":8,"label":"Here","panel":"South"}}],"facet":{"wrap":"farm","scales":"free"}}"#
+    let (near, far) = (plot_of(spec.replace("FAR", "3"), FARMS)?, plot_of(spec.replace("FAR", "50"), FARMS)?)
+    assert x_ends(near, 0) == x_ends(far, 0) && x_ends(near, 1) != x_ends(far, 1)
+}

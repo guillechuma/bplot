@@ -102,6 +102,7 @@ priv const CHARTS: str = """
 | Totals of stacked bars | `text` after `bar`, with `"stat": "sum", "set": {"color": "ink"}` |
 | Names on points | `text` after `point`, with `aes.label` |
 | A note | `text` with `"set": {"x": 5, "y": 20, "label": "Sale starts"}` |
+| A note in one of many panels | the same with `"panel": "Oslo"`, the name above the panel. Without it, the note is in the first one |
 | A number for each pair of names, dates or steps (a heatmap) | `tile`, with the number as `color` |
 | Where thousands of points are | `tile` with only `x` and `y`, which counts the rows in each place |
 | Many groups at once | `facet`. All panels share the same axes, so that they can be compared |

@@ -79,6 +79,7 @@ priv fn missing_characters(scene: Scene) -> str {
 priv fn check_constants(spec: Spec, b: Bound) fails { Problems } {
     let problems: Vec<Problem> = []
     for i in 0..spec.layers.len() {
+        if panel_problem(b.grid, spec.layers[i], i) is .Some(p) { problems.push(p) }
         for (channel, value, side) in [("x", spec.layers[i].set.x.clone(), b.x), ("y", spec.layers[i].set.y.clone(), b.y)] {
             let v = value ?? continue
             if spec.layers[i].geom is .Band && band_ends(.Some(v.clone()), side, b.columns) is .Some(_) { continue }
@@ -200,8 +201,9 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
             for v in marks[i].high { hi = hi.max(v) }
             for (_, v) in marks[i].outliers { lo = lo.min(v); hi = hi.max(v) }
         }
+        // Rules are in every panel. A text is only in its own, where its place is already among the marks.
         let v = constant_place(if is_x { spec.layers[i].set.x.clone() } else { spec.layers[i].set.y.clone() }, side, b.columns)
-        if !v.is_nan() { lo = lo.min(v); hi = hi.max(v) }
+        if !v.is_nan() && !(spec.layers[i].geom is .Text) { lo = lo.min(v); hi = hi.max(v) }
         if spec.layers[i].geom is .Band && band_ends(if is_x { spec.layers[i].set.x.clone() } else { spec.layers[i].set.y.clone() }, side, b.columns) is .Some(ends) { lo = lo.min(ends.0); hi = hi.max(ends.1) }
     }
     let axis = if is_x { spec.scales.x.clone() } else { spec.scales.y.clone() }
@@ -617,6 +619,12 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
                 code: "jittered", at: "layers[$i].position"
                 message: "points are spread out around each name so they don't cover each other"
                 suggest: "set `position` to `identity` to keep them in line"
+            })
+        }
+        if b.grid.count > 1 && is_note(spec.layers[i]) && asked.layers[i].set.panel is .None {
+            notes.push(Problem {
+                code: "first_panel", at: "layers[$i].set.panel", message: "the note `${spec.layers[i].set.label ?? ""}` is only in the first panel, `${panel_name(b.grid, 0)}`"
+                suggest: "set `panel` in the layer's `set` to the panel it is about, and say in the subtitle what is true for all of them"
             })
         }
         if art.marks[i].bins is .Some(w) && spec.layers[i].geom is .Bar && asked.layers[i].bins is .None && asked.layers[i].bin_width is .None {

@@ -95,6 +95,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("y", .Place, "The same for the y axis")
             key("label", .Text, "Words, for `rule`, `band` and `text`")
             key("side", .Names { names: cli.Value.choices<WordSide>() }, "Where `text` goes, seen from what it labels. Chosen to fit if left out")
+            key("panel", .Text, "The panel for a `text` with its own `x` and `y`, by the name above it, or `row, column` with `rows` and `cols`. The first one if left out")
             key("dashed", .Bool, "Whether a `line`, `trend` or `rule` is dashed")
         ]
         "field" => [

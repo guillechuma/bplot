@@ -9,14 +9,33 @@ priv struct Covering {
     fix: str
 }
 
-/// A note's words on the page: one box for each panel.
+/// A note's words on the page.
 priv struct Note {
     layer: u64
-    boxes: Vec<Panel>
+    panel: u64
+    box: Panel
 }
 
 /// Whether the layer is one text at a place of its own.
 priv fn is_note(layer: Layer) -> bool { layer.geom is .Text && layer.set.x is .Some(_) && layer.set.y is .Some(_) && layer.set.label is .Some(_) }
+
+/// The panel that the layer asks for, if the plot has it.
+priv fn panel_of_note(g: Grid, layer: Layer) -> Option<u64> {
+    let want = layer.set.panel?
+    for i in 0..g.count { if panel_name(g, i) == want { return .Some(i) } }
+    .None
+}
+
+/// What is wrong with the panel that layer `i` asks for.
+priv fn panel_problem(g: Grid, layer: Layer, i: u64) -> Option<Problem> {
+    let want = layer.set.panel?
+    let at = "layers[$i].set.panel"
+    if !is_note(layer) { return .Some(Problem { code: "not_for_geom", at, message: "`panel` is for a text with `x`, `y` and `label` in `set`. Words from rows are in the panel of their row", suggest: "remove `panel`" }) }
+    if g.count == 1 { return .Some(Problem { code: "no_panels", at, message: "this plot has no panels", suggest: "remove `panel`, or add `facet`" }) }
+    if panel_of_note(g, layer) is .Some(_) { return .None }
+    let names = [panel_name(g, k) for k in 0..g.count]
+    .Some(Problem { code: "unknown_level", at, message: "there is no panel `$want`. The panels are ${listed(names)}", suggest: closest(want, names) })
+}
 
 /// Where the words of a shape are, without what hangs below the line.
 priv fn words_box(s: Shape) -> Option<Panel> {
@@ -36,17 +55,17 @@ priv fn hides(p: Panel, x: f64, y: f64, r: f64) -> bool {
 }
 
 /// How many points and whether any line in `shapes` a note covers. Bars and shaded areas can have words on them.
-priv fn covered_by(boxes: Vec<Panel>, shapes: [Shape]) -> (u64, bool) {
+priv fn covered_by(p: Panel, shapes: [Shape]) -> (u64, bool) {
     let points: u64 = 0
     let line = false
     for s in shapes {
         match s {
-            .Circle { x, y, r, .. } | .Marker { x, y, r, .. } => { for p in boxes { if hides(p, x, y, r) { points += 1; break } } }
-            .Line { x1, y1, x2, y2, .. } => { for p in boxes { if !line && crosses(Piece { x1, y1, x2, y2, cost: 1.0 }, p) { line = true } } }
+            .Circle { x, y, r, .. } | .Marker { x, y, r, .. } => if hides(p, x, y, r) { points += 1 }
+            .Line { x1, y1, x2, y2, .. } => if crosses(Piece { x1, y1, x2, y2, cost: 1.0 }, p) { line = true }
             .Path { points: ps, .. } | .Dashes { points: ps, .. } => {
                 for k in 1..ps.len() {
                     if line { break }
-                    for p in boxes { if crosses(Piece { x1: ps[k - 1].0, y1: ps[k - 1].1, x2: ps[k].0, y2: ps[k].1, cost: 1.0 }, p) { line = true } }
+                    if crosses(Piece { x1: ps[k - 1].0, y1: ps[k - 1].1, x2: ps[k].0, y2: ps[k].1, cost: 1.0 }, p) { line = true }
                 }
             }
             _ => {}
@@ -65,7 +84,7 @@ priv struct Taken {
 
 priv const SQUARE: f64 = 3.0
 
-priv fn taken_by(f: Frame, shapes: [Shape], own: Vec<Panel>) -> Taken {
+priv fn taken_by(f: Frame, shapes: [Shape], own: Panel) -> Taken {
     let across = (f.width / SQUARE).ceil().to_u64() + 1
     let down = (f.height / SQUARE).ceil().to_u64() + 1
     let out = Taken { across, down, sums: Vec.filled<u64>(across * down, 0) }
@@ -76,8 +95,7 @@ priv fn taken_by(f: Frame, shapes: [Shape], own: Vec<Panel>) -> Taken {
             .Path { points, .. } | .Dashes { points, .. } => for k in 1..points.len() { out.take_line(points[k - 1], points[k]) }
             .Text { .. } => if words_box(s) is .Some(w) {
                 // The note itself moves away.
-                let mine = for p in own { if p.x == w.x && p.y == w.y { break true } } else { false }
-                if !mine { out.take(w.x, w.y, w.x + w.w, w.y + w.h) }
+                if own.x != w.x || own.y != w.y { out.take(w.x, w.y, w.x + w.w, w.y + w.h) }
             }
             _ => {}
         }
@@ -119,14 +137,10 @@ priv fn Taken.is_free(t: Taken, p: Panel) -> bool {
     t.sums[j1 * t.across + i1] + both == left + above
 }
 
-/// Whether a note moved by `by` is free in every panel and doesn't leave it.
-priv fn fits(taken: Taken, f: Frame, boxes: Vec<Panel>, by: (f64, f64)) -> bool {
-    for p in boxes {
-        let to = Panel { x: p.x + by.0, y: p.y + by.1, w: p.w, h: p.h }
-        let inside = for room in f.panels { if to.x >= room.x && to.y >= room.y && to.x + to.w <= room.x + room.w && to.y + to.h <= room.y + room.h { break true } } else { false }
-        if !inside || !taken.is_free(to) { return false }
-    }
-    true
+/// Whether a note moved by `by` covers nothing and stays in its panel.
+priv fn fits(taken: Taken, room: Panel, p: Panel, by: (f64, f64)) -> bool {
+    let to = Panel { x: p.x + by.0, y: p.y + by.1, w: p.w, h: p.h }
+    to.x >= room.x && to.y >= room.y && to.x + to.w <= room.x + room.w && to.y + to.h <= room.y + room.h && taken.is_free(to)
 }
 
 /// A note further away than this no longer seems to be about its place.
@@ -137,8 +151,8 @@ priv const NOTE_STEP: f64 = 6.0
 priv fn covering_notes(spec: Spec, b: Bound, f: Frame, notes: Vec<Note>, shapes: [Shape]) -> Vec<Covering> {
     let out: Vec<Covering> = []
     for n in notes {
-        let (points, line) = covered_by(n.boxes, shapes)
-        if points > 0 || line { out.push(Covering { layer: n.layer, points, line, fix: better_spot(spec.layers[n.layer].clone(), b, f, n, taken_by(f, shapes, n.boxes)) }) }
+        let (points, line) = covered_by(n.box, shapes)
+        if points > 0 || line { out.push(Covering { layer: n.layer, points, line, fix: better_spot(spec.layers[n.layer].clone(), b, f, n, taken_by(f, shapes, n.box)) }) }
     }
     out
 }
@@ -147,17 +161,14 @@ priv fn covering_notes(spec: Spec, b: Bound, f: Frame, notes: Vec<Note>, shapes:
 priv fn better_spot(layer: Layer, b: Bound, f: Frame, n: Note, taken: Taken) -> str {
     let instead = "make the plot bigger with `size`, or say it in `labels.subtitle`"
     let place = (constant_place(layer.set.x.clone(), b.x, b.columns), constant_place(layer.set.y.clone(), b.y, b.columns))
-    let p = n.boxes[0]
-    let home = for i in 0..f.panels.len() { let q = f.panels[i]; if p.x + p.w / 2.0 >= q.x && p.x + p.w / 2.0 <= q.x + q.w && p.y + p.h / 2.0 >= q.y && p.y + p.h / 2.0 <= q.y + q.h { break i } } else { 0 }
-    let (x, y) = f.at(home, place.0, place.1)
+    let p = n.box
+    let room = f.panels[n.panel]
+    let (x, y) = f.at(n.panel, place.0, place.1)
     let middle = (p.x + p.w / 2.0, p.y + p.h / 2.0)
     for side in [WordSide.Above, .Below, .Right, .Left] {
         let to = beside(side, x, y, x, y, p.w, p.h)
-        if fits(taken, f, n.boxes, (to.0 - middle.0, to.1 - middle.1)) { return "set `side` to `${name_of(side)}` in the layer's `set`" }
+        if fits(taken, room, p, (to.0 - middle.0, to.1 - middle.1)) { return "set `side` to `${name_of(side)}` in the layer's `set`" }
     }
-    // The same place in panels with scales of their own is somewhere else on the page.
-    for i in 1..f.panels.len() { if f.xs[i].lo != f.xs[0].lo || f.xs[i].hi != f.xs[0].hi || f.ys[i].lo != f.ys[0].lo || f.ys[i].hi != f.ys[0].hi { return instead } }
-    let room = f.panels[home]
     let steps = (FARTHEST / NOTE_STEP).to_i64()
     let best: Option<(f64, f64)> = .None
     let least = FARTHEST * FARTHEST
@@ -168,13 +179,13 @@ priv fn better_spot(layer: Layer, b: Bound, f: Frame, n: Note, taken: Taken) -> 
             // Names have no places between them.
             if far >= least || (i != 0 && b.x.holds is .Names) || (j != 0 && b.y.holds is .Names) { continue }
             if x + by.0 < room.x || x + by.0 > room.x + room.w || y + by.1 < room.y || y + by.1 > room.y + room.h { continue }
-            if fits(taken, f, n.boxes, by) { least = far; best = .Some(by) }
+            if fits(taken, room, p, by) { least = far; best = .Some(by) }
         }
     }
     let by = best ?? return instead
     let moves: Vec<str> = []
-    if by.0 != 0.0 { moves.push("`x` to ${written_place(f.xs[home], b.x, (x + by.0 - room.x) / room.w, room.w)}") }
-    if by.1 != 0.0 { moves.push("`y` to ${written_place(f.ys[home], b.y, 1.0 - (y + by.1 - room.y) / room.h, room.h)}") }
+    if by.0 != 0.0 { moves.push("`x` to ${written_place(f.xs[n.panel], b.x, (x + by.0 - room.x) / room.w, room.w)}") }
+    if by.1 != 0.0 { moves.push("`y` to ${written_place(f.ys[n.panel], b.y, 1.0 - (y + by.1 - room.y) / room.h, room.h)}") }
     "set ${std.text.join(moves, " and ")} in the layer's `set`, the nearest free place"
 }
 
