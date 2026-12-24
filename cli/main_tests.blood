@@ -137,3 +137,39 @@ test "selecting everything gives back the same cells" {
         }
     }
 }
+
+priv const SPEC: str = r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}]}"#
+
+priv fn after(changes: Vec<str>) -> str {
+    try { std.json.encode(std.json.Value.parse(edited(SPEC, changes)?) ?? return "bad") } catch { bplot.Problems { list } => list[0].code.clone() }
+}
+
+test "edit changes one thing and keeps the rest" {
+    assert after(["legend=top"]) == r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}],"legend":"top"}"#
+    assert after(["labels.title=Two words = one", "layers[0].set.size=3"]) == r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point","set":{"size":3}}],"labels":{"title":"Two words = one"}}"#
+    assert after([r#"layers[+]={"geom":"line"}"#, "layers[0]="]) == r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"line"}]}"#
+    assert after([r#"fields["a.b"]=category"#]) == r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}],"fields":{"a.b":"category"}}"#
+}
+
+test "edit refuses what makes no correct spec" {
+    assert after(["legnd=top"]) == "unknown_key"
+    assert after(["layers[0].geom=dots"]) == "unknown_name"
+    assert after(["aes="]) == "missing_key"
+    assert after(["labels.title="]) == "nothing_there"
+    assert after(["layers.geom=bar"]) == "bad_path"
+    assert after(["layers[4].geom=bar"]) == "bad_path"
+    assert after(["layers[0.geom=bar"]) == "bad_path"
+    assert after(["legend"]) == "bad_change"
+}
+
+test "edit only writes with -w, and only a correct spec" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        std.sys.Fs.write("s.json", std.bytes.of_str(SPEC))?
+        let (shown, out) = bplot_with(["edit", "s.json", "legend=none"])?
+        assert shown == 0 && out.contains(r#""legend": "none""#) && std.sys.Fs.read("s.json")?.view_of().eq(SPEC)
+        let (wrong, _) = bplot_with(["edit", "s.json", "legend=nowhere", "-w"])?
+        assert wrong == 1 && std.sys.Fs.read("s.json")?.view_of().eq(SPEC)
+        let (wrote, _) = bplot_with(["edit", "s.json", "legend=none", "-w"])?
+        assert wrote == 0 && std.text.from_utf8_lossy(std.sys.Fs.read("s.json")?).contains(r#""legend": "none""#)
+    }
+}

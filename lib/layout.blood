@@ -59,8 +59,8 @@ priv struct Placed {
     hidden: Vec<f64>
     /// Whether some names on the x axis had to be left out.
     squeezed: bool
-    /// For each layer, words left out because they would cover others.
-    unsaid: Vec<u64>
+    /// For each layer, the marks whose words were left out because they would cover others.
+    unsaid: Vec<Vec<u64>>
     /// For each layer, marks partly or fully outside the axes.
     cut: Vec<u64>
 }
@@ -151,7 +151,9 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
 
     // Labels on one axis change the room for the other, but only the y labels' width matters much.
     let title_room = AXIS_TITLE + 12.0
-    let y_scale = art.y.scale(if down > 1.0 { 4 } else { 6 })
+    // How tall panels are if the x labels don't need more room than usual.
+    let likely_h = (bottom - title_room - TICK - TICK_GAP + 4.0 - top - strip - gap_y * (down - 1.0)) / down
+    let y_scale = art.y.scale(y_ticks(likely_h))
     let y_label_room = (0.3 * width).min(widest(tick_labels(y_scale), TICK))
     let left = MARGIN + title_room + y_label_room + TICK_GAP
     let panel_w = (right - left - PANEL_GAP * (across - 1.0)) / across
@@ -170,7 +172,13 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
             suggest: if grid.count > 1 { "leave out `size`, or use a facet column with fewer values" } else { "use a larger `size`" }
         }] }
     }
-    y_scale = art.y.scale((panel_h / 55.0).max(3.0).to_u64())
+    // With less height there are fewer ticks, but never ones with labels too wide for their room.
+    let most = y_ticks(panel_h)
+    y_scale = art.y.scale(most)
+    while !art.y.is_names && most > 1 && widest(tick_labels(y_scale), TICK) > y_label_room + 0.5 {
+        most -= 1
+        y_scale = art.y.scale(most)
+    }
     let panels: Vec<Panel> = [
         Panel { x: left + (i % grid.across).to_f64() * (panel_w + PANEL_GAP), y: panels_top + (i / grid.across).to_f64() * (panel_h + gap_y), w: panel_w, h: panel_h }
         for i in 0..grid.count
@@ -181,13 +189,14 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     for i in 0..b.layers.len() {
         if spec.layers[i].geom is .Bar { if b.layers[i].flat { bars_flat = true } else { bars_up = true } }
     }
+    let tiles = for u in b.layers { if u.tile { break true } } else { false }
     // When tilted names are still too close, show every second, third, and so on.
     let every: u64 = if tilted { (TICK * 1.3 / slot).ceil().max(1.0).to_u64() } else { 1 }
     for i in 0..grid.count {
         let p = panels[i]
         let base = p.y + p.h
         // Lines across a bar's own axis would only add clutter.
-        let y_lines = !(bars_flat && !bars_up)
+        let y_lines = !(bars_flat && !bars_up) && !tiles
         for tick in y_scale.ticks {
             let y = p.y + p.h * y_scale.depth(tick.value)
             if y_lines { shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: GRID }) }
@@ -215,7 +224,7 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
                 align: if tilted { .End } else { .Middle }, angle: if tilted { 0.0 - TILT } else { 0.0 }, color: SOFT_INK
             })
         }
-        if !bars_flat && !bars_up { shapes.push(.Line { x1: p.x, y1: base, x2: p.x + p.w, y2: base, width: 1.0, color: AXIS }) }
+        if !bars_flat && !bars_up && !tiles { shapes.push(.Line { x1: p.x, y1: base, x2: p.x + p.w, y2: base, width: 1.0, color: AXIS }) }
         if i < grid.top.len() { shapes.push(.Text { x: p.x, y: p.y - 8.0, text: fitted(grid.top[i], TICK, .Semibold, p.w), size: TICK, weight: .Semibold, align: .Start, angle: 0.0, color: INK }) }
         if grid.side.len() > 0 && i % grid.across == grid.across - 1 {
             shapes.push(.Text { x: p.x + p.w + 10.0, y: p.y + p.h / 2.0, text: fitted(grid.side[i / grid.across], TICK, .Semibold, p.h), size: TICK, weight: .Semibold, align: .Middle, angle: 90.0, color: INK })
@@ -239,6 +248,8 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     let title = if labels.title.len() > 0 { labels.title.clone() } else { "${labels.y ?? ""} by ${labels.x ?? ""}" }
     (Scene { width, height, title: move title, shapes: move shapes }, move placed)
 }
+
+priv fn y_ticks(height: f64) -> u64 { (height / 55.0).max(3.0).to_u64() }
 
 /// The x axis with as many ticks as fit.
 priv fn fit_x(axis: AxisPlan, room: f64) -> Scale {

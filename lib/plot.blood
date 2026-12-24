@@ -31,6 +31,7 @@ pub fn draw(asked: Spec, move table: Table) -> Plot fails { Problems } {
             }
         }
     }
+    work_out_tiles(mut b, spec, usable)?
     let marks: Vec<Marks> = []
     for i in 0..spec.layers.len() { marks.push(build_marks(b, spec, i, usable[i].drawn)?) }
     let any = usable[0].drawn.clone()
@@ -186,7 +187,7 @@ priv fn axis_column(b: Bound, spec: Spec, is_x: bool) -> Option<u64> {
 priv fn axis_meaning(spec: Spec, b: Bound, is_x: bool) -> Meaning {
     let i = axis_layer(b, spec, is_x)
     let u = b.layers[i]
-    if u.flat == is_x && !(spec.layers[i].stat is .Some(.Identity)) || (fills(spec) && u.flat == is_x) {
+    if u.flat == is_x && !u.tile && !(spec.layers[i].stat is .Some(.Identity)) || (fills(spec) && u.flat == is_x) {
         return measured_meaning(b, u, spec.layers[i].stat ?? .Identity, spec.layers[i].position ?? .Identity)
     }
     if axis_column(b, spec, is_x) is .Some(c) { b.columns[c].meaning } else { .Count }
@@ -200,8 +201,13 @@ priv fn axis_title(spec: Spec, b: Bound, is_x: bool) -> str {
     if along && fills(spec) { return "Share" }
     let c = axis_column(b, spec, is_x) ?? return "Count"
     let title = titled(b.columns[c])
-    if !along { return title }
-    let word = match spec.layers[i].stat ?? .Identity { .Sum => "Total", .Mean => "Mean", .Median => "Median", .Identity | .Count | .Bin => return title }
+    if !along || u.tile { return title }
+    worked_title(spec.layers[i].stat ?? .Identity, title)
+}
+
+/// `Mean body mass (g)` from `Body mass (g)`.
+priv fn worked_title(stat: Stat, title: str) -> str {
+    let word = match stat { .Sum => "Total", .Mean => "Mean", .Median => "Median", .Identity | .Count | .Bin => return title.clone() }
     let bytes: [u8] = title
     let acronym = bytes.len() > 1 && std.text.is_ascii_upper(bytes[1])
     if acronym { "$word $title" } else { "$word ${std.text.ascii_lower_str(title[0..1].clone())}${title[1..title.len()].clone()}" }
@@ -218,10 +224,12 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
     if b.y.reversed { spec.scales.y.reverse = .Some(true) }
     if spec.labels.x is .None { spec.labels.x = .Some(axis_title(spec, b, true)) }
     if spec.labels.y is .None { spec.labels.y = .Some(axis_title(spec, b, false)) }
-    if spec.labels.color is .None { if b.color() is .Some(c) { spec.labels.color = .Some(titled(b.columns[c])) } }
+    if spec.labels.color is .None { if b.color() is .Some(c) { spec.labels.color = .Some(if b.worked == .Some(c) { b.columns[c].name.clone() } else { titled(b.columns[c]) }) } }
     if spec.labels.size is .None { if b.size() is .Some(c) { spec.labels.size = .Some(titled(b.columns[c])) } }
     if b.color() is .None && b.size() is .None { spec.legend = .None }
-    for c in b.columns {
+    for i in 0..b.columns.len() {
+        if b.worked == .Some(i) { continue }
+        let c = b.columns[i].clone()
         let levels = spec.fields.lookup(c.name) ?? Field.new(.None)
         spec.fields.insert(c.name.clone(), Field { meaning: .Some(c.meaning), unit: c.unit.clone(), levels: levels.levels.clone() })
     }
@@ -233,7 +241,9 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 let (across, down) = (b.x.holds is .Names, b.y.holds is .Names)
                 let names_on = b.grid.count * if b.x.names is .Some(c) { b.columns[c].levels.len() } else if b.y.names is .Some(c) { b.columns[c].levels.len() } else { 0 }
                 let crowded = across != down && drawn > 5 * names_on && spec.layers[i].stat is .Some(.Identity)
-                if spec.layers[i].position is .None { spec.layers[i].position = .Some(if crowded { .Jitter } else { .Identity }) }
+                // Points on a line have to stay on it.
+                let on_line = for l in spec.layers { if l.geom is .Line { break true } } else { false }
+                if spec.layers[i].position is .None { spec.layers[i].position = .Some(if crowded && !on_line { .Jitter } else { .Identity }) }
                 if spec.layers[i].set.size is .None && b.layers[i].size is .None { spec.layers[i].set.size = .Some(if spec.layers[i].stat is .Some(.Identity) { point_size(drawn) } else { 9.0 }) }
                 if spec.layers[i].set.opacity is .None { spec.layers[i].set.opacity = .Some(point_opacity(drawn)) }
             }
@@ -244,7 +254,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(if each <= 12 { 2.0 } else { 1.0 }) }
                 if spec.layers[i].set.opacity is .None { spec.layers[i].set.opacity = .Some(if each <= 12 { 1.0 } else if each <= 60 { 0.6 } else { 0.3 }) }
             }
-            .Bar | .Histogram | .Rule | .Text => {}
+            .Bar | .Histogram | .Rule | .Text | .Tile => {}
         }
         if spec.layers[i].set.color is .None && b.layers[i].color is .None && !(spec.layers[i].geom is .Rule | .Text) { spec.layers[i].set.color = .Some("#0072b2") }
     }
@@ -280,7 +290,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         let names = c.meaning.is_names()
         let (lo, hi) = rounded_ends(art.palette.lo, art.palette.hi)
         scales.push(ScaleReport {
-            channel: "color", column: c.name.clone(), title: spec.labels.color.clone() ?? "", meaning: c.meaning
+            channel: "color", column: if b.worked is .Some(_) { "" } else { c.name.clone() }, title: spec.labels.color.clone() ?? "", meaning: c.meaning
             kind: if names { .Category } else if c.meaning.is_time() { .Time } else { art.palette.kind() }
             domain: if names { .None } else { .Some(ends_of(c.meaning, lo, hi)) }, levels: c.levels.clone()
         })
@@ -322,8 +332,9 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         }
         if art.marks[i].bins is .Some(w) && spec.layers[i].geom is .Bar && asked.layers[i].bins is .None && asked.layers[i].bin_width is .None {
             let time = if b.layers[i].flat { b.y.holds is .Times } else { b.x.holds is .Times }
-            let width = if time { "${value_label(w.width / DAY, .Number)} days" } else { value_label(w.width, .Number) }
-            notes.push(Problem { code: "chose_bins", at: "layers[$i].bins", message: "${w.count} bins, each $width wide", suggest: "set `bins` or `bin_width` to change them" })
+            let log = if b.layers[i].flat { b.y.kind is .Log } else { b.x.kind is .Log }
+            let width = if time { "${value_label(w.width / DAY, .Number)} days wide" } else if log { "ending at ${value_label(std.f64.pow(10.0, w.width), .Number)} times its start" } else { "${value_label(w.width, .Number)} wide" }
+            notes.push(Problem { code: "chose_bins", at: "layers[$i].bins", message: "${w.count} bins, each $width", suggest: "set `bins` or `bin_width` to change them" })
         }
     }
     let guesses: Vec<Guess> = [Guess { column: c.name.clone(), meaning: c.meaning } for c in b.columns if c.guessed]
@@ -374,20 +385,31 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64) -> LayerReport {
     let stat = layer.stat ?? .Identity
     let out = LayerReport { geom: layer.geom, stat, marks: if layer.geom is .Rule { 1 } else { m.len() }, values: [] }
     if stat is .Identity || layer.geom is .Text { return out }
-    let c = b.columns[if u.flat { u.y ?? 0 } else { u.x ?? 0 }].clone()
+    if u.tile {
+        for k in 0..std.num.min(m.value.len(), MOST_VALUES) { out.values.push(Worked { panel: panel_name(b.grid, m.panel[k]), at: place_name(b, u, m, k), value: significant(m.value[k]) }) }
+        if m.value.len() > MOST_VALUES { out.more = .Some(m.value.len() - MOST_VALUES) }
+        return out
+    }
+    let shares = layer.position is .Some(.Fill)
     for k in 0..m.value.len() {
         if m.value[k] == 0.0 && stat is .Bin { continue }
         if out.values.len() == MOST_VALUES {
             out.more = .Some(m.value.len() - k)
             break
         }
-        let at = if m.bins is .Some(_) { "${label_of(c, m.lo[k])} – ${label_of(c, m.hi[k])}" } else {
-            label_of(c, if m.to.len() > 0 { let middle = (m.lo[k] + m.hi[k]) / 2.0; if c.meaning.is_names() { middle.round() } else { middle } } else if u.flat { m.y[k] } else { m.x[k] })
-        }
+        let at = place_name(b, u, m, k)
         let color = if u.color is .Some(c) { if m.color[k].is_nan() { "No value" } else { b.columns[c].levels[m.color[k].to_u64()].clone() } } else { "" }
-        out.values.push(Worked { panel: panel_name(b.grid, m.panel[k]), at, color, value: significant(m.value[k]) })
+        out.values.push(Worked { panel: panel_name(b.grid, m.panel[k]), at, color, value: significant(if shares { m.to[k] - m.from[k] } else { m.value[k] }) })
     }
     out
+}
+
+/// The names, date, number or bin that mark `k` belongs to.
+priv fn place_name(b: Bound, u: Uses, m: Marks, k: u64) -> str {
+    if u.tile { return "${label_of(b.columns[u.x ?? 0], m.x[k])}, ${label_of(b.columns[u.y ?? 0], m.y[k])}" }
+    let c = b.columns[if u.flat { u.y ?? 0 } else { u.x ?? 0 }].clone()
+    if m.bins is .Some(_) { return "${label_of(c, m.lo[k])} – ${label_of(c, m.hi[k])}" }
+    label_of(c, if m.to.len() > 0 { let middle = (m.lo[k] + m.hi[k]) / 2.0; if c.meaning.is_names() { middle.round() } else { middle } } else if u.flat { m.y[k] } else { m.x[k] })
 }
 
 priv fn panel_name(g: Grid, i: u64) -> str {
@@ -416,7 +438,7 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
     }
     if layer.geom is .Line && layer.stat is .Some(.Identity) {
         let doubled: u64 = 0
-        for k in 1..m.len() { if m.x[k] == m.x[k - 1] && m.split[k] == m.split[k - 1] && m.panel_of(k) == m.panel_of(k - 1) { doubled += 1 } }
+        for k in 1..m.len() { if !m.y[k].is_nan() && !m.y[k - 1].is_nan() && m.x[k] == m.x[k - 1] && m.split[k] == m.split[k - 1] && m.panel_of(k) == m.panel_of(k - 1) { doubled += 1 } }
         if doubled > 0 {
             warnings.push(Problem {
                 code: "several_values_per_x", at: at.clone(), message: "the line goes up and down at the same x in $doubled places, because several rows share it"
@@ -437,7 +459,14 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         let what = match layer.geom { .Rule => "the rule is", .Bar | .Histogram => "${placed.cut[i]} bars reach", _ => "${placed.cut[i]} places on the line are" }
         warnings.push(Problem { code: "outside_domain", at: at.clone(), message: "$what outside the axes, so ${if layer.geom is .Line { "the line is cut there" } else { "not drawn" }}", suggest: "widen or remove `domain`" })
     }
-    if placed.unsaid[i] > 0 {
-        warnings.push(Problem { code: "hidden_words", at, message: "${placed.unsaid[i]} of ${m.words.len()} words were left out because they would cover others or don't fit", suggest: "label fewer rows, or use a larger `size`" })
+    let unsaid = placed.unsaid[i].clone()
+    if unsaid.len() > 0 {
+        let places = b.layers[i].tile || m.to.len() > 0
+        let some = [if places { "`${m.words[k]}` at ${place_name(b, b.layers[i], m, k)}" } else { "`${m.words[k]}`" } for k in unsaid[0..std.num.min(unsaid.len(), 5)]]
+        let more = if unsaid.len() > 5 { ", and ${unsaid.len() - 5} more" } else { "" }
+        warnings.push(Problem {
+            code: "hidden_words", at, message: "${unsaid.len()} of ${m.words.len()} labels were left out because they don't fit or would cover others: ${std.text.join(some, ", ")}$more"
+            suggest: "make the whole plot bigger with `size`, or the words smaller with `size` in this layer's `set`"
+        })
     }
 }

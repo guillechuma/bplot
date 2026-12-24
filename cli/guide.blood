@@ -29,6 +29,10 @@ bplot turns a CSV or TSV file and a small JSON spec into a PNG or SVG.
 3. `bplot draw plot.json -o plot.png` draws it and prints a report. `.svg` works too.
 4. Read the report's `warnings` and `notes`, then look at the picture.
 
+To change a spec, edit the file, or use `bplot edit plot.json labels.title="New title" legend=top -w`.
+The paths are the ones errors use, such as `layers[0].set.size=3`. `layers[+]={"geom": "text"}` adds a
+layer, and `legend=` removes a key.
+
 If something is wrong, nothing is drawn. Every error has `at` (where), `message` and often `suggest`
 (what to write instead). Fix them all, then run it again.
 
@@ -54,9 +58,11 @@ Add `--spec` to print the JSON those flags stand for.
 | How one number is spread | `histogram` with only `x` |
 | A number for each name, every row | `point` with the names on `x` or `y` |
 | A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}` |
-| Values on bars | `text` after `bar`, with nothing else |
+| Values on bars or tiles | `text` after them, with nothing else |
+| Totals of stacked bars | `text` after `bar`, with `"stat": "sum", "set": {"color": "#1f2937"}` |
 | Names on points | `text` after `point`, with `aes.label` |
 | A note | `text` with `"set": {"x": 5, "y": 20, "label": "Sale starts"}` |
+| A number for each pair of names (a heatmap) | `tile`, with names on `x` and `y` and the number as `color` |
 | Many groups at once | `facet` |
 
 ## Rules worth knowing
@@ -66,11 +72,17 @@ Add `--spec` to print the JSON those flags stand for.
 - **Colors split bars and lines.** Use `group` to split lines without coloring them. A layer that
   sets a constant color ignores `aes.color`, so it isn't split.
 - **Bars** stack by default. `"position": "dodge"` puts them side by side. They always start at zero.
-- **Order of names:** first appearance. `"scales": {"y": {"sort": "descending"}}` puts the largest
+- **Tiles** count rows unless `color` has a number column. With several rows for a tile, set `stat`.
+  A tile without rows stays empty.
+- **Points beside names** are spread out a little so they don't cover each other, unless the plot has a
+  `line`. `"position": "identity"` keeps them in line.
+- **Order of names:** first appearance, which also decides their colors. `"scales": {"y": {"sort": "descending"}}` puts the largest
   first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
 - **Meanings** are guessed from names and values, and listed under `guesses`. Correct them in `fields`:
   `{"zip": "category", "load": "fraction"}`. `delta` centers colors on zero. `rank` puts 1 at the top.
-  A date column marked `month` or `weekday` is grouped by it.
+  A date column marked `month` or `weekday` is grouped by it, with all years together.
+- **Units:** `{"mass": {"type": "number", "unit": "kg"}}` adds the unit to the axis title. A title you
+  write in `labels` is used as it is.
 - **Dates** are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`.
 - **Long titles, sizes, margins and ticks** are handled for you. Leave out `size` unless asked.
 - bplot plots tidy data: one row for each thing, one column for each kind of value. Join, filter and
@@ -92,6 +104,9 @@ the table `data`. To use several, name them:
   to notice a join that lost or repeated rows.
 - Empty cells and words such as `NA` are `NULL`. Dates are text, so `strftime('%Y-%m', day)` works.
 - Dividing whole numbers drops the rest: `7/2` is 3. Write `7.0/2` or `1.0 * a / b`.
+- To turn columns into rows, stack them: `SELECT gene, 'before' AS stage, before AS level FROM data
+  UNION ALL SELECT gene, 'after', after FROM data`.
+- For one value per month of each year, use `strftime('%Y-%m', day)`. For the hour, `strftime('%H', time)`.
 - Name worked-out columns with `AS`. Put names with spaces, or that are SQL words, in double quotes.
 - Leave plain sums, means and counts to `stat`. It knows about colors and stacking.
 - Not supported: `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`.
@@ -106,7 +121,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 13] = [
+pub const RECIPES: [Recipe; 15] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -192,6 +207,20 @@ pub const RECIPES: [Recipe; 13] = [
   "scales": {"color": {"values": {"Oslo": "#1f3a5f", "Lima": "#e07a5f", "Cairo": "#e9c46a"}}},
   "labels": {"x": "Month in 2024"}
 }"## }
+    Recipe { name: "heatmap", about: "A number for each pair of names, with its value", spec: r##"{
+  "data": "visits.csv",
+  "fields": {"day": "month"},
+  "aes": {"x": "day", "y": "city", "color": "visits"},
+  "layers": [{"geom": "tile", "stat": "mean"}, {"geom": "text"}],
+  "labels": {"x": "Month in 2024"}
+}"## }
+    Recipe { name: "totals", about: "Stacked bars with the size of each part and the total", spec: r##"{
+  "data": "sales.csv",
+  "aes": {"x": "revenue", "y": "product", "color": "quarter"},
+  "layers": [{"geom": "bar"}, {"geom": "text"}, {"geom": "text", "stat": "sum", "set": {"color": "#1f2937"}}],
+  "scales": {"y": {"sort": "descending"}},
+  "legend": "top"
+}"## }
     Recipe { name: "joined", about: "Two files joined and worked out with SQL first", spec: r##"{
   "data": {"visits": "visits.csv", "cities": "cities.csv"},
   "query": "SELECT strftime('%Y-%m', v.day) AS month, v.city, 100000.0 * sum(v.visits) / c.residents AS per_100k FROM visits v JOIN cities c ON c.city = v.city GROUP BY 1, 2",
@@ -232,12 +261,14 @@ priv fn keys_text() -> str {
         }
         parts.push(std.text.join(lines, "\n"))
     }
-    parts.push("## What goes with what\n\n| Geom | `aes` | `set` |\n|---|---|---|")
+    parts.push("## What goes with what\n\n| Geom | `aes` | `set` | `stat` | `position` |\n|---|---|---|---|---|")
     let rows: Vec<str> = []
-    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text)] {
-        rows.push("| `$name` | ${bplot.listed(geom.channels())} | ${bplot.listed(geom.settings())} |")
+    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile)] {
+        let stats: Vec<str> = [bplot.name_of(s) for s in geom.stats()]
+        let positions: Vec<str> = [bplot.name_of(p) for p in geom.positions()]
+        rows.push("| `$name` | ${bplot.listed(geom.channels())} | ${bplot.listed(geom.settings())} | ${bplot.listed(stats)} | ${bplot.listed(positions)} |")
     }
-    "${std.text.join(parts, "\n\n")}\n${std.text.join(rows, "\n")}\n\n`histogram` takes the same as `bar`, plus `bins` or `bin_width`."
+    "${std.text.join(parts, "\n\n")}\n${std.text.join(rows, "\n")}\n\n`histogram` takes the same `aes`, `set` and `position` as `bar`, plus `bins` or `bin_width`."
 }
 
 priv fn place_name(part: str) -> str {

@@ -1,0 +1,125 @@
+/// `bplot edit`: small changes to a spec, by the same paths that errors use.
+namespace bplot_cli
+
+/// One part of a path such as `layers[0].set.color`.
+priv enum Step {
+    Key { name: str }
+    Item { at: u64 }
+    /// `[+]`, one past the end of a list.
+    New
+}
+
+/// The text of `spec` after each change, such as `legend=top`. Everything else stays as it was. Fails
+/// when the result isn't a correct spec.
+priv fn edited(spec: str, changes: Vec<str>) -> str fails { bplot.Problems } {
+    let now = try { std.json.Value.parse(spec)? } catch {
+        b => fail only(bplot.Problem { code: "bad_json", message: b.format_in(spec) })
+    }
+    for change in changes {
+        let split = change.find("=") ?? fail only(bplot.Problem { code: "bad_change", at: change.clone(), message: "a change is a path, `=` and a value", suggest: "labels.title=\"New title\"" })
+        let path = change[0..split].clone()
+        let text = change[split + 1..change.len()].clone()
+        // Text doesn't need quotes. No value at all removes the key.
+        let written = std.json.Value.parse(text) ?? std.json.Value.Str { value: text.clone() }
+        let value: Option<str> = if text == "" { .None } else { .Some(std.json.encode(written)) }
+        now = std.json.Value.parse(changed(.Some(now), steps_of(path)?, 0, value, path)?) ?? return spec.clone()
+    }
+    let out = std.json.encode_pretty(now)
+    let _ = bplot.Spec.parse(out)?
+    out
+}
+
+priv fn steps_of(path: str) -> Vec<Step> fails { bplot.Problems } {
+    let steps: Vec<Step> = []
+    let b: [u8] = path
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == '[' {
+            let end = i + 1
+            // A name with dots or brackets goes in quotes: fields["a.b"].
+            let quoted = end < b.len() && b[end] == '"'
+            if quoted {
+                end += 1
+                while end < b.len() && b[end] != '"' { end += 1 }
+                end += 1
+            }
+            while end < b.len() && b[end] != ']' { end += 1 }
+            if end >= b.len() { fail only(bad_path(path)) }
+            let inside = std.text.from_utf8_lossy(b[i + 1..end])
+            if quoted { steps.push(.Key { name: inside[1..inside.len() - 1].clone() }) } else if inside == "+" { steps.push(.New) } else {
+                let at: u64 = std.num.parse_u64(inside) ?? fail only(bad_path(path))
+                steps.push(.Item { at })
+            }
+            i = end + 1
+            continue
+        }
+        if b[i] == '.' && i > 0 { i += 1 }
+        let start = i
+        while i < b.len() && b[i] != '.' && b[i] != '[' { i += 1 }
+        if i == start { fail only(bad_path(path)) }
+        steps.push(.Key { name: std.text.from_utf8_lossy(b[start..i]) })
+    }
+    if steps.len() == 0 { fail only(bad_path(path)) }
+    steps
+}
+
+priv fn bad_path(path: str) -> bplot.Problem {
+    bplot.Problem { code: "bad_path", at: path.clone(), message: "this isn't a path in a spec", suggest: "layers[0].set.color" }
+}
+
+/// The JSON of `node` with `value` at the steps from `from` on. Objects on the way are made if needed.
+priv fn changed(node: Option<std.json.Value>, steps: Vec<Step>, from: u64, value: Option<str>, path: str) -> str fails { bplot.Problems } {
+    if from == steps.len() { return value.clone() ?? "" }
+    let last = from + 1 == steps.len()
+    let nothing = bplot.Problem { code: "nothing_there", at: path.clone(), message: "there is nothing here to remove" }
+    match steps[from] {
+        .Key { name } => {
+            let parts: Vec<str> = []
+            let found = false
+            if node is .Some(old) {
+                if old is .Object { keys, values } {
+                    for i in 0..keys.len() {
+                        if keys[i] != name { parts.push("${std.json.encode(keys[i])}:${std.json.encode(values[i])}"); continue }
+                        found = true
+                        if last && value is .None { continue }
+                        parts.push("${std.json.encode(name)}:${changed(.Some(values[i].clone()), steps, from + 1, value, path)?}")
+                    }
+                } else {
+                    fail only(bplot.Problem { code: "bad_path", at: path.clone(), message: "`$name` can't be here, because this part of the spec isn't an object", suggest: if old is .List { .. } { "[0].$name" } else { "" } })
+                }
+            }
+            if !found {
+                if value is .None { fail only(nothing) }
+                parts.push("${std.json.encode(name)}:${changed(.None, steps, from + 1, value, path)?}")
+            }
+            "{${std.text.join(parts, ",")}}"
+        }
+        .Item { at } => changed_item(node, steps, from, value, path, .Some(at))?
+        .New => changed_item(node, steps, from, value, path, .None)?
+    }
+}
+
+priv fn changed_item(node: Option<std.json.Value>, steps: Vec<Step>, from: u64, value: Option<str>, path: str, at: Option<u64>) -> str fails { bplot.Problems } {
+    let parts: Vec<str> = []
+    if node is .Some(old) {
+        if old is .List { items } {
+            let count = items.len()
+            let want = at ?? count
+            if want > count || (want == count && at is .Some(_)) {
+                fail only(bplot.Problem { code: "bad_path", at: path.clone(), message: "there are only $count here, counted from 0", suggest: "[+] adds one at the end" })
+            }
+            for i in 0..count {
+                if i != want { parts.push(std.json.encode(items[i])); continue }
+                if from + 1 == steps.len() && value is .None { continue }
+                parts.push(changed(.Some(items[i].clone()), steps, from + 1, value, path)?)
+            }
+        } else {
+            fail only(bplot.Problem { code: "bad_path", at: path.clone(), message: "this part of the spec isn't a list" })
+        }
+    }
+    if at is .None {
+        if value is .None { fail only(bplot.Problem { code: "nothing_there", at: path.clone(), message: "there is nothing here to remove" }) }
+        parts.push(changed(.None, steps, from + 1, value, path)?)
+    }
+    "[${std.text.join(parts, ",")}]"
+}

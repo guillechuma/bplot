@@ -167,7 +167,8 @@ test "bars start at zero and stacks add up" (seed: u64, mut random: std.Tape) {
     let p = plot_of("{\"data\":\"d\",\"fields\":{\"v\":\"number\"},\"aes\":{\"x\":\"a\",\"y\":\"v\",\"color\":\"b\"},\"layers\":[{\"geom\":\"bar\",\"stat\":\"sum\",\"position\":\"$position\"}],\"legend\":\"none\"}", data)?
     let sum: f64 = 0.0
     for v in p.report.layers[0].values { sum += v.value }
-    assert (sum - total).abs() < 0.001
+    // Shares add up to 1 at each place that has any.
+    if position == "fill" { assert (sum - sum.round()).abs() < 0.001 && sum <= 5.001 } else { assert (sum - total).abs() < 0.001 }
     // The zero line comes last, and every bar at the bottom of a stack stands on it.
     let zero: f64 = 0.0
     for s in p.scene.shapes { if s is .Line { y1, color, .. } { if color == AXIS { zero = y1 } } }
@@ -204,4 +205,63 @@ test "several files need names and a query" {
     assert problems_of("{\"data\":{},$part")[0].starts_with("wrong_type")
     assert problems_of("{\"data\":{\"a\":\"a.csv\",\"A\":\"b.csv\"},\"query\":\"SELECT 1\",$part")[0].starts_with("bad_table_name")
     assert problems_of("{\"data\":\"a.csv\",\"query\":\" \",$part")[0].starts_with("empty_query")
+}
+
+test "colors split lines, whatever they work out" {
+    for stat in ["identity", "mean", "median", "sum"] {
+        let p = sales("\"fields\":{\"item\":{\"type\":\"category\"}},\"aes\":{\"x\":\"quarter\",\"y\":\"n\",\"color\":\"item\"},\"layers\":[{\"geom\":\"line\",\"stat\":\"$stat\"}]")?
+        // Pen and Cup have both quarters, and Bag has one.
+        let (lines, dots): (u64, u64) = (0, 0)
+        for s in p.scene.shapes { if s is .Path { .. } { lines += 1 }; if s is .Circle { r, .. } { if r < 5.0 { dots += 1 } } }
+        assert lines == 2 && dots == 1
+    }
+}
+
+/// The words in a plot, in the order they are drawn.
+priv fn words_of(p: Plot) -> Vec<str> {
+    let out: Vec<str> = []
+    for s in p.scene.shapes { if s is .Text { text, .. } { out.push(text.clone()) } }
+    out
+}
+
+test "labels of numbers are never cut" (seed: u64, mut random: std.Tape) {
+    let data = "a,b\n"
+    let scale = std.f64.pow(10.0, random.pick(8).to_f64() - 3.0)
+    for _ in 0..random.pick(20) + 2 { data.push("${random.pick(100)},${(random.pick(3000).to_f64() - 900.0) * scale}\n") }
+    let size = "[${300 + random.pick(700)},${250 + random.pick(700)}]"
+    let p = plot_of("{\"data\":\"d\",\"fields\":{\"a\":\"number\",\"b\":\"number\"},\"aes\":{\"x\":\"a\",\"y\":\"b\"},\"layers\":[{\"geom\":\"point\"}],\"size\":$size}", data)?
+    for w in words_of(p) { assert !w.contains("…") }
+}
+
+test "tiles count, average and show their values" {
+    let count = sales(r#""aes":{"x":"quarter","y":"item"},"layers":[{"geom":"tile"},{"geom":"text"}]"#)?
+    assert worked(count, 0) == ["Q1, Pen  1", "Q1, Cup  1", "Q2, Pen  1", "Q2, Cup  1", "Q2, Bag  1"]
+    assert count.resolved.labels.color == .Some("Count")
+    let mean = sales(r#""fields":{"day":"month"},"aes":{"x":"day","y":"quarter","color":"n"},"layers":[{"geom":"tile","stat":"mean"},{"geom":"text"}]"#)?
+    assert worked(mean, 0) == ["Jan, Q1  5.5", "Feb, Q2  −1", "Mar, Q2  3"]
+    assert words_of(mean).contains("5.5") && mean.resolved.labels.color == .Some("Mean n")
+    let again = plot_of(std.json.encode_pretty(mean.resolved), SALES)?
+    assert again.scene.to_svg().view_of().eq(mean.scene.to_svg().view_of())
+    assert codes(r#""fields":{"day":"month"},"aes":{"x":"day","y":"quarter","color":"n"},"layers":[{"geom":"tile"}]"#) == "several_rows_per_mark"
+    assert codes(r#""aes":{"x":"n","y":"item"},"layers":[{"geom":"tile"}]"#) == "wrong_meaning"
+    assert codes(r#""aes":{"x":"quarter","y":"item"},"layers":[{"geom":"tile","stat":"mean"}]"#) == "missing_key"
+}
+
+test "totals go past the end of stacked bars" {
+    let p = sales(r##""aes":{"x":"n","y":"quarter","color":"item"},"layers":[{"geom":"bar"},{"geom":"text"},{"geom":"text","stat":"sum","set":{"color":"#1f2937"}}],"fields":{"n":"number"}"##)?
+    // Q1 is 3 + 8. Q2 has a negative part, which its total includes.
+    assert words_of(p).contains("11")
+}
+
+test "points stay on their line" {
+    let many = "k,v\n"
+    for i in 0..60 { many.push("${["a", "b"][i % 2]},$i\n") }
+    let alone = plot_of(r#"{"data":"d","aes":{"x":"k","y":"v"},"layers":[{"geom":"point"}]}"#, many)?
+    let lined = plot_of(r#"{"data":"d","aes":{"x":"k","y":"v"},"layers":[{"geom":"point"},{"geom":"line","stat":"mean"}]}"#, many)?
+    assert alone.resolved.layers[0].position == .Some(.Jitter) && lined.resolved.layers[0].position == .Some(.Identity)
+}
+
+test "a label that is left out is named" {
+    let p = plot_of(r#"{"data":"d","fields":{"v":"number"},"aes":{"y":"k","x":"v","color":"c"},"layers":[{"geom":"bar"},{"geom":"text"}]}"#, "k,c,v\nAda,p,1\nAda,q,900\n")?
+    assert p.report.warnings.len() == 1 && p.report.warnings[0].message.contains("`1` at Ada")
 }

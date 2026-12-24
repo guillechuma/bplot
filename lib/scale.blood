@@ -62,7 +62,24 @@ pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
         .Time => time_ticks(lo, hi, most_ticks)
         .Linear | .Category => linear_ticks(lo, hi, r.meaning, most_ticks)
     }
+    let labels = [t.label.clone() for t in ticks]
+    match_commas(mut labels)
+    for i in 0..ticks.len() { ticks[i].label = labels[i].clone() }
     Scale { kind: r.kind, lo, hi, reversed: r.reversed, ticks: move ticks }
+}
+
+/// Writes `5000` as `5,000` when another number in the list has a comma. On its own, a number with
+/// four digits has none, because it could be a year.
+priv fn match_commas(mut labels: Vec<str>) {
+    if !(for l in labels { if l.contains(",") { break true } } else { false }) { return }
+    for label in mut labels {
+        let b: [u8] = label
+        let start: u64 = 0
+        while start < b.len() && (b[start] < '0' || b[start] > '9') { start += 1 }
+        let end = start
+        while end < b.len() && b[end] >= '0' && b[end] <= '9' { end += 1 }
+        if end - start == 4 { label = "${label[0..start + 1]},${label[start + 1..label.len()]}" }
+    }
 }
 
 /// A scale with one evenly spaced place for each name.

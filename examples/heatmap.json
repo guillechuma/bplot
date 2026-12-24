@@ -1,0 +1,23 @@
+{
+  "data": "visits.csv",
+  "fields": {
+    "day": "month"
+  },
+  "aes": {
+    "x": "day",
+    "y": "city",
+    "color": "visits"
+  },
+  "layers": [
+    {
+      "geom": "tile",
+      "stat": "mean"
+    },
+    {
+      "geom": "text"
+    }
+  ],
+  "labels": {
+    "x": "Month in 2024"
+  }
+}

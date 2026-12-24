@@ -127,7 +127,7 @@ priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, s
         let dashes = true
         for i in 0..b.layers.len() {
             if b.layers[i].color is .None { continue }
-            if spec.layers[i].geom is .Bar { out.swatch = .Box }
+            if spec.layers[i].geom is .Bar | .Tile { out.swatch = .Box }
             if !(spec.layers[i].geom is .Line) { dashes = false }
         }
         if dashes { out.swatch = .Dash }

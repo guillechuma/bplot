@@ -13,6 +13,8 @@ pub enum Geom {
     /// A straight line across the panel at a constant `x` or `y`.
     Rule
     Text
+    /// A colored cell for each pair of names, as in a heatmap.
+    Tile
 }
 
 /// What is worked out from the rows before drawing.
@@ -186,6 +188,7 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
         .Bar | .Histogram => ["x", "y", "color"]
         .Rule => []
         .Text => ["x", "y", "color", "label"]
+        .Tile => ["x", "y", "color"]
     }
 }
 
@@ -194,12 +197,13 @@ pub fn Geom.settings(g: Geom) -> Vec<str> {
         .Point | .Line => ["color", "size", "opacity"]
         .Bar | .Histogram => ["color", "opacity"]
         .Rule | .Text => ["color", "size", "opacity", "x", "y", "label"]
+        .Tile => ["opacity"]
     }
 }
 
 pub fn Geom.stats(g: Geom) -> Vec<Stat> {
     match g {
-        .Point | .Line | .Text => [.Identity, .Count, .Sum, .Mean, .Median]
+        .Point | .Line | .Text | .Tile => [.Identity, .Count, .Sum, .Mean, .Median]
         .Bar | .Histogram => [.Identity, .Count, .Sum, .Mean, .Median, .Bin]
         .Rule => [.Identity]
     }
@@ -208,13 +212,14 @@ pub fn Geom.stats(g: Geom) -> Vec<Stat> {
 pub fn Geom.positions(g: Geom) -> Vec<Position> {
     match g {
         .Point => [.Identity, .Jitter]
-        .Line | .Rule => [.Identity]
+        .Line | .Rule | .Tile => [.Identity]
         .Bar | .Histogram => [.Stack, .Dodge, .Fill]
         .Text => [.Identity, .Stack, .Dodge, .Fill]
     }
 }
 
-priv fn name_of<T: std.Json>(x: T) -> str {
+/// A choice as it is written in a spec.
+pub fn name_of<T: std.Json>(x: T) -> str {
     let text = std.json.encode(x)
     text[1..text.len() - 1].clone()
 }
@@ -294,7 +299,7 @@ priv fn instead_of(geom: str) -> str {
         "density" | "hist" => "histogram"
         "area" | "path" | "step" => "line"
         "smooth" | "trend" => "`line` with `\"stat\": \"mean\"`"
-        "heatmap" | "tile" | "rect" => "`point` with a number column as `color`"
+        "heatmap" | "rect" | "cell" | "raster" => "tile"
         "hline" | "vline" => "`rule` with `\"set\": {\"y\": 0}` or `{\"x\": 0}`"
         "label" => "text"
         _ => ""
@@ -538,7 +543,7 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         if r.choice<Position>(item, at, "position") is .Some(position) {
             if !geom.positions().contains(position) {
                 let names: Vec<str> = [name_of(p) for p in geom.positions()]
-                r.problems.push(Problem { code: "not_for_geom", at: "$at.position", message: "a `${name_of(geom)}` can't use `${name_of(position)}`. It can be ${listed(names)}" })
+                r.problems.push(Problem { code: "not_for_geom", at: "$at.position", message: "a `${name_of(geom)}` can't use `${name_of(position)}`. It can be ${listed(names)}", suggest: names[0].clone() })
             }
             layer.position = .Some(position)
         }

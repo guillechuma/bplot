@@ -88,6 +88,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     let u = b.layers[i]
     let stat = layer.stat ?? .Identity
     let position = layer.position ?? .Identity
+    if u.tile { return tile_marks(b, layer, u, rows, i)? }
     if stat is .Identity && !(layer.geom is .Bar) && !(position is .Stack | .Dodge | .Fill) { return plain_marks(b, layer, u, rows) }
 
     let along = if u.flat { b.y.kind } else { b.x.kind }
@@ -103,7 +104,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         }
         bins = .Some(found)
     }
-    let cells = gather(b, u, rows, positions, if stat is .Bin { .None } else { measure })
+    let cells = gather(b, u, rows, positions, if stat is .Bin { .None } else { measure }, layer.geom is .Line)
     if stat is .Identity {
         for c in cells {
             if c.values.len() > 1 {
@@ -142,6 +143,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
             let shown = if position is .Fill { m.to[k] - m.from[k] } else { m.value[k] }
             words.push(if own != "" { own } else if layer.set.label is .Some(text) { text.clone() } else { value_label(shown, meaning) })
         }
+        if u.label is .None { match_commas(mut words) }
         m.words = move words
     }
     m
@@ -207,6 +209,77 @@ priv fn plain_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>) -> Marks {
     m
 }
 
+// ---- Tiles
+
+/// Which tile each of `rows` belongs to: the panel and the two names.
+priv fn tile_of(b: Bound, u: Uses, row: u64) -> u64 {
+    let (x, y) = (b.columns[u.x ?? 0].place_in(row), b.columns[u.y ?? 0].place_in(row))
+    (b.grid.of(row) * 0x100_0000 + x) * 0x100_0000 + y
+}
+
+priv fn Column.place_in(c: Column, row: u64) -> u64 { c.values[row].to_u64() }
+
+/// One mark for each tile, with the color column's value in its first row. When tiles count or add
+/// up, [[work_out_tiles]] has already given all of a tile's rows the same value.
+priv fn tile_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {
+    let m = Marks.new()
+    let seen: Map<u64, u64> = Map.new()
+    let color = u.color ?? 0
+    for r in rows {
+        let tile = tile_of(b, u, r)
+        if seen.contains(tile) {
+            if b.worked is .None && layer.geom is .Tile {
+                let (x, y) = (b.columns[u.x ?? 0].clone(), b.columns[u.y ?? 0].clone())
+                fail Problems { list: [Problem {
+                    code: "several_rows_per_mark", at: "layers[$i].stat"
+                    message: "several rows share one tile, for example where `${x.name}` is ${label_of(x, x.values[r])} and `${y.name}` is ${label_of(y, y.values[r])}"
+                    suggest: "set `stat` to `sum`, `mean` or `median`"
+                }] }
+            }
+            continue
+        }
+        seen.insert(tile, r)
+        m.x.push(b.columns[u.x ?? 0].values[r])
+        m.y.push(b.columns[u.y ?? 0].values[r])
+        m.panel.push(b.grid.of(r))
+        m.color.push(b.columns[color].values[r])
+        m.value.push(b.columns[color].values[r])
+        m.row.push(r)
+        if layer.geom is .Text { m.words.push(label_of(b.columns[color], b.columns[color].values[r])) }
+    }
+    match_commas(mut m.words)
+    m
+}
+
+/// Tiles show what they count or add up as a color, so it becomes a column of its own, with the same
+/// value in all of a tile's rows. Scales, legends and text then treat it like any other column.
+priv fn work_out_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Problems } {
+    let first: Option<u64> = for i in 0..spec.layers.len() { if spec.layers[i].geom is .Tile { break .Some(i) } } else { .None }
+    let i = first ?? return
+    let stat = spec.layers[i].stat ?? .Identity
+    if stat is .Identity { return }
+    let u = b.layers[i]
+    let other = for j in 0..b.layers.len() { if !b.layers[j].tile && b.layers[j].color is .Some(_) || (spec.layers[j].geom is .Tile && spec.layers[j].stat != spec.layers[i].stat) { break true } } else { false }
+    if other { fail Problems { list: [Problem { code: "two_scales", at: "layers[$i]", message: "a plot has one `color` scale, and these tiles use it for their ${name_of(stat)}", suggest: "use a constant color in the other layer's `set`" }] } }
+    let place: Map<u64, u64> = Map.new()
+    let groups: Vec<Vec<f64>> = []
+    for r in usable[i].drawn {
+        let tile = tile_of(b, u, r)
+        let at = place.lookup(tile) ?? groups.len()
+        if at == groups.len() { place.insert(tile, at); groups.push([]) }
+        groups[at].push(if u.color is .Some(c) { b.columns[c].values[r] } else { 1.0 })
+    }
+    let results: Vec<f64> = [summary(stat, g.clone()) for g in groups]
+    let values = Vec.filled<f64>(b.columns[0].values.len(), std.f64.NAN)
+    for r in usable[i].drawn { values[r] = results[place.lookup(tile_of(b, u, r)) ?? 0] }
+    let meaning: Meaning = if u.color is .Some(c) { b.columns[c].meaning } else { .Count }
+    if meaning.is_whole() && stat is .Mean | .Median { meaning = .Number }
+    let name = if u.color is .Some(c) { worked_title(stat, titled(b.columns[c])) } else { "Count" }
+    b.columns.push(Column { name, meaning, guessed: false, unit: "", values: move values, levels: [], missing: 0, unreadable: 0, strays: [] })
+    b.worked = .Some(b.columns.len() - 1)
+    for j in 0..b.layers.len() { if b.layers[j].tile { b.layers[j].color = b.worked } }
+}
+
 /// Where a constant falls on an axis, or NaN.
 priv fn constant_place(place: Option<std.json.Value>, side: Side, columns: Vec<Column>) -> f64 {
     let v = place ?? return std.f64.NAN
@@ -233,8 +306,9 @@ priv fn level_of(b: Bound, column: Option<u64>, row: u64) -> (u64, u64) {
     (if x.is_nan() { n } else { x.to_u64() }, n)
 }
 
-/// Collects rows by panel, place and split, in that order.
-priv fn gather(b: Bound, u: Uses, rows: Vec<u64>, at: Vec<f64>, measure: Option<u64>) -> Vec<Cell> {
+/// Collects rows by panel, place and split, in that order. For lines the split comes before the
+/// place, so that each line's points follow each other.
+priv fn gather(b: Bound, u: Uses, rows: Vec<u64>, at: Vec<f64>, measure: Option<u64>, lines: bool) -> Vec<Cell> {
     let places: Map<u64, u64> = Map.new()
     for x in at { if !places.contains(x.to_bits()) { places.insert(x.to_bits(), places.len()) } }
     let seen: Map<u64, u64> = Map.new()
@@ -252,11 +326,10 @@ priv fn gather(b: Bound, u: Uses, rows: Vec<u64>, at: Vec<f64>, measure: Option<
             }
         }
     }
-    let line = u.group is .Some(_)
     cells.sort_by({ (p: Cell, q: Cell) -> std.Ordering =>
         let panels = p.panel.cmp(q.panel)
         if panels != .Equal { return panels }
-        if line { let splits = p.split.cmp(q.split); if splits != .Equal { return splits } }
+        if lines { let splits = p.split.cmp(q.split); if splits != .Equal { return splits } }
         let places = p.at.cmp(q.at)
         if places != .Equal { return places }
         p.split.cmp(q.split)
@@ -394,7 +467,7 @@ priv fn order_by_value(b: Bound, spec: Spec, names: u64, rows: Vec<Vec<u64>>, so
     for i in 0..b.layers.len() {
         let u = b.layers[i]
         if u.x != .Some(names) && u.y != .Some(names) { continue }
-        let other = if u.x == .Some(names) { u.y } else { u.x }
+        let other = if u.tile { u.color } else if u.x == .Some(names) { u.y } else { u.x }
         if other is .Some(c) { if !b.columns[c].meaning.is_numeric() { continue } }
         stat = spec.layers[i].stat ?? .Identity
         if stat is .Identity && !(spec.layers[i].geom is .Bar) { stat = .Mean }

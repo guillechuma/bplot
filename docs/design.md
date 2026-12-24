@@ -1,7 +1,7 @@
 # bplot design
 
-Status: agreed on 2026-12-24. Steps 1 to 3 of the [plan](#plan) are built. `edit` and themes are not, so
-what this says about them is still a plan.
+Status: agreed on 2026-12-24. Steps 1 to 3 of the [plan](#plan) are built, and step 4 is under way. Themes
+are not built, so what this says about them is still a plan.
 
 `bplot` turns a small JSON spec and a data file into a good-looking plot. It is a single command-line
 program written in Blood. Agents are the main users, and people can use it directly too.
@@ -113,7 +113,8 @@ runs standard SQL inside `bplot`, using Blood's own SQLite engine, `bsqlite`:
 | `line` | One line per color or `group` |
 | `bar` | Always starts at zero. `position`: `stack`, `dodge` or `fill` |
 | `rule` | A reference line at a constant `x` or `y` |
-| `text` | Labels from a column, or one note from `set`. After a `bar` with nothing else, it shows the bars' values |
+| `text` | Labels from a column, or one note from `set`. After a `bar` or `tile` with nothing else, it shows their values |
+| `tile` | A heatmap: a colored cell for each pair of names. Counts rows without a `color` column |
 
 `set.color` on a layer means the color column doesn't apply to it, so the layer isn't split either. All
 layers share one x, y, color and size scale.
@@ -151,7 +152,7 @@ that doesn't fit is left out with a warning.
 | `bplot describe FILE` | Columns, guessed meanings, ranges, missing values, sample values |
 | `bplot check SPEC` | Validates the spec against the data. `--resolved` prints it with every default filled in |
 | `bplot draw SPEC -o plot.png` | Draws the plot and prints a report. The file ending picks PNG or SVG |
-| `bplot edit SPEC set PATH=VALUE` | Prints a changed spec, or writes it with `-w` (not built yet) |
+| `bplot edit SPEC PATH=VALUE...` | Prints a changed spec, or writes it with `-w`. Paths look like those in errors. Refuses changes that make the spec wrong |
 | `bplot guide [TOPIC]` | The agent guide, built in so it matches the installed version. Topics: `start`, `keys`, `recipes` |
 | `bplot schema` | JSON Schema for the spec |
 
@@ -305,7 +306,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 1. One plot, end to end (done) | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
 | 2. First version (done) | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
 | 3. Data (done) | The `query` key, with one or more files |
-| 4. Agent tests | The 50 requests, with agents looking at their PNGs, fixes from what they show, then `edit` |
+| 4. Agent tests | `edit` (done), and the 50 requests (10 so far), with agents looking at their PNGs, and fixes from what they show |
 | 5. More | Boxplot, density, smoothing, Parquet, dark theme, MCP server, WebAssembly |
 
 ## Risks

@@ -11,6 +11,8 @@ struct Uses {
     label: Option<u64> = .None
     /// Whether values run along x, as in horizontal bars.
     flat: bool = false
+    /// Whether this is a tile, or text that shows the values of tiles.
+    tile: bool = false
 }
 
 /// Whether an axis holds names, numbers or times. All layers have to agree.
@@ -51,6 +53,8 @@ struct Bound {
     x: Side
     y: Side
     grid: Grid
+    /// The column that holds what tiles count or add up, when they do. See [[work_out_tiles]].
+    worked: Option<u64>
 }
 
 fn Bound.color(b: Bound) -> Option<u64> {
@@ -92,8 +96,12 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
     for i in 0..layers.len() {
         layers[i].flat = k.settle(i, layers[i], mut spec)
+        layers[i].tile = spec.layers[i].geom is .Tile
+        if spec.layers[i].geom is .Text && spec.layers[i].stat is .None {
+            for j in 0..i { if layers[j].tile { layers[i].tile = true; layers[i].color = layers[j].color } }
+        }
         // Text placed like bars has to be split like them, or it would label the wrong places.
-        if spec.layers[i].geom is .Text && spec.layers[i].position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill) && layers[i].color is .None {
+        if spec.layers[i].geom is .Text && spec.layers[i].position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill) && layers[i].color is .None && spec.layers[i].set.color is .None {
             for j in 0..i { if spec.layers[j].geom is .Bar { layers[i].color = layers[j].color } }
         }
     }
@@ -105,7 +113,7 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
     let y = k.side(layers, spec, false)
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
     match (x, y) {
-        (.Some(x), .Some(y)) => Bound { columns: move k.columns, layers: move layers, x, y, grid: move grid }
+        (.Some(x), .Some(y)) => Bound { columns: move k.columns, layers: move layers, x, y, grid: move grid, worked: .None }
         _ => fail Problems { list: [Problem { code: "no_axes", at: "layers", message: "nothing here shows data, so the axes have no range", suggest: "add a `point`, `line` or `bar` layer" }] }
     }
 }
@@ -220,7 +228,15 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
         spec.layers[i].position = .Some(.Identity)
         return false
     }
-    if layer.geom is .Text && layer.stat is .None && layer.position is .None && u.label is .None && layer.set.label is .None {
+    if layer.geom is .Tile { return k.settle_tile(i, u, mut spec) }
+    let wordless = layer.geom is .Text && u.label is .None && layer.set.label is .None
+    // Text without words of its own shows the values of the tiles before it.
+    if wordless && layer.stat is .None { for j in 0..i { if spec.layers[j].geom is .Tile { return false } } }
+    if wordless && layer.stat is .Some(_) && layer.position is .None {
+        // Values worked out for bars go where the bars end.
+        for j in 0..i { if spec.layers[j].geom is .Bar { layer.position = spec.layers[j].position } }
+    }
+    if wordless && layer.stat is .None && layer.position is .None {
         // Text without words of its own labels the bars before it.
         for j in 0..i {
             if spec.layers[j].geom is .Bar {
@@ -284,6 +300,29 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
     false
 }
 
+priv fn Binder.settle_tile(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
+    let at = "layers[$i]"
+    let stat = spec.layers[i].stat ?? if u.color is .None { .Count } else { .Identity }
+    spec.layers[i].stat = .Some(stat)
+    spec.layers[i].position = .Some(.Identity)
+    for (channel, column) in [("x", u.x), ("y", u.y)] {
+        if column is .Some(c) {
+            if k.columns[c].meaning.is_names() { continue }
+            let name = k.columns[c].name.clone()
+            k.add(Problem { code: "wrong_meaning", at: "aes.$channel", message: "tiles need names on both axes, and `$name` holds ${if k.columns[c].meaning.is_time() { "dates" } else { "numbers" }}", suggest: if k.columns[c].meaning.is_time() { "set `fields.$name` to `month` or `weekday`" } else { "set `fields.$name` to `category`" } })
+        } else { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `tile` needs both `x` and `y`", suggest: "one of ${listed(k.table.names)}" }) }
+    }
+    if stat is .Count {
+        if u.color is .Some(_) { k.add(Problem { code: "not_for_stat", at: "$at.stat", message: "`count` counts rows, so tiles with it have no `color` column", suggest: "remove `color`, or set `stat` to `sum` or `mean`" }) }
+    } else if u.color is .Some(c) {
+        if !(stat is .Identity) && !k.columns[c].meaning.is_numeric() {
+            let name = k.columns[c].name.clone()
+            k.add(Problem { code: "wrong_meaning", at: "aes.color", message: "`$name` doesn't hold numbers, so it has no ${name_of(stat)}", suggest: "remove `color` to count rows" })
+        }
+    } else { k.add(Problem { code: "missing_key", at: "aes.color", message: "a `tile` with the `${name_of(stat)}` stat needs a number column as `color`", suggest: "one of ${listed(k.table.names)}" }) }
+    false
+}
+
 /// All layers share one color scale and one size scale.
 priv fn Binder.one_scale(mut k: Binder, layers: Vec<Uses>, channel: str, columns: Vec<Option<u64>>) {
     let first: Option<u64> = .None
@@ -313,6 +352,7 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
             k.add(Problem { code: "color_by_id", at: "aes.color", message: "`$name` looks like an identifier, so every row would get its own color", suggest: "color by a category, or set `fields.$name` to `category`" })
         }
         let layer = spec.layers[i].clone()
+        if layers[i].tile { continue }
         let splits = layer.geom is .Line || !(layer.stat is .Some(.Identity))
         if splits && !meaning.is_names() {
             k.add(Problem { code: "wrong_meaning", at: "aes.color", message: "`$name` holds ${if meaning.is_time() { "times" } else { "numbers" }}, and each `${name_of(layer.geom)}` has one color", suggest: "set `fields.$name` to `category`, or use `aes.group` for lines" })
@@ -321,6 +361,7 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
     let scale = spec.scales.color.clone()
     let picked: Option<u64> = .None
     for u in layers { if u.color is .Some(c) { picked = .Some(c) } }
+    if picked is .None { for u in layers { if u.tile { return } } }
     let c = picked ?? return if scale != (ColorScale { values: Map.new() }) { k.add(Problem { code: "unused_channel", at: "scales.color", message: "no layer has a color column", suggest: "add `aes.color`" }) }
     let (name, levels, names) = (k.columns[c].name.clone(), k.columns[c].levels.clone(), k.columns[c].meaning.is_names())
     for level in scale.values.keys() {

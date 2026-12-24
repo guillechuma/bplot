@@ -8,9 +8,9 @@
 <line x1="68.01" y1="84.95" x2="700" y2="84.95" stroke="#e8eaee" stroke-width="1"/>
 <text x="60.01" y="89.31" font-size="12" text-anchor="end" fill="#5b6573">80</text>
 <line x1="83.8" y1="20" x2="83.8" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
-<text x="83.8" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">2000</text>
+<text x="83.8" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">2,000</text>
 <line x1="226.91" y1="20" x2="226.91" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
-<text x="226.91" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">5000</text>
+<text x="226.91" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">5,000</text>
 <line x1="335.17" y1="20" x2="335.17" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
 <text x="335.17" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">10,000</text>
 <line x1="443.43" y1="20" x2="443.43" y2="383.34" stroke="#e8eaee" stroke-width="1"/>

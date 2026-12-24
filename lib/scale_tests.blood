@@ -15,7 +15,7 @@ test "ticks are round and labels suit the meaning" {
     assert between(0.0, 0.5, .Linear, .Fraction) == "0% 10% 20% 30% 40% 50%"
     assert between(1998.0, 2003.0, .Linear, .Year) == "1998 1999 2000 2001 2002 2003"
     assert between(0.0, 2.0, .Linear, .Count) == "0 1 2"
-    assert between(1.0, 100000.0, .Log, .Number) == "1 10 100 1000 10,000 100,000"
+    assert between(1.0, 100000.0, .Log, .Number) == "1 10 100 1,000 10,000 100,000"
     assert between(2.0, 100.0, .Log, .Number) == "2 5 10 20 50 100"
     assert between(0.000000001, 1.0, .Log, .Number) == "10⁻⁸ 10⁻⁶ 10⁻⁴ 10⁻² 10⁰"
     assert between(42.0, 48.0, .Log, .Number) == "42 43 44 45 46 47 48"

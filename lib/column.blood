@@ -301,8 +301,11 @@ priv const UNITS: [str; 26] = [
 priv fn unit_in_name(name: str) -> str {
     let words = name_words(name)
     if words.len() < 2 { return "" }
-    let last = words[words.len() - 1]
+    let last = words[words.len() - 1].clone()
     for unit in UNITS { if last == unit { return unit.clone() } }
+    let heat = for w in words { if std.text.ascii_lower_str(w).starts_with("temp") { break true } } else { false }
+    if heat && (last == "c" || last == "C") { return "°C" }
+    if heat && (last == "f" || last == "F") { return "°F" }
     ""
 }
 
@@ -327,7 +330,7 @@ priv const SHORT_FORMS: [str; 14] = ["gdp", "usd", "eur", "gbp", "bmi", "dna", "
 /// A column as people write it: `body_mass_g` is `Body mass (g)`, and `GDP` stays `GDP`.
 pub fn title_for(name: str, unit: str) -> str {
     let words = name_words(name)
-    if words.len() > 1 && words[words.len() - 1] == unit { words.truncate(words.len() - 1) }
+    if words.len() > 1 && std.text.ascii_lower_str(words[words.len() - 1]) == std.text.ascii_lower_str(unit.replace("°", "")) { words.truncate(words.len() - 1) }
     for i in 0..words.len() {
         let bytes: [u8] = words[i]
         let acronym = bytes.len() > 1 && std.text.is_ascii_upper(bytes[1])

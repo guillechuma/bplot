@@ -18,7 +18,7 @@ Files can be joined and filtered with SQL first:
 bplot draw sales.csv --query "SELECT * FROM data WHERE quarter = 'Q4'" --geom bar --x product --y revenue
 ```
 
-It draws points, lines, bars, histograms, reference lines and text, in one plot or in panels. The
+It draws points, lines, bars, histograms, heatmaps, reference lines and text, in one plot or in panels. The
 [examples](examples) show what each looks like with its spec.
 
 Every plot comes with a report of what was drawn, what was dropped and what was guessed. Mistakes in a

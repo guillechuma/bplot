@@ -11,7 +11,8 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
         let layer = spec.layers[i].clone()
         let opacity = layer.set.opacity ?? 1.0
         let constant: Option<u32> = if layer.set.color is .Some(name) { read_color(name) } else { .None }
-        let (hidden, unsaid, cut): (f64, u64, u64) = (0.0, 0, 0)
+        let (hidden, cut): (f64, u64) = (0.0, 0)
+        let unsaid: Vec<u64> = []
         match layer.geom {
             .Point => hidden = draw_points(art, art.marks[i], f, layer, constant, mut shapes)
             .Line => cut = draw_lines(art.palette, art.marks[i], f, layer, constant, mut shapes)
@@ -19,15 +20,16 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
                 if last_bar == .Some(i) { draw_zero(f, bars_up, bars_flat, mut shapes) }
             }
+            .Tile => draw_tiles(art.palette, art.marks[i], f, opacity, mut shapes)
             .Rule => cut = draw_rule(b, layer, f, faded(constant ?? RULE, opacity), mut shapes, mut labels)
             .Text => {
                 let own_color = if layer.aes is .Some(a) { a.color is .Some(_) } else { false }
                 let over_points = for l in spec.layers { if l.geom is .Point { break true } } else { false }
-                unsaid = draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, over_points, mut boxes, mut shapes)
+                unsaid = draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, over_points, b.layers[i].tile, mut boxes, mut shapes)
             }
         }
         out.hidden.push(hidden)
-        out.unsaid.push(unsaid)
+        out.unsaid.push(move unsaid)
         out.cut.push(cut)
     }
     for l in move labels { shapes.push(move l) }
@@ -217,6 +219,19 @@ priv fn draw_bars(palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool
     cut
 }
 
+// ---- Tiles
+
+/// Fills the place of each pair of names, with a thin gap between neighbors.
+priv fn draw_tiles(palette: Palette, m: Marks, f: Frame, opacity: f64, mut shapes: Vec<Shape>) {
+    let gap = if f.panels[0].w / (f.x.hi - f.x.lo) > 8.0 && f.panels[0].h / (f.y.hi - f.y.lo) > 8.0 { 1.0 } else { 0.0 }
+    for i in 0..m.x.len() {
+        let a = f.at(m.panel_of(i), m.x[i] - 0.5, m.y[i] - 0.5)
+        let b = f.at(m.panel_of(i), m.x[i] + 0.5, m.y[i] + 0.5)
+        let (x, y) = (a.0.min(b.0), a.1.min(b.1))
+        shapes.push(.Rect { x: x + gap / 2.0, y: y + gap / 2.0, w: (a.0 - b.0).abs() - gap, h: (a.1 - b.1).abs() - gap, fill: faded(palette.of(m.color[i]), opacity) })
+    }
+}
+
 // ---- Rules
 
 /// Draws a straight line across every panel. Returns 1 when its place is outside the axis.
@@ -258,16 +273,16 @@ priv fn ink_on(fill: u32) -> u32 {
     if 0.299 * r + 0.587 * g + 0.114 * b > 150.0 { INK } else { WHITE }
 }
 
-/// Draws words where they don't cover other words. Returns how many had to be left out.
+/// Draws words where they don't cover other words. Returns the marks whose words were left out.
 priv fn draw_words(
-    palette: Palette, m: Marks, f: Frame, sizes: Sizes, layer: Layer, flat: bool, constant: Option<u32>, own_color: bool, over_points: bool
+    palette: Palette, m: Marks, f: Frame, sizes: Sizes, layer: Layer, flat: bool, constant: Option<u32>, own_color: bool, over_points: bool, on_tiles: bool
     mut boxes: Vec<Panel>, mut shapes: Vec<Shape>
-) -> u64 {
+) -> Vec<u64> {
     let size = layer.set.size ?? TICK
     let tall = size * font.CAP_HEIGHT
     let opacity = layer.set.opacity ?? 1.0
     let tight = squeeze(f, flat)
-    let unsaid: u64 = 0
+    let unsaid: Vec<u64> = []
     for i in 0..m.words.len() {
         if m.words[i] == "" { continue }
         let wide = font.text_width(m.words[i], size, .Regular)
@@ -278,15 +293,16 @@ priv fn draw_words(
             let (x0, y0, x1, y1) = bar_box(m, i, f, flat, tight)
             let within = layer.position is .Some(.Fill) || (layer.position is .Some(.Stack) && m.split_bars)
             if within {
-                if x1 - x0 < wide + 4.0 || y1 - y0 < tall + 4.0 { unsaid += 1; continue }
+                if x1 - x0 < wide + 4.0 || y1 - y0 < tall + 4.0 { unsaid.push(i); continue }
                 spots.push(((x0 + x1) / 2.0, (y0 + y1) / 2.0))
                 if constant is .None && !own_color { color = ink_on(palette.of(m.color[i])) }
             } else if flat { spots.push((if m.to[i] >= 0.0 { x1 + 6.0 + wide / 2.0 } else { x0 - 6.0 - wide / 2.0 }, (y0 + y1) / 2.0)) }
             else { spots.push(((x0 + x1) / 2.0, if m.to[i] >= 0.0 { y0 - 5.0 - tall / 2.0 } else { y1 + 5.0 + tall / 2.0 })) }
         } else {
-            if m.x[i].is_nan() || m.y[i].is_nan() || !f.x.contains(m.x[i]) || !f.y.contains(m.y[i]) { unsaid += 1; continue }
+            if m.x[i].is_nan() || m.y[i].is_nan() || !f.x.contains(m.x[i]) || !f.y.contains(m.y[i]) { unsaid.push(i); continue }
             let (x, y) = f.at(m.panel_of(i), m.x[i], m.y[i])
             let r = if m.size.len() > 0 && !m.size[i].is_nan() { sizes.radius(m.size[i]) } else { 4.0 }
+            if on_tiles && constant is .None { color = ink_on(palette.of(m.color[i])) }
             let gap = if over_points { r + 3.0 + tall / 2.0 } else { 0.0 }
             spots.push((x, y - gap))
             if over_points { spots.push((x, y + gap)); spots.push((x + r + 4.0 + wide / 2.0, y)); spots.push((x - r - 4.0 - wide / 2.0, y)) }
@@ -299,7 +315,7 @@ priv fn draw_words(
         if found is .Some(spot) {
             boxes.push(spot)
             shapes.push(.Text { x: spot.x + wide / 2.0, y: spot.y + tall, text: m.words[i].clone(), size, weight: .Regular, align: .Middle, angle: 0.0, color: faded(color, opacity) })
-        } else { unsaid += 1 }
+        } else { unsaid.push(i) }
     }
     unsaid
 }

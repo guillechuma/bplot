@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="310" viewBox="0 0 720 310" role="img" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title>Product by Revenue</title>
+<rect width="720" height="310" fill="#ffffff"/>
+<text x="110.79" y="79.09" font-size="12" text-anchor="end" fill="#5b6573">Chairs</text>
+<text x="110.79" y="116.98" font-size="12" text-anchor="end" fill="#5b6573">Desk lamps</text>
+<text x="110.79" y="154.86" font-size="12" text-anchor="end" fill="#5b6573">Notebooks</text>
+<text x="110.79" y="192.75" font-size="12" text-anchor="end" fill="#5b6573">Bags</text>
+<text x="110.79" y="230.63" font-size="12" text-anchor="end" fill="#5b6573">Pens</text>
+<line x1="118.79" y1="52" x2="118.79" y2="249" stroke="#e8eaee" stroke-width="1"/>
+<text x="118.79" y="265.72" font-size="12" text-anchor="middle" fill="#5b6573">0</text>
+<line x1="242.11" y1="52" x2="242.11" y2="249" stroke="#e8eaee" stroke-width="1"/>
+<text x="242.11" y="265.72" font-size="12" text-anchor="middle" fill="#5b6573">100</text>
+<line x1="365.43" y1="52" x2="365.43" y2="249" stroke="#e8eaee" stroke-width="1"/>
+<text x="365.43" y="265.72" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
+<line x1="488.75" y1="52" x2="488.75" y2="249" stroke="#e8eaee" stroke-width="1"/>
+<text x="488.75" y="265.72" font-size="12" text-anchor="middle" fill="#5b6573">300</text>
+<line x1="612.07" y1="52" x2="612.07" y2="249" stroke="#e8eaee" stroke-width="1"/>
+<text x="612.07" y="265.72" font-size="12" text-anchor="middle" fill="#5b6573">400</text>
+<text x="409.39" y="288" font-size="13" text-anchor="middle" fill="#1f2937">Revenue</text>
+<text x="30.4" y="150.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 150.5)" fill="#1f2937">Product</text>
+<rect x="118.79" y="60.33" width="147.86" height="28.79" fill="#0072b2"/>
+<rect x="267.65" y="60.33" width="148.46" height="28.79" fill="#e69f00"/>
+<rect x="417.11" y="60.33" width="146.61" height="28.79" fill="#009e73"/>
+<rect x="564.72" y="60.33" width="77.68" height="28.79" fill="#cc79a7"/>
+<rect x="118.79" y="98.22" width="72.39" height="28.79" fill="#0072b2"/>
+<rect x="192.18" y="98.22" width="67.81" height="28.79" fill="#e69f00"/>
+<rect x="260.99" y="98.22" width="88.16" height="28.79" fill="#009e73"/>
+<rect x="350.15" y="98.22" width="100.62" height="28.79" fill="#cc79a7"/>
+<rect x="118.79" y="136.1" width="49.08" height="28.79" fill="#0072b2"/>
+<rect x="168.87" y="136.1" width="65.35" height="28.79" fill="#e69f00"/>
+<rect x="235.22" y="136.1" width="33.65" height="28.79" fill="#009e73"/>
+<rect x="269.87" y="136.1" width="63.87" height="28.79" fill="#cc79a7"/>
+<rect x="118.79" y="173.99" width="31.32" height="28.79" fill="#0072b2"/>
+<rect x="151.11" y="173.99" width="43.52" height="28.79" fill="#e69f00"/>
+<rect x="195.63" y="173.99" width="36.86" height="28.79" fill="#009e73"/>
+<rect x="233.49" y="173.99" width="42.16" height="28.79" fill="#cc79a7"/>
+<rect x="118.79" y="211.87" width="27.25" height="28.79" fill="#0072b2"/>
+<rect x="147.04" y="211.87" width="35.63" height="28.79" fill="#e69f00"/>
+<rect x="183.67" y="211.87" width="32.17" height="28.79" fill="#009e73"/>
+<rect x="216.84" y="211.87" width="30.57" height="28.79" fill="#cc79a7"/>
+<line x1="118.79" y1="52" x2="118.79" y2="249" stroke="#9aa3af" stroke-width="1"/>
+<text x="192.72" y="79.09" font-size="12" text-anchor="middle" fill="#ffffff">119.9</text>
+<text x="341.38" y="79.09" font-size="12" text-anchor="middle" fill="#1f2937">121.2</text>
+<text x="489.92" y="79.09" font-size="12" text-anchor="middle" fill="#ffffff">119.7</text>
+<text x="603.06" y="79.09" font-size="12" text-anchor="middle" fill="#1f2937">63.8</text>
+<text x="154.98" y="116.98" font-size="12" text-anchor="middle" fill="#ffffff">58.7</text>
+<text x="225.58" y="116.98" font-size="12" text-anchor="middle" fill="#1f2937">55.8</text>
+<text x="304.57" y="116.98" font-size="12" text-anchor="middle" fill="#ffffff">72.3</text>
+<text x="399.96" y="116.98" font-size="12" text-anchor="middle" fill="#1f2937">82.4</text>
+<text x="143.33" y="154.86" font-size="12" text-anchor="middle" fill="#ffffff">39.8</text>
+<text x="201.04" y="154.86" font-size="12" text-anchor="middle" fill="#1f2937">53.8</text>
+<text x="251.54" y="154.86" font-size="12" text-anchor="middle" fill="#ffffff">28.1</text>
+<text x="301.3" y="154.86" font-size="12" text-anchor="middle" fill="#1f2937">52.6</text>
+<text x="134.45" y="192.75" font-size="12" text-anchor="middle" fill="#ffffff">25.4</text>
+<text x="172.37" y="192.75" font-size="12" text-anchor="middle" fill="#1f2937">36.1</text>
+<text x="213.56" y="192.75" font-size="12" text-anchor="middle" fill="#ffffff">30.7</text>
+<text x="254.07" y="192.75" font-size="12" text-anchor="middle" fill="#1f2937">35</text>
+<text x="132.42" y="230.63" font-size="12" text-anchor="middle" fill="#ffffff">22.1</text>
+<text x="164.36" y="230.63" font-size="12" text-anchor="middle" fill="#1f2937">29.7</text>
+<text x="199.25" y="230.63" font-size="12" text-anchor="middle" fill="#ffffff">26.9</text>
+<text x="231.63" y="230.63" font-size="12" text-anchor="middle" fill="#1f2937">25.6</text>
+<text x="665.26" y="79.09" font-size="12" text-anchor="middle" fill="#1f2937">424.6</text>
+<text x="473.25" y="116.98" font-size="12" text-anchor="middle" fill="#1f2937">269.2</text>
+<text x="354.88" y="154.86" font-size="12" text-anchor="middle" fill="#1f2937">174.3</text>
+<text x="296.53" y="192.75" font-size="12" text-anchor="middle" fill="#1f2937">127.2</text>
+<text x="268.95" y="230.63" font-size="12" text-anchor="middle" fill="#1f2937">104.3</text>
+<text x="20" y="34.73" font-size="13" font-weight="600" fill="#1f2937">Quarter</text>
+<rect x="84.07" y="24.5" width="11" height="11" fill="#0072b2"/>
+<text x="102.07" y="34.36" font-size="12" fill="#1f2937">Q1</text>
+<rect x="132.13" y="24.5" width="11" height="11" fill="#e69f00"/>
+<text x="150.13" y="34.36" font-size="12" fill="#1f2937">Q2</text>
+<rect x="182.62" y="24.5" width="11" height="11" fill="#009e73"/>
+<text x="200.62" y="34.36" font-size="12" fill="#1f2937">Q3</text>
+<rect x="233.21" y="24.5" width="11" height="11" fill="#cc79a7"/>
+<text x="251.21" y="34.36" font-size="12" fill="#1f2937">Q4</text>
+</svg>

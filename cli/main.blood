@@ -33,6 +33,13 @@ pub enum Bplot {
     }
     /// Draw a plot and report what it shows.
     Draw(DrawArgs)
+    /// Change parts of a spec, such as `labels.title="New title"`. Checks the result.
+    Edit {
+        @cli.Command(positional: true, value_name: "SPEC", help: "JSON spec, or - for standard input") spec: str
+        @cli.Command(positional: true, value_name: "PATH=VALUE", help: "What to change, such as layers[0].set.size=3. Without a value, the key is removed. layers[+]={...} adds a layer") changes: Vec<str>
+        @cli.Command(short: "w", help: "Write the file instead of printing the changed spec") write: bool
+        @cli.Command(help: "Print JSON") json: bool
+    }
     /// Explain how to use bplot. Agents should read this first.
     Guide {
         @cli.Command(positional: true, value_name: "TOPIC", help: "start, keys or recipes", default: "start") topic: Topic
@@ -75,6 +82,7 @@ pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
         .Describe { json, .. } => json
         .Check { json, .. } => json
         .Draw(d) => d.json
+        .Edit { json, .. } => json
         .Guide { json, .. } => json
         .Schema => true
     }
@@ -104,6 +112,12 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
             if resolved { std.json.encode_pretty(plot.resolved) } else if json { std.json.encode(plot.report) } else { report_text(plot.report) }
         }
         .Draw(d) => draw(d, json)?
+        .Edit { spec, changes, write, .. } => {
+            let text = edited(std.text.from_utf8_lossy(read(spec)?), changes)?
+            if !write || spec == "-" { return text }
+            save(spec, std.bytes.of_str("$text\n"), "SPEC")?
+            if json { "{\"ok\":true,\"output\":${std.json.encode(spec)}}" } else { "wrote $spec" }
+        }
         .Guide { topic, json: as_json } => if as_json && topic is .Recipes { recipes_json() } else { guide(topic) }
         .Schema => bplot.schema()
     }
@@ -123,9 +137,7 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
     let image: Vec<u8> = if svg { plot.scene.to_svg().view_of().to_vec() } else {
         try { plot.scene.to_png()? } catch { _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }) }
     }
-    try { std.sys.Fs.write(d.output, image)? } catch {
-        _ => fail only(bplot.Problem { code: "cannot_write", at: "--output", message: "can't write `${d.output}`", suggest: "check that the folder exists and is writable" })
-    }
+    save(d.output, image, "--output")?
     plot.report.output = d.output.clone()
     if json { std.json.encode(plot.report) } else { report_text(plot.report) }
 }
@@ -160,6 +172,12 @@ priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { b
     try {
         if path == "-" { std.sys.Stdio.read_all_bytes(1 << 32)?.view_of().to_vec() } else { std.sys.Fs.read(path)? }
     } catch { _ => fail only(bplot.Problem { code: "cannot_read", message: "can't read `$path`", suggest: "check the path and its permissions" }) }
+}
+
+priv fn save(path: str, bytes: Vec<u8>, at: str) needs { std.sys.Fs } fails { bplot.Problems } {
+    try { std.sys.Fs.write(path, bytes)? } catch {
+        _ => fail only(bplot.Problem { code: "cannot_write", at: at.clone(), message: "can't write `$path`", suggest: "check that the folder exists and is writable" })
+    }
 }
 
 /// A spec and the folder it is in, because its data path is relative to that folder.
