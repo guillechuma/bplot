@@ -1,0 +1,31 @@
+{
+  "data": "sales.csv",
+  "query": "SELECT product, sum(revenue) AS revenue FROM data GROUP BY 1",
+  "facts": {
+    "best": "SELECT product, revenue, 1.0 * revenue / (SELECT sum(revenue) FROM plotted) AS share FROM plotted ORDER BY revenue DESC LIMIT 1",
+    "total": "SELECT sum(revenue) FROM data"
+  },
+  "aes": {
+    "x": "revenue",
+    "y": "product"
+  },
+  "layers": [
+    {
+      "geom": "bar"
+    },
+    {
+      "geom": "text"
+    }
+  ],
+  "scales": {
+    "y": {
+      "sort": "descending"
+    }
+  },
+  "labels": {
+    "title": "{best.product} bring in {best.share:.0%} of revenue",
+    "subtitle": "{best.revenue:.0f} of {total:,.0f} in four quarters",
+    "x": "Revenue",
+    "y": ""
+  }
+}

@@ -33,7 +33,8 @@ pub fn Showing.load(mut s: Showing) needs { std.sys.Fs, std.sys.Stdio, std.sys.C
     s.seen = s.read.clone()
     try {
         let plot = bplot_cli.open_plot(s.file)?
-        s.title = if plot.resolved.labels.title == "" { s.file.clone() } else { plot.resolved.labels.title.clone() }
+        let title = if plot.report.labels is .Some(said) { said.title.clone() } else { plot.resolved.labels.title.clone() }
+        s.title = if title == "" { s.file.clone() } else { title }
         s.paper = plot.scene.paper
         s.scene = .Some(move plot.scene)
         s.problems = []

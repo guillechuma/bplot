@@ -1,0 +1,127 @@
+/// Numbers and names that the data fills into titles, such as `{best.revenue:,.0f}`.
+namespace bplot
+
+/// One answer to a spec's `facts`. When a fact has several columns, its name is `best.revenue`.
+@derive(Eq, Show, std.Json)
+pub struct Fact {
+    pub name: str
+    pub value: std.json.Value
+}
+
+/// The titles as they are drawn, with the facts in them.
+@derive(Eq, Show, std.Json)
+pub struct Said {
+    @std.Json(omit_empty) pub title: str = ""
+    @std.Json(omit_empty) pub subtitle: str = ""
+    @std.Json(omit_empty) pub caption: str = ""
+}
+
+/// The labels of `spec` with `facts` in place of names in braces, and what a reader should know about it.
+priv fn filled(spec: Spec, facts: Vec<Fact>) -> (Labels, Vec<Problem>) fails { Problems } {
+    let labels = spec.labels.clone()
+    let warnings: Vec<Problem> = []
+    if spec.facts.is_empty() {
+        for (at, text) in [("title", labels.title.clone()), ("subtitle", labels.subtitle.clone()), ("caption", labels.caption.clone())] {
+            let name = braced_name(text)
+            if name != "" { warnings.push(Problem { code: "no_facts", at: "labels.$at", message: "`{$name}` is drawn as it is, because the spec has no `facts`", suggest: "\"facts\": {\"$name\": \"SELECT ...\"}" }) }
+        }
+        return (labels, warnings)
+    }
+    if facts.len() == 0 { fail Problems { list: [Problem { code: "facts_not_read", at: "facts", message: "the SQL of the facts wasn't run" }] } }
+    let used: Vec<str> = []
+    let problems: Vec<Problem> = []
+    labels.title = with_facts(labels.title, "labels.title", facts, mut used, mut problems)
+    labels.subtitle = with_facts(labels.subtitle, "labels.subtitle", facts, mut used, mut problems)
+    labels.caption = with_facts(labels.caption, "labels.caption", facts, mut used, mut problems)
+    let others: Vec<(str, str)> = [("labels.x", labels.x.clone() ?? ""), ("labels.y", labels.y.clone() ?? ""), ("labels.color", labels.color.clone() ?? ""), ("labels.size", labels.size.clone() ?? ""), ("labels.shape", labels.shape.clone() ?? "")]
+    for i in 0..spec.layers.len() { others.push(("layers[$i].set.label", spec.layers[i].set.label.clone() ?? "")) }
+    for name in spec.facts.keys() {
+        for (at, text) in others {
+            if text.contains("{$name}") || text.contains("{$name.") || text.contains("{$name:") {
+                problems.push(Problem { code: "fact_not_here", at: at.clone(), message: "facts only go in `labels.title`, `labels.subtitle` and `labels.caption`", suggest: "for a number at each mark, add a `text` layer" })
+                used.push(name.clone())
+            }
+        }
+        if !used.contains(name) { warnings.push(Problem { code: "unused_fact", at: "facts.$name", message: "no title, subtitle or caption uses this fact", suggest: "write `{$name}` in one, or remove it" }) }
+    }
+    if problems.len() > 0 { fail Problems { list: problems } }
+    (labels, warnings)
+}
+
+/// `text` with each `{name}` or `{name:,.1f}` replaced. `{{` and `}}` stand for the braces themselves.
+priv fn with_facts(text: str, at: str, facts: Vec<Fact>, mut used: Vec<str>, mut problems: Vec<Problem>) -> str {
+    let b: [u8] = text
+    let out = ""
+    let i: u64 = 0
+    while i < b.len() {
+        let start = i
+        while i < b.len() && b[i] != '{' && b[i] != '}' { i += 1 }
+        out.push(text[start..i])
+        if i == b.len() { break }
+        let doubled = i + 1 < b.len() && b[i + 1] == b[i]
+        if doubled || b[i] == '}' {
+            out.push(text[i..i + 1])
+            i += if doubled { 2 } else { 1 }
+            continue
+        }
+        let rest = text[i..text.len()]
+        let close = rest.find("}") ?? {
+            problems.push(Problem { code: "open_brace", at: at.clone(), message: "`$rest` has no closing `}`", suggest: "for a brace in a title, write `{{`" })
+            return out
+        }
+        let inside = rest[1..close]
+        let colon = inside.find(":") ?? inside.len()
+        let name = inside[0..colon].trim().clone()
+        used.push(name[0..name.find(".") ?? name.len()].clone())
+        out.push(fact_words(name, if colon < inside.len() { inside[colon + 1..inside.len()].clone() } else { "" }, at, facts, mut problems))
+        i += close + 1
+    }
+    out
+}
+
+/// One fact as words. `form` is what follows the colon.
+priv fn fact_words(name: str, form: str, at: str, facts: Vec<Fact>, mut problems: Vec<Problem>) -> str {
+    for f in facts {
+        if f.name != name { continue }
+        let format = read_format("{:$form}") ?? {
+            problems.push(Problem { code: "bad_format", at: at.clone(), message: "`{$name:$form}` has a format that can't be read. After the colon goes what the number needs: `,` for commas, `.2f` for two decimals, `.0%` for 0.15 as 15%, `s` for 1.5M, and `+` for plus signs", suggest: "{$name:,.1f}" })
+            return ""
+        }
+        if f.value.as_str() is .Some(words) {
+            if form != "" { problems.push(Problem { code: "bad_format", at: at.clone(), message: "`$name` is the text `$words`, so it can't have the number format `$form`", suggest: "{$name}" }) }
+            return words
+        }
+        return format.texts([f.value.as_f64() ?? 0.0], false)[0].clone()
+    }
+    let names: Vec<str> = [f.name.clone() for f in facts]
+    let parts: Vec<str> = ["`{$n}`" for n in names if n.starts_with("$name.")]
+    problems.push(if parts.len() > 0 {
+        Problem { code: "unclear_name", at: at.clone(), message: "`$name` has several columns, so say which: ${std.text.join(parts, ", ")}" }
+    } else {
+        let near = closest(name, names)
+        Problem { code: "unknown_name", at: at.clone(), message: "there is no fact `$name`. There ${if names.len() == 1 { "is" } else { "are" }} ${std.text.join(["`$n`" for n in names], ", ")}. For a brace in a title, write `{{`", suggest: if near == "" { "" } else { "{$near}" } }
+    })
+    ""
+}
+
+/// The first `{name}` in `text` that looks like a fact, or `""`. Braces in formulas, as in `x^{n}`, don't.
+priv fn braced_name(text: str) -> str {
+    let b: [u8] = text
+    for i in 0..b.len() {
+        if b[i] != '{' || i > 0 && (b[i - 1] == '^' || b[i - 1] == '_' || b[i - 1] == '}' || is_letter(b[i - 1])) { continue }
+        let rest = text[i + 1..text.len()]
+        let inside = rest[0..rest.find("}") ?? continue]
+        let whole = inside[0..inside.find(":") ?? inside.len()]
+        if is_fact_name(whole[0..whole.find(".") ?? whole.len()]) { return whole.clone() }
+    }
+    ""
+}
+
+/// Letters, digits and `_`, starting with a letter, so that `.` and `:` can follow.
+priv fn is_fact_name(name: str) -> bool {
+    let b: [u8] = name
+    if b.len() == 0 || !is_letter(b[0]) { return false }
+    for c in b { if !(is_letter(c) || c == '_' || c >= '0' && c <= '9') { break false } } else { true }
+}
+
+priv fn is_letter(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }

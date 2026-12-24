@@ -152,6 +152,7 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
         .Describe { file, query, rows, .. } => {
             let (spec, base) = if file.ends_with(".json") { load_spec(file)? } else { (bplot.Spec.new(file), "") }
             if query is .Some(sql) { spec.query = checked(sql)? }
+            spec.facts = Map.new()
             let table = load_data(spec, base)?.table
             let found = table.describe()
             found.first = table.head(rows)
@@ -195,9 +196,7 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
     if !svg && !pdf && !d.output.ends_with(".png") {
         fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png, .svg or .pdf", suggest: if d.output.ends_with(".eps") { "${d.output[0..d.output.len() - 4]}.pdf" } else { "plot.png" } })
     }
-    let data = load_data(spec, base)?
-    let plot = bplot.draw(themed(spec, base)?, data.table)?
-    plot.report.tables = data.rows
+    let plot = plot_from(spec, base)?
     let image: Vec<u8> = {
         try { if svg { plot.scene.to_svg()?.view_of().to_vec() } else if pdf { plot.scene.to_pdf()? } else { plot.scene.to_png()? } } catch { _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }) }
     }
@@ -346,23 +345,36 @@ priv fn load_spec(path: str) -> (bplot.Spec, str) needs { std.sys.Fs, std.sys.St
     (bplot.Spec.parse(text)?, path[0..folder_end].clone())
 }
 
-/// The rows to plot, and how many rows each file had when a query made them.
+/// The plot of a spec whose paths start at `base`.
+priv fn plot_from(spec: bplot.Spec, base: str) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+    let data = load_data(spec, base)?
+    let plot = bplot.draw(themed(spec, base)?, data.table, data.facts)?
+    plot.report.tables = data.rows
+    for w in data.warnings { plot.report.warnings.push(w.clone()) }
+    move plot
+}
+
+/// The rows to plot, the answers to the facts, and how many rows each file had when a query made the rows.
 struct Loaded {
     table: bplot.Table
     rows: Map<str, u64>
+    facts: Vec<bplot.Fact> = []
+    warnings: Vec<bplot.Problem> = []
 }
 
-/// Reads a spec's files, and runs its query if it has one.
+/// Reads a spec's files, and runs its query and facts if it has them.
 priv fn load_data(spec: bplot.Spec, base: str) -> Loaded needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let rows: Map<str, u64> = Map.new()
     let sources: Vec<Source> = []
     for (name, path) in spec.files() {
         let table = load_table(path, base)?
-        if spec.query == "" { return Loaded { table: move table, rows } }
-        rows.insert(name.clone(), table.rows)
+        if spec.query == "" && spec.facts.is_empty() { return Loaded { table: move table, rows } }
+        if spec.query != "" { rows.insert(name.clone(), table.rows) }
         sources.push(Source { name: name.clone(), table: move table })
     }
-    Loaded { table: run_query(spec.query, sources)?, rows }
+    let asked = ask(spec.query, spec.facts, sources)?
+    if asked.table is .None { for s in move sources { let Source { table, .. } = move s; asked.table = .Some(move table) } }
+    Loaded { table: asked.table ?? fail only(not_a_select("query", [])), rows, facts: asked.facts, warnings: asked.warnings }
 }
 
 /// A path in a spec starts at the spec's folder.
@@ -400,6 +412,9 @@ priv fn report_text(r: bplot.Report) -> str {
         lines.push("query: ${std.text.join(read, ", ")}, ${r.rows.read} rows returned")
     }
     lines.push("${r.rows.drawn} of ${r.rows.read} rows drawn")
+    if r.labels is .Some(said) {
+        for (name, text) in [("title", said.title.clone()), ("subtitle", said.subtitle.clone()), ("caption", said.caption.clone())] { if text != "" { lines.push("  $name: ${text.replace("\n", " ")}") } }
+    }
     for s in r.scales {
         let range = if s.domain is .Some(ends) { "${end(ends[0])} to ${end(ends[1])}" } else if s.domains.len() > 0 { std.text.join(["${p.panel} ${end(p.domain[0])} to ${end(p.domain[1])}" for p in s.domains], ", ") } else { few(s.levels, s.levels.len()) }
         lines.push("  ${s.channel}: ${s.column}, $range")

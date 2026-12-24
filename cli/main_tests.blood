@@ -197,6 +197,62 @@ test "named files and --query reach the plot, and the report counts their rows" 
     }
 }
 
+/// What one fact finds in the two tables, next to the rows of `query`, or the problem's code and suggestion.
+priv fn found(sql: str, query: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+    let facts: Map<str, str> = Map.new()
+    facts.insert("f", sql.clone())
+    let a = try {
+        ask(query, facts, [
+            Source { name: "visits", table: bplot.Table.parse(std.bytes.of_str(VISITS)) ?? return "bad test data" }
+            Source { name: "cities", table: bplot.Table.parse(std.bytes.of_str(CITIES)) ?? return "bad test data" }
+        ])?
+    } catch { bplot.Problems { list } => return "${list[0].at} ${list[0].code}: ${list[0].suggest}" }
+    std.text.join(["${f.name}=${std.json.encode(f.value)}" for f in a.facts], " ")
+}
+
+test "a fact is one row of the files or of the query" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let query = "SELECT city, sum(n) AS total FROM visits GROUP BY 1"
+        assert found("SELECT count(*) FROM visits", "") == "f=4"
+        assert found("SELECT avg(n) AS a, max(day) AS b FROM visits", "") == "f.a=4.333333333333333 f.b=\"2024-02-02\""
+        assert found("SELECT city, total FROM Plotted ORDER BY total DESC LIMIT 1", query) == "f.city=\"Lima\" f.total=10"
+        assert found("SELECT zip FROM cities WHERE city = 'Oslo'", query) == "f=\"01234\""
+        for (sql, want) in [
+            ("SELECT city FROM visits", "facts.f many_rows"), ("SELECT city FROM visits WHERE n > 100", "facts.f no_rows"), ("SELECT max(n) FROM visits WHERE n > 100", "facts.f no_rows")
+            ("SELECT city, n FROM visits WHERE n IS NULL", "facts.f no_rows"), ("SELECT totl FROM plotted", "facts.f unknown_name: total"), ("DELETE FROM visits", "facts.f bad_sql")
+            ("SELECT 1; SELECT 2", "facts.f bad_sql"), ("SELECT n, n FROM visits LIMIT 1", "facts.f duplicate_column"), ("SELECT median(n) FROM visits", "facts.f bad_sql")
+        ] { assert found(sql, query).starts_with(want) }
+        assert !found("SELECT median(n) FROM visits", query).contains("stat")
+    }
+}
+
+test "facts reach the title, the report and a saved spec" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str("k,v,w\na,9,1\nb,10,2\nc,<5,3\n"))?
+        let spec = r#"{"data":"d.csv","facts":{"top":"SELECT max(w) FROM data"},"aes":{"x":"k","y":"w"},"layers":[{"geom":"bar"}],"labels":{"title":"Up to {top:.1f}"}}"#
+        std.sys.Fs.write("s.json", std.bytes.of_str(spec))?
+        let (code, out) = bplot_with(["check", "s.json"])?
+        assert code == 0 && out.contains(r#""labels":{"title":"Up to 3.0"},"facts":[{"name":"top","value":3}]"#) && !out.contains("tables") && !out.contains("warnings")
+        let (_, resolved) = bplot_with(["check", "s.json", "--resolved"])?
+        assert resolved.contains("Up to {top:.1f}") && resolved.contains("SELECT max(w)")
+        let (saved, _) = bplot_with(["draw", "s.json", "--save-spec", "again.json"])?
+        let (_, again) = bplot_with(["check", "again.json"])?
+        assert saved == 0 && again.contains("Up to 3.0")
+        let (described, _) = bplot_with(["describe", "s.json"])?
+        assert described == 0
+        // `v` holds a word, so SQL would say 9 is more than 10.
+        for (sql, warned) in [("SELECT max(v) FROM data", true), ("SELECT max(CAST(v AS REAL)) FROM data WHERE v <> '<5'", false)] {
+            std.sys.Fs.write("m.json", std.bytes.of_str(spec.replace("SELECT max(w) FROM data", sql).replace(":.1f", "")))?
+            let (_, mixed) = bplot_with(["check", "m.json"])?
+            assert mixed.contains("text_in_numbers") == warned
+        }
+        // With a query, a file can't have the name of its rows.
+        std.sys.Fs.write("t.json", std.bytes.of_str(r#"{"data":{"plotted":"d.csv"},"query":"SELECT k, w FROM plotted","facts":{"n":"SELECT count(*) FROM plotted"},"aes":{"x":"k","y":"w"},"layers":[{"geom":"bar"}],"labels":{"title":"{n}"}}"#))?
+        let (taken, why) = bplot_with(["check", "t.json"])?
+        assert taken == 1 && why.contains("taken_name")
+    }
+}
+
 // A property test can't use the database engine, so this makes its own random tables.
 test "selecting everything gives back the same cells" {
     let words = ["a", "it's", "two words", "x\"y", "p,q", "é", ""]

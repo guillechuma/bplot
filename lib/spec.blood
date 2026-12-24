@@ -208,6 +208,8 @@ pub struct Spec {
     pub data: std.json.Value
     /// SQL that makes the rows to plot. The caller runs it, because this package has no files.
     @std.Json(omit_empty) pub query: str = ""
+    /// SQL for each number or name that a title quotes as `{name}`. The caller runs these too. See [[Fact]].
+    @std.Json(omit_empty) pub facts: Map<str, str>
     pub fields: Map<str, Field>
     pub aes: Aes
     pub layers: Vec<Layer>
@@ -227,7 +229,7 @@ pub const SIZES: [(str, f64, f64); 3] = [("small", 480.0, 360.0), ("medium", 720
 
 pub fn Spec.new(data: str) -> Spec {
     Spec {
-        data: .Str { value: data.clone() }, fields: Map.new(), aes: Aes {}, layers: []
+        data: .Str { value: data.clone() }, facts: Map.new(), fields: Map.new(), aes: Aes {}, layers: []
         scales: Scales { x: Axis {}, y: Axis {}, color: ColorScale { values: Map.new(), dashed: [] } }
         labels: Labels {}, legend: .Right, theme: .Str { value: "light" }
     }
@@ -565,6 +567,20 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
         spec.query = sql
     } else if spec.data is .Object { .. } && root.get("query") is .None {
         r.problems.push(Problem { code: "missing_key", at: "query", message: "named files need a `query` that says how to use them", suggest: "SELECT * FROM ${quoted_first(spec)}" })
+    }
+    if root.get("facts") is .Some(node) {
+        if !node.is_object() {
+            r.problems.push(Problem { code: "wrong_type", at: "facts", message: "this must be an object with a `SELECT` for each name", suggest: "{\"top\": \"SELECT max(x) FROM data\"}" })
+        } else {
+            let each = node.fields()
+            while each.next(node) is .Some(field) {
+                let name = field.key_str()
+                let sql = r.text(node, "facts", name) ?? continue
+                if !is_fact_name(name) { r.problems.push(Problem { code: "bad_name", at: "facts", message: "`$name` can't be the name of a fact. Use letters, digits and `_`, and start with a letter" }) }
+                if sql.trim() == "" { r.problems.push(Problem { code: "empty_query", at: "facts.$name", message: "the SQL is empty", suggest: "SELECT max(x) FROM data" }) }
+                spec.facts.insert(name, sql)
+            }
+        }
     }
     if root.get("fields") is .Some(node) { r.fields(node, mut spec) }
     if root.get("aes") is .Some(node) { spec.aes = r.aes(node, "aes") }

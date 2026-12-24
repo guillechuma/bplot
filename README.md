@@ -6,7 +6,7 @@ Written in [Blood](https://github.com/anomalyco/blood).
 
 ![Visits in three cities over time, with a target at 200](examples/lines.png)
 
-[See the spec](examples/lines.json) · [Browse all 37 examples](examples/README.md) · [Build from source](#building)
+[See the spec](examples/lines.json) · [Browse all 38 examples](examples/README.md) · [Build from source](#building)
 
 ## Make your first chart
 
@@ -65,6 +65,18 @@ bplot draw examples/sales.csv --query "SELECT * FROM data WHERE quarter = 'Q4'" 
 
 For multiple files, [name the tables in the spec](examples/joined.json).
 Use `bplot describe examples/joined.json --rows 3` to inspect the query result.
+
+### Let the data write the numbers in a title
+
+A typed number can be wrong, or out of date after the next export. Name it under `facts`, with the SQL that finds it:
+
+```json
+"facts": {"best": "SELECT product, revenue FROM data ORDER BY revenue DESC LIMIT 1"},
+"labels": {"title": "{best.product} had the best quarter: {best.revenue:.0f}"}
+```
+
+bplot fills in the braces each time it draws, and lists the numbers before rounding in its report.
+[See a full spec](examples/headline.json).
 
 ## Find help
 

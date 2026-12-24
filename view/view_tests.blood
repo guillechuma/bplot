@@ -36,6 +36,11 @@ test "a broken spec keeps the last plot and says what is wrong, until it is mend
         assert s.title == "First" && s.size() == size && s.scene is .Some(_)
         write("p.json", SPEC)?
         assert !s.follow() && s.follow() && s.problems.len() == 0
+        // A title with a fact follows the data.
+        write("p.json", SPEC.replace("{\"data\"", "{\"facts\":{\"n\":\"SELECT count(*) FROM data\"},\"data\"").replace("First", "{n} rows"))?
+        assert !s.follow() && s.follow() && s.title.ends_with(" rows") && !s.title.contains("{")
+        write("p.json", SPEC)?
+        assert !s.follow() && s.follow() && s.title == "First"
         // Data that is gone and comes back.
         std.sys.Fs.remove("d.csv")?
         assert !s.follow() && s.follow() && s.problems.len() == 1

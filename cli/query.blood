@@ -10,29 +10,149 @@ struct Source {
 /// How many values go into the database at once.
 priv const BATCH: u64 = 800
 
-/// Runs `sql` on the sources. The columns and rows it returns become the table to plot.
-priv fn run_query(sql: str, sources: Vec<Source>) -> bplot.Table needs { std.sys.Fs, std.sys.Clock } fails { bplot.Problems } {
-    for s in sources { check_source(s)? }
-    let words = names_in(sql)
-    let first = if words.len() > 0 { words[0].text.clone() } else { "" }
-    if first != "select" && first != "with" { fail only(not_a_select(sources)) }
-    let out = try { select(sql, sources)? } catch { e => fail only(sql_problem(e, sql, sources)) }
-    try { bplot.check_names(out.names)? } catch {
-        p => fail only(bplot.Problem { code: p.code.clone(), at: "query", message: p.message.clone(), suggest: "name each column with `AS`" })
-    }
-    for s in sources { for n in s.table.notes { out.notes.push(n.clone()) } }
-    if out.rows == 0 { fail only(bplot.Problem { code: "no_rows", at: "query", message: "the query returned no rows", suggest: "check its `WHERE` and `JOIN` against the values `bplot describe` lists" }) }
-    out
+/// The name of the query's rows in the SQL of a fact.
+priv const PLOTTED: str = "plotted"
+
+/// What the SQL of a spec gives.
+struct Asked {
+    /// The rows of the query, if there is one.
+    table: Option<bplot.Table>
+    facts: Vec<bplot.Fact>
+    warnings: Vec<bplot.Problem>
 }
 
-priv fn select(sql: str, sources: Vec<Source>) -> bplot.Table needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error } {
-    let db = bsqlite.Database.open_memory_rw()?
+/// Runs `sql` on the sources. The columns and rows it returns become the table to plot.
+priv fn run_query(sql: str, sources: Vec<Source>) -> bplot.Table needs { std.sys.Fs, std.sys.Clock } fails { bplot.Problems } {
+    ask(sql, Map.new(), sources)?.table ?? fail only(not_a_select("query", sources))
+}
+
+/// Runs a spec's query, unless it is empty, and the SQL of its facts.
+priv fn ask(query: str, facts: Map<str, str>, sources: Vec<Source>) -> Asked needs { std.sys.Fs, std.sys.Clock } fails { bplot.Problems } {
+    for s in sources { check_source(s)? }
+    if query != "" && !is_select(query) { fail only(not_a_select("query", sources)) }
+    let db = try { bsqlite.Database.open_memory_rw()? } catch { e => fail only(sql_problem(e, query, "query", sources)) }
     defer bsqlite.Database.close(move db)
     // Without this, 'now' would be a fixed day.
     db.set_clock_wall_ns(std.sys.Clock.wall().ns)
-    let _ = db.exec("BEGIN")?
-    for s in sources { load(mut db, s)? }
-    let _ = db.exec("COMMIT")?
+    try {
+        let _ = db.exec("BEGIN")?
+        for s in sources { load(mut db, s)? }
+        let _ = db.exec("COMMIT")?
+    } catch { e => fail only(sql_problem(e, query, if query == "" { "facts" } else { "query" }, sources)) }
+    let out = Asked { table: .None, facts: [], warnings: [] }
+    // The names are enough for errors, without a copy of the rows.
+    let known = [Source { name: s.name.clone(), table: bplot.Table.new(s.table.names.clone()) } for s in sources]
+    let uses_plotted = false
+    for name in facts.keys() { if mentions(facts.lookup(name) ?? "", PLOTTED) { uses_plotted = true } }
+    let plotted: Vec<Source> = []
+    if query != "" {
+        let table = try { answer(mut db, query)? } catch { e => fail only(sql_problem(e, query, "query", sources)) }
+        try { bplot.check_names(table.names)? } catch {
+            p => fail only(bplot.Problem { code: p.code.clone(), at: "query", message: p.message.clone(), suggest: "name each column with `AS`" })
+        }
+        for s in sources { for n in s.table.notes { table.notes.push(n.clone()) } }
+        if table.rows == 0 { fail only(bplot.Problem { code: "no_rows", at: "query", message: "the query returned no rows", suggest: "check its `WHERE` and `JOIN` against the values `bplot describe` lists" }) }
+        for s in sources {
+            if uses_plotted && std.text.ascii_lower_str(s.name) == PLOTTED { fail only(bplot.Problem { code: "taken_name", at: "data.${s.name}", message: "facts use `$PLOTTED` for the rows the query returns, so a file can't have that name", suggest: "rename it here and in the SQL" }) }
+        }
+        known.push(Source { name: PLOTTED.clone(), table: bplot.Table.new(table.names.clone()) })
+        plotted.push(Source { name: PLOTTED.clone(), table: move table })
+        if uses_plotted {
+            try { check_source(plotted[0])? } catch { bplot.Problems { list } => fail only(bplot.Problem { code: list[0].code.clone(), at: "query", message: list[0].message.clone(), suggest: "give one another name with `AS`" }) }
+            try { load(mut db, plotted[0])? } catch { e => fail only(sql_problem(e, query, "query", sources)) }
+        }
+    }
+    let problems: Vec<bplot.Problem> = []
+    for name in facts.keys() {
+        let sql = facts.lookup(name) ?? ""
+        try { for f in fact(mut db, name, sql, known)? { out.facts.push(f.clone()) } } catch { bplot.Problems { list } => { for p in list { problems.push(p.clone()) } } }
+        for s in sources { if half_numbers(s, sql, "facts.$name") is .Some(p) { out.warnings.push(p) } }
+        for s in plotted { if uses_plotted { if half_numbers(s, sql, "facts.$name") is .Some(p) { out.warnings.push(p) } } }
+    }
+    if problems.len() > 0 { fail bplot.Problems { list: problems } }
+    for s in move plotted { let Source { table, .. } = move s; out.table = .Some(move table) }
+    out
+}
+
+/// The answer to one fact: a value for each column of its only row.
+priv fn fact(mut db: bsqlite.Database, name: str, sql: str, sources: Vec<Source>) -> Vec<bplot.Fact> needs { std.sys.Fs } fails { bplot.Problems } {
+    let at = "facts.$name"
+    if !is_select(sql) { fail only(not_a_select(at, sources)) }
+    let (names, values, more) = try { one_row(mut db, sql)? } catch { e => fail only(sql_problem(e, sql, at, sources)) }
+    if names.len() == 0 { fail only(not_a_select(at, sources)) }
+    if more { fail only(bplot.Problem { code: "many_rows", at, message: "a fact is one row, and this `SELECT` returns more", suggest: "end it with `ORDER BY ... DESC LIMIT 1`, or use `max`, `sum`, `avg` or `count`" }) }
+    if names.len() > 1 {
+        try { bplot.check_names(names)? } catch { p => fail only(bplot.Problem { code: p.code.clone(), at, message: p.message.clone(), suggest: "name each column with `AS`" }) }
+    }
+    let out: Vec<bplot.Fact> = []
+    for i in 0..names.len() {
+        if i >= values.len() || values[i] is .Null {
+            fail only(bplot.Problem { code: "no_rows", at, message: if values.len() == 0 || names.len() == 1 { "this `SELECT` found nothing" } else { "`${names[i]}` is empty in the row this `SELECT` found" }, suggest: "check its `WHERE` against the values `bplot describe` lists" })
+        }
+        out.push(bplot.Fact { name: if names.len() == 1 { name.clone() } else { "$name.${names[i]}" }, value: values[i].clone() })
+    }
+    out
+}
+
+/// The columns and first row of a `SELECT`, and whether there are more rows.
+priv fn one_row(mut db: bsqlite.Database, sql: str) -> (Vec<str>, Vec<std.json.Value>, bool) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let statement = db.prepare(sql)?
+    let read = try { first_of(mut statement, mut db)? }
+    let closed = try { close(move statement, mut db)? }
+    let row = read?
+    closed?
+    row
+}
+
+priv fn first_of(mut statement: bsqlite.Statement, mut db: bsqlite.Database) -> (Vec<str>, Vec<std.json.Value>, bool) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let wide = statement.column_count()
+    let names: Vec<str> = [std.text.from_utf8_lossy(statement.column_name(c)?) for c in 0..wide]
+    let values: Vec<std.json.Value> = []
+    if wide == 0 || !(statement.step(mut db)? is .Row) { return (names, values, false) }
+    for c in 0..wide {
+        values.push(match statement.column(c)? {
+            .Null => .Null
+            .Int(n) => std.json.Value.from_i64(n)
+            .Real(x) => if !x.is_finite() { .Null } else if x == x.floor() && x.abs() < 1.0e15 { std.json.Value.from_i64(x.to_i64()) } else { std.json.Value.from_f64(x) }
+            .Text(bytes) | .Blob(bytes) => .Str { value: std.text.from_utf8_lossy(bytes) }
+        })
+    }
+    (names, values, statement.step(mut db)? is .Row)
+}
+
+/// A warning when `sql` uses a column that is mostly numbers but has other words in it. SQL then takes all of it
+/// for text: `max` gives 9 rather than 10, and `avg` counts the words as 0.
+priv fn half_numbers(s: Source, sql: str, at: str) -> Option<bplot.Problem> {
+    if std.text.ascii_lower_str(sql).contains("cast(") { return .None }
+    let t = s.table
+    for c in 0..t.names.len() {
+        if !mentions(sql, t.names[c]) { continue }
+        let (numbers, words): (u64, u64) = (0, 0)
+        let example = ""
+        for row in 0..t.rows {
+            if t.is_missing(row, c) { continue }
+            if read_number(t.raw(row, c)) is .Some(_) { numbers += 1 } else { if words == 0 { example = t.text(row, c).clone() }; words += 1 }
+        }
+        if words > 0 && numbers > words {
+            return .Some(bplot.Problem { code: "text_in_numbers", at: at.clone(), message: "`${t.names[c]}` has $words ${if words == 1 { "cell" } else { "cells" }} that ${if words == 1 { "isn't a number" } else { "aren't numbers" }}, such as `$example`, so SQL reads the column as text. `max` and `ORDER BY` then put 9 above 10, and `avg` counts words as 0", suggest: "leave those rows out with `WHERE`, and use `CAST(${quoted(t.names[c])} AS REAL)`" })
+        }
+    }
+    .None
+}
+
+/// Whether `sql` has this name, in any case.
+priv fn mentions(sql: str, name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    for w in names_in(sql) { if std.text.ascii_lower_str(w.text) == low { break true } } else { false }
+}
+
+priv fn is_select(sql: str) -> bool {
+    let words = names_in(sql)
+    words.len() > 0 && (words[0].text == "select" || words[0].text == "with")
+}
+
+/// All the rows of a `SELECT`.
+priv fn answer(mut db: bsqlite.Database, sql: str) -> bplot.Table needs { std.sys.Fs } fails { bsqlite.Error } {
     // One row at a time, because `Database.query` keeps at most 128 MB of rows.
     let statement = db.prepare(sql)?
     let read = try { rows_of(mut statement, mut db)? }
@@ -148,24 +268,24 @@ priv fn quoted(name: str) -> str { "\"${name.replace("\"", "\"\"")}\"" }
 
 // ---- Errors
 
-priv const LIMITS: str = "leave out `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`, a `JOIN` inside a subquery that uses the outer row, and functions SQLite doesn't have. For a median, use a layer's `stat`"
+priv const LIMITS: str = "leave out `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`, a `JOIN` inside a subquery that uses the outer row, and functions SQLite doesn't have"
 
-priv fn not_a_select(sources: Vec<Source>) -> bplot.Problem {
-    bplot.Problem { code: "bad_sql", at: "query", message: "this must be one `SELECT`", suggest: "SELECT * FROM ${sources[0].name}" }
+priv fn not_a_select(at: str, sources: Vec<Source>) -> bplot.Problem {
+    bplot.Problem { code: "bad_sql", at: at.clone(), message: "this must be one `SELECT`", suggest: "SELECT * FROM ${sources[0].name}" }
 }
 
-priv fn sql_problem(e: bsqlite.Error, sql: str, sources: Vec<Source>) -> bplot.Problem {
+priv fn sql_problem(e: bsqlite.Error, sql: str, at: str, sources: Vec<Source>) -> bplot.Problem {
     match e {
-        .Sql { at } => {
+        .Sql { at: place } => {
             let bytes: [u8] = sql
-            let from = std.num.min(at, bytes.len())
+            let from = std.num.min(place, bytes.len())
             let before = std.text.from_utf8_lossy(bytes[0..from]).trim()
             let rest = std.text.from_utf8_lossy(bytes[from..std.num.min(from + 30, bytes.len())]).trim()
-            if before.ends_with(";") { return not_a_select(sources) }
+            if before.ends_with(";") { return not_a_select(at, sources) }
             let next = names_in(rest)
             let reserved = next.len() > 0 && next[0].sql_word
             bplot.Problem {
-                code: "bad_sql", at: "query"
+                code: "bad_sql", at: at.clone()
                 message: if rest == "" { "the SQL stops too early" } else { "the SQL can't be read from `$rest`" }
                 suggest: if reserved { "if `${next[0].text}` is a column, put it in double quotes" } else { "" }
             }
@@ -173,13 +293,13 @@ priv fn sql_problem(e: bsqlite.Error, sql: str, sources: Vec<Source>) -> bplot.P
         .NotFound => {
             let (word, near) = unknown_name(sql, sources)
             let what = if word == "" { "the SQL uses a name that doesn't exist" } else { "there is no table or column `$word`" }
-            bplot.Problem { code: "unknown_name", at: "query", message: "$what. The tables are ${shape_of(sources)}", suggest: near }
+            bplot.Problem { code: "unknown_name", at: at.clone(), message: "$what. The tables are ${shape_of(sources)}", suggest: near }
         }
-        .Ambiguous => bplot.Problem { code: "unclear_name", at: "query", message: "a column in the SQL is in more than one table. The tables are ${shape_of(sources)}", suggest: "write it as `table.column`" }
-        .Unsupported => bplot.Problem { code: "bad_sql", at: "query", message: "the SQL uses something that isn't supported", suggest: LIMITS.clone() }
-        .Usage | .Transaction => not_a_select(sources)
-        .ResourceLimit => bplot.Problem { code: "too_much_data", at: "query", message: "the query needs too much memory", suggest: "leave out `ORDER BY`, which charts rarely need, or select fewer columns and rows" }
-        _ => bplot.Problem { code: "bad_sql", at: "query", message: "the query failed: ${bsqlite.error_text(e)}" }
+        .Ambiguous => bplot.Problem { code: "unclear_name", at: at.clone(), message: "a column in the SQL is in more than one table. The tables are ${shape_of(sources)}", suggest: "write it as `table.column`" }
+        .Unsupported => bplot.Problem { code: "bad_sql", at: at.clone(), message: "the SQL uses something that isn't supported", suggest: if at == "query" { "$LIMITS. For a median, use a layer's `stat`" } else { LIMITS.clone() } }
+        .Usage | .Transaction => not_a_select(at, sources)
+        .ResourceLimit => bplot.Problem { code: "too_much_data", at: at.clone(), message: "the query needs too much memory", suggest: "leave out `ORDER BY`, which charts rarely need, or select fewer columns and rows" }
+        _ => bplot.Problem { code: "bad_sql", at: at.clone(), message: "the query failed: ${bsqlite.error_text(e)}" }
     }
 }
 

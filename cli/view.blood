@@ -10,10 +10,7 @@ priv const LONGEST_START: u64 = 20_000_000_000
 /// The plot of the spec in `file`.
 pub fn open_plot(file: str) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let (spec, base) = load_spec(file)?
-    let data = load_data(spec, base)?
-    let plot = bplot.draw(themed(spec, base)?, data.table)?
-    plot.report.tables = data.rows
-    move plot
+    plot_from(spec, base)?
 }
 
 /// The spec in `file`, and the data and theme files it names, as far as the spec can be read.

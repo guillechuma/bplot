@@ -48,6 +48,9 @@ Use `bplot guide charts` to choose a plot, `stats` for calculations, `style` for
 3. `bplot draw plot.json -o plot.png` draws it and prints a report. `.svg` and `.pdf` work too, and text in them stays text.
 4. Read the report's `warnings` and `notes`, then look at the picture.
 
+When a title quotes a number from the data, let bplot fill it in, so that it can't be wrong or out of date:
+`"facts": {"top": "SELECT max(sales) FROM data"}` and `"title": "Sales reached {top:,.0f}"`. See `bplot guide sql`.
+
 To change a spec, edit the file, or use `bplot edit plot.json labels.title="New title" legend=top -w`.
 
 The paths are the ones errors use. Quote changes containing brackets or JSON in the shell:
@@ -276,6 +279,25 @@ the table `data`. To use several, name them:
 - Not supported: `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`, and a `JOIN` inside a subquery
   that uses the outer row. Work that part out in a `WITH` first.
 
+## Numbers in titles with `facts`
+
+Don't type numbers from the data into a title, subtitle or caption. Give each a name and a `SELECT` that returns one row:
+
+   {"data": "sales.csv",
+    "query": "SELECT product, sum(revenue) AS revenue FROM data GROUP BY 1",
+    "facts": {"rows": "SELECT count(*) FROM data",
+              "best": "SELECT product, revenue FROM plotted ORDER BY revenue DESC LIMIT 1"},
+    "labels": {"title": "{best.product} earned the most: €{best.revenue:,.0f}K", "caption": "{rows} sales"},
+    "aes": {"x": "revenue", "y": "product"}, "layers": [{"geom": "bar"}]}
+
+- The tables are the same as for `query`. `plotted` has the rows that `query` returns, so it needs a `query`.
+- One column is `{rows}`. With several, name them: `{best.product}`.
+- After a colon comes a number format, as in Python: `{x:,.0f}`, `{x:.1f}`, `{x:+.1f}`, `{x:.0%}` for 0.15 as 15%.
+  Without one, whole numbers have no commas and others get about three digits. Text stays as it is.
+- The report has the finished `labels`, and the `facts` before rounding. Read both.
+- In a spec with `facts`, write `{{` and `}}` for braces.
+- Facts don't go in axis titles or in the `label` of a layer.
+
 """
 
 priv const REPORTS: str = """
@@ -311,7 +333,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 37] = [
+pub const RECIPES: [Recipe; 38] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -587,6 +609,23 @@ pub const RECIPES: [Recipe; 37] = [
   "layers": [{"geom": "bar"}, {"geom": "text"}, {"geom": "text", "stat": "sum", "set": {"color": "ink"}}],
   "scales": {"y": {"sort": "descending"}},
   "legend": "top"
+}"## }
+    Recipe { name: "headline", about: "A title and subtitle whose numbers come from the data", spec: r##"{
+  "data": "sales.csv",
+  "query": "SELECT product, sum(revenue) AS revenue FROM data GROUP BY 1",
+  "facts": {
+    "best": "SELECT product, revenue, 1.0 * revenue / (SELECT sum(revenue) FROM plotted) AS share FROM plotted ORDER BY revenue DESC LIMIT 1",
+    "total": "SELECT sum(revenue) FROM data"
+  },
+  "aes": {"x": "revenue", "y": "product"},
+  "layers": [{"geom": "bar"}, {"geom": "text"}],
+  "scales": {"y": {"sort": "descending"}},
+  "labels": {
+    "title": "{best.product} bring in {best.share:.0%} of revenue",
+    "subtitle": "{best.revenue:.0f} of {total:,.0f} in four quarters",
+    "x": "Revenue",
+    "y": ""
+  }
 }"## }
     Recipe { name: "joined", about: "Two files joined and worked out with SQL first", spec: r##"{
   "data": {"visits": "visits.csv", "cities": "cities.csv"},

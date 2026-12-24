@@ -8,10 +8,12 @@ pub struct Plot {
     pub resolved: Spec
 }
 
-/// Draws `spec` using `table`.
-pub fn draw(asked: Spec, move table: Table) -> Plot fails { Problems } {
+/// Draws `spec` using `table`, with the answers to its `facts`.
+pub fn draw(asked: Spec, move table: Table, facts: Vec<Fact> = []) -> Plot fails { Problems } {
     if asked.theme_file() is .Some(file) { fail Problems { list: [Problem { code: "theme_not_read", at: "theme", message: "the theme file `$file` wasn't read" }] } }
     let spec = asked.clone()
+    let (labels, about_facts) = filled(asked, facts)?
+    spec.labels = labels
     let read = table.rows
     let read_as = table.notes.clone()
     let b = bind(mut spec, move table)?
@@ -55,6 +57,15 @@ pub fn draw(asked: Spec, move table: Table) -> Plot fails { Problems } {
     let unknown = missing_characters(scene)
     if unknown != "" {
         report.warnings.push(Problem { code: "missing_characters", message: "the font has no $unknown, so a PNG shows an empty box or nothing there", suggest: "write it another way, or draw an SVG" })
+    }
+    for w in about_facts { report.warnings.push(w.clone()) }
+    if facts.len() > 0 {
+        report.labels = .Some(Said { title: spec.labels.title.clone(), subtitle: spec.labels.subtitle.clone(), caption: spec.labels.caption.clone() })
+        report.facts = facts.clone()
+        // The finished spec still asks for its facts, so it can be drawn again with other data.
+        spec.labels.title = asked.labels.title.clone()
+        spec.labels.subtitle = asked.labels.subtitle.clone()
+        spec.labels.caption = asked.labels.caption.clone()
     }
     Plot { scene: move scene, report: move report, resolved: move spec }
 }
@@ -670,6 +681,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     }
     let guesses: Vec<Guess> = [Guess { column: c.name.clone(), meaning: c.meaning } for c in b.columns if c.guessed]
     Report {
+        facts: []
         tables: Map.new()
         rows, size: spec.size.clone() ?? .Null, panels: if b.grid.count > 1 { .Some(b.grid.count) } else { .None }, layers: move layers
         scales: move scales, guesses, notes: move notes, warnings: move warnings

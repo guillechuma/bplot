@@ -104,6 +104,29 @@ runs standard SQL inside `bplot`, using Blood's own SQLite engine, `bsqlite`:
 - A query can return millions of rows, but sorting is limited to 128 MB. Charts sort for themselves.
 - `date('now')` is the real date, so only a query that uses it can give different plots on different days.
 
+### Facts in titles
+
+A title such as "Chairs bring in 39% of revenue" is what people remember, and it is where an agent has to type a
+number by hand. In 22 figures from agent tests, titles, subtitles and captions held 163 numbers, and the report could
+confirm 107. So the data can write them:
+
+```json
+{
+  "facts": {"best": "SELECT product, revenue FROM plotted ORDER BY revenue DESC LIMIT 1"},
+  "labels": {"title": "{best.product} earned the most: {best.revenue:,.0f}"}
+}
+```
+
+- Each fact is one `SELECT` that returns one row. No rows, several rows and an empty value are errors.
+- Facts see the files and, as `plotted`, the rows of `query`. All of them run on one database, so files load once.
+- The report has the finished titles and the facts before rounding. `check --resolved` keeps the braces, so a spec can
+  be drawn again with new data.
+- A fact that no title uses is a warning, and so are braces without `facts`. In a spec with `facts`, `{{` is a brace.
+- SQL takes a column with a few words among its numbers for text, so its `max` would be wrong. That is a warning too.
+- Facts don't go in the label of a rule or note. Their place on the axis is a constant, so the words would move on
+  with new data and the mark wouldn't.
+- The library only fills in words. The caller runs the SQL, as with `query`.
+
 ### Layers in the first version
 
 | Geom | Notes |

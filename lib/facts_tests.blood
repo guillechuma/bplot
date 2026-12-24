@@ -1,0 +1,69 @@
+/// Numbers and names that the data fills into titles.
+namespace bplot
+
+priv fn fact_of(name: str, move value: std.json.Value) -> Fact { Fact { name: name.clone(), value } }
+
+priv fn some_facts() -> Vec<Fact> {
+    [
+        fact_of("best.name", .Str { value: "Chairs {x}" }), fact_of("best.sum", std.json.Value.from_f64(4246.57)), fact_of("share", std.json.Value.from_f64(0.38614))
+        fact_of("down", std.json.Value.from_i64(-12)), fact_of("year", std.json.Value.from_i64(2025))
+    ]
+}
+
+priv const FACTS: str = "\"facts\":{\"best\":\"SELECT\",\"share\":\"SELECT\",\"down\":\"SELECT\",\"year\":\"SELECT\"}"
+
+/// The plot of a spec with these labels.
+priv fn words_drawn(labels: str, facts: Vec<Fact>, more: str) -> Plot fails { Problems } {
+    let spec = Spec.parse("{\"data\":\"d\",$more\"aes\":{\"x\":\"x\",\"y\":\"y\"},\"layers\":[{\"geom\":\"point\"}],\"labels\":$labels}")?
+    draw(spec, Table.parse(std.bytes.of_str("x,y\n1,2\n2,3\n")) ?? fail Problems { list: [] }, facts)?
+}
+
+/// The title of a plot, or the code and suggestion of what is wrong with it.
+priv fn title_of(title: str) -> str {
+    try { (words_drawn("{\"title\":${std.json.encode(title)}}", some_facts(), "$FACTS,")?.report.labels ?? return "no labels").title.clone() } catch {
+        Problems { list } => std.text.join(["${p.code}: ${p.suggest}" for p in list], "; ")
+    }
+}
+
+test "facts are written into titles" {
+    assert title_of("{best.name}: {best.sum} ({share:.0%})") == "Chairs {x}: 4247 (39%)"
+    assert title_of("{best.sum:,.1f} {best.sum:.1s} {share} {down} {down:+} { year }") == "4,246.6 4.2K 0.386 −12 −12 2025"
+    assert title_of("{{x}} {{{year}}} }") == "{x} {2025} }"
+}
+
+test "a fact that can't be written says what to change" {
+    assert title_of("{best}").starts_with("unclear_name")
+    assert title_of("{shar}") == "unknown_name: {share}"
+    assert title_of("{share:%d}") == "bad_format: {share:,.1f}"
+    assert title_of("{best.name:.1f}") == "bad_format: {best.name}"
+    assert title_of("up {share") == "open_brace: for a brace in a title, write `{{`"
+    assert title_of("{a} {b}").contains("; ")
+}
+
+test "the report has the finished titles, and the resolved spec keeps the braces" {
+    let p = words_drawn(r#"{"title":"{year}","subtitle":"{share:.1f}{down}{best.name}","caption":"c"}"#, some_facts(), "$FACTS,")?
+    let said = p.report.labels ?? Said {}
+    assert said.title == "2025" && said.subtitle == "0.4−12Chairs {x}" && said.caption == "c" && p.report.facts.len() == 5 && p.report.warnings.len() == 0
+    assert p.resolved.labels.title == "{year}" && p.resolved.facts.lookup("best") is .Some(_)
+    assert std.text.from_utf8_lossy(p.scene.to_svg()?.view_of()).contains("2025")
+}
+
+test "unused facts and braces without facts are warnings, and formulas aren't" {
+    let unused = words_drawn(r#"{"title":"{year}"}"#, some_facts(), "$FACTS,")?.report.warnings.clone()
+    assert unused.len() == 3 && unused[0].code == "unused_fact"
+    let titles: [(str, u64); 6] = [("{top} won", 1), ("{top.name:.1f}", 1), ("x^{n} and y_{max}", 0), ("\\\\frac{a}{b}", 0), ("{1, 2}", 0), ("{", 0)]
+    for (title, count) in titles {
+        let r = words_drawn("{\"title\":\"$title\"}", [], "")?.report
+        assert r.warnings.len() == count && r.labels is .None
+        if count == 1 { assert r.warnings[0].code == "no_facts" }
+    }
+}
+
+test "facts elsewhere, without answers or with odd names are errors" {
+    let wrong = try { let _ = words_drawn(r#"{"title":"{year}{share}{down}{best.name}","x":"In {year}"}"#, some_facts(), "$FACTS,")?; [] } catch { Problems { list } => list }
+    assert wrong.len() == 1 && wrong[0].code == "fact_not_here" && wrong[0].at == "labels.x"
+    let unasked = try { let _ = words_drawn(r#"{"title":"{year}"}"#, [], "$FACTS,")?; [] } catch { Problems { list } => list }
+    assert unasked.len() == 1 && unasked[0].code == "facts_not_read"
+    let odd = try { let _ = words_drawn("{}", [], r#""facts":{"my fact":"SELECT 1","a":" ","b":3},"#)?; [] } catch { Problems { list } => list }
+    assert [p.code.clone() for p in odd] == ["bad_name", "empty_query", "wrong_type"]
+}

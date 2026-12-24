@@ -157,6 +157,9 @@ pub struct Report {
     /// Rows in each file, when a query made the rows below.
     @std.Json(omit_empty) pub tables: Map<str, u64>
     pub rows: Rows
+    /// The titles with their facts filled in, when there are any, and the facts before rounding.
+    @std.Json(omit_empty) pub labels: Option<Said> = .None
+    @std.Json(omit_empty) pub facts: Vec<Fact>
     /// Width and height, as in the spec. A PNG has twice as many pixels each way, or 300 per inch of a size on paper.
     pub size: std.json.Value
     /// How many small plots there are, when there is more than one.

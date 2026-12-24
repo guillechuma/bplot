@@ -26,6 +26,8 @@ pub enum KeyType {
     /// An object with any keys, each holding this part, or a meaning on its own.
     Fields
     ColorMap
+    /// An object with a `SELECT` for each name.
+    Selects
     /// The name of a palette, or a list of colors.
     Palette
     /// The name of a theme, the path of a theme file, or an object.
@@ -55,6 +57,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
         "spec" => [
             Key { required: true, ..key("data", .Data, "Path to a CSV or TSV file, relative to the spec. `-` is standard input. With `query`, it can name several: `{\"visits\": \"visits.csv\", \"stores\": \"stores.csv\"}`") }
             key("query", .Text, "One SQLite `SELECT` that makes the rows to plot. A single file is the table `data`")
+            key("facts", .Selects, "Numbers and names for the titles, each from a `SELECT` that returns one row: `{\"top\": \"SELECT max(revenue) FROM data\"}`. Write `{top}` or `{top:,.1f}` in `labels.title`, `subtitle` or `caption`. The rows that `query` returns are the table `plotted`")
             Key { required: true, ..key("aes", part("aes"), "Which column each channel shows") }
             Key { required: true, ..key("layers", .PartList { part: "layer" }, "What to draw, bottom first") }
             key("fields", .Fields, "What columns mean, when the guess is wrong. A meaning, or an object")
@@ -185,7 +188,7 @@ priv fn key_schema(k: Key) -> str {
         .Part { part } => object_schema(part, "$about,")
         .PartList { part } => "{\"type\":\"array\",\"minItems\":1,\"items\":${object_schema(part, "")},$about}"
         .Fields => "{\"type\":\"object\",\"additionalProperties\":{\"anyOf\":[{\"enum\":${std.json.encode(cli.Value.choices<Meaning>())}},${object_schema("field", "")}]},$about}"
-        .ColorMap => "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"},$about}"
+        .ColorMap | .Selects => "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"},$about}"
         .Palette => "{\"anyOf\":[{\"enum\":${std.json.encode(palette_names())}},{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1}],$about}"
         .Theme => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"},${object_schema("theme", "")}],$about}"
         .ThemeName => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"}],$about}"
