@@ -130,7 +130,8 @@ The resolved spec shows the expansion.
 Several rows for one bar is an error unless the layer sets `stat` to `sum`, `mean` or `median`. Adding
 them up silently is a common way to get a wrong chart. Means and medians can't be stacked.
 
-The numbers behind every mark are in the report, each set once. Long lines list their first, lowest, highest and last
+The numbers behind the marks are in the report, each set once. Still missing are ranges drawn from `low` and `high`
+columns, and points and tiles that only show names or dates. Long lines list their first, lowest, highest and last
 value, and many tiles the lowest and highest five. Up to 30 points are listed with their names. More are summed up for
 each color, shape and panel, because nobody quotes 300 points: the ends and median of both axes with Pearson's
 correlation, or the quarters when they stand beside names. Means use Student's t, and shares
