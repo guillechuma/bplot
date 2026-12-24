@@ -1,0 +1,307 @@
+# bplot design
+
+Status: agreed on 2026-12-24. Examples of output show the intended shape, not real runs.
+
+`bplot` turns a small JSON spec and a data file into a good-looking plot. It is a single command-line
+program written in Blood. Agents are the main users, and people can use it directly too.
+
+## Goals
+
+1. An agent that has read one short guide gets the plot it was asked for, usually on the first try.
+2. When a spec is wrong, the error says what to change.
+3. When a plot is drawn, the agent learns what is in it without looking at the image.
+4. The default look is good enough to publish.
+5. The same spec and data always give the same bytes.
+
+**Not goals for now:** interactivity, 3D, networks, Sankey diagrams, maps, and data wrangling such as
+joins and pivots.
+
+## Principles
+
+- **Meaning, not pixels.** The spec says "legend below". It never says "margin 42".
+- **Nothing silent.** Unknown keys are errors. Dropped rows, guesses and defaults are reported.
+- **One way to say each thing.** A column always goes in `aes`, and a constant always goes in `set`.
+- **Refuse rather than fake.** An unsupported chart is an error that names the closest option.
+
+## What we take from other tools
+
+| From | What | Why |
+|---|---|---|
+| ggplot2 | Names and layers: `aes`, `geom`, `stat`, `position`, `facet`, `theme` | Models and people already know them |
+| Vega-Lite | The spec is JSON | Easy to generate, validate and compare |
+| Flint | Column meanings that drive parsing, order, format and color | Fixes wrong defaults at the source |
+| ggsql | A single program with a built-in skill | No R, Python or Node to install |
+| ggaction | Small named edits | Fewer mistakes when revising a plot |
+| Observable Plot | Shortcuts built from the same parts | Quick to write, still adjustable |
+
+Two things in ggplot2 we change on purpose:
+
+- `aes(color = "blue")` treats "blue" as data. Here `aes` only accepts column names, and `set` only
+  accepts constants.
+- `geom_bar` and `geom_col` differ only in their stat. Here there is one `bar`. It counts rows when `y`
+  is missing and uses `y` when it is there.
+
+## The spec
+
+```json
+{
+  "data": "visits.csv",
+  "fields": {"month": "month", "change": {"type": "delta", "unit": "%"}},
+  "aes": {"x": "month", "y": "change", "color": "city"},
+  "layers": [
+    {"geom": "line"},
+    {"geom": "rule", "set": {"y": 0}}
+  ],
+  "facet": {"wrap": "region"},
+  "labels": {"title": "Visits compared with last year"},
+  "legend": "bottom"
+}
+```
+
+Only `data`, `aes` and `layers` are required.
+
+| Key | Meaning |
+|---|---|
+| `data` | Path to a CSV or TSV file, or `-` for standard input |
+| `query` | SQL to run on the data first. See [Joins and filters](#joins-and-filters) |
+| `fields` | What columns mean, when the guess needs correcting |
+| `aes` | Column for each channel: `x`, `y`, `color`, `size`, `group`, `label` |
+| `layers` | What to draw, bottom first. Each layer can have its own `aes`, `set`, `stat` and `position` |
+| `scales` | Per channel: `type` (`linear`, `log`), `domain`, `palette`, `reverse` |
+| `facet` | `wrap` with one column, or `rows` and `cols` |
+| `labels` | `title`, `subtitle`, `caption`, and a name for any channel |
+| `legend` | `right`, `bottom`, `top` or `none` |
+| `theme` | A theme name |
+| `size` | `small`, `medium`, `wide`, or a width and height |
+
+### Joins and filters
+
+Shaping data is the agent's job, in whatever tool it likes. When it doesn't want another tool, `query`
+runs standard SQL inside `bplot`, using Blood's own SQLite engine, `bsqlite`:
+
+```json
+{
+  "data": {"visits": "visits.csv", "stores": "stores.csv"},
+  "query": "SELECT v.month, s.region, sum(v.n) AS visits FROM visits v JOIN stores s ON s.id = v.store GROUP BY 1, 2",
+  "aes": {"x": "month", "y": "visits", "color": "region"},
+  "layers": [{"geom": "line"}]
+}
+```
+
+- Each file becomes a table with the name given in `data`. A single file is a table called `data`.
+- `aes` and `fields` refer to the columns the query returns.
+- The files are loaded into memory and never changed.
+- `bsqlite` supports joins, grouping, subqueries, window functions and `WITH`, but not recursive `WITH`.
+- SQL errors use the same error format as the rest of `bplot`.
+
+### Layers in the first version
+
+| Geom | Notes |
+|---|---|
+| `point` | |
+| `line` | One line per color or `group` |
+| `bar` | Always starts at zero. `position`: `stack`, `dodge` or `fill` |
+| `rule` | A reference line at a constant `x` or `y` |
+| `text` | Labels from a column |
+
+`histogram` is a shortcut: `{"geom": "histogram", "bins": 30}` expands to a `bar` with a `bin` stat.
+The resolved spec shows the expansion.
+
+Several rows for one bar is an error unless the layer sets `stat` to `sum`, `mean` or `median`. Adding
+them up silently is a common way to get a wrong chart.
+
+### Column meanings
+
+| Meaning | Effect |
+|---|---|
+| `number` | Linear scale, rounded ticks |
+| `count` | Whole-number ticks |
+| `fraction`, `percent` | Shown with `%`. `fraction` is 0 to 1 and `percent` is 0 to 100 |
+| `delta` | Signed labels, and diverging colors centered on zero |
+| `rank` | 1 at the top |
+| `year`, `month`, `weekday`, `date`, `datetime` | Parsed as time and kept in calendar order |
+| `category` | Sorted by first appearance, categorical colors |
+| `ordered` | A category with a given order: `{"type": "ordered", "levels": ["low", "high"]}` |
+| `id` | Never given a color scale or a sum |
+
+`bplot` guesses a meaning for each column from its name and values. Every guess is reported, and
+`fields` overrides it.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `bplot describe FILE` | Columns, guessed meanings, ranges, missing values, sample values |
+| `bplot check SPEC` | Validates the spec against the data. `--resolved` prints it with every default filled in |
+| `bplot draw SPEC -o plot.png` | Draws the plot and prints a report. The file ending picks PNG or SVG |
+| `bplot edit SPEC set PATH=VALUE` | Prints a changed spec, or writes it with `-w` |
+| `bplot guide [TOPIC]` | The agent guide, built in so it matches the installed version |
+| `bplot schema` | JSON Schema for the spec |
+
+People can skip the spec:
+
+```sh
+bplot draw penguins.csv --x flipper --y mass --color species --geom point -o plot.png
+```
+
+Adding `--spec` prints the JSON those flags stand for.
+
+Reports and errors are readable text in a terminal and JSON when piped or with `--json`. Exit codes:
+`0` drawn, `1` problem in the spec or data, `2` wrong command-line use.
+
+### Errors
+
+Each error has a stable code, a location and a suggested change. All errors are returned at once.
+
+```json
+{"ok": false, "errors": [{
+  "code": "unknown_column",
+  "at": "aes.y",
+  "message": "no column `bodymass` in penguins.csv",
+  "suggest": "body_mass"
+}]}
+```
+
+Blood's generated JSON decoder stops at the first problem and doesn't list the valid choices. So a
+separate check walks the JSON first, collects every problem and adds suggestions. The generated decoder
+runs only on specs that pass.
+
+### The report
+
+```json
+{"ok": true, "output": "plot.png",
+ "rows": {"read": 344, "drawn": 342, "dropped": [{"count": 2, "why": "missing", "column": "body_mass"}]},
+ "scales": {"x": {"type": "linear", "domain": [170, 235]}, "color": {"levels": ["Adelie", "Chinstrap", "Gentoo"]}},
+ "guesses": [{"column": "species", "meaning": "category"}],
+ "warnings": [{"code": "overplotting", "layer": 0, "share": 0.31, "suggest": "set opacity to 0.5"}]}
+```
+
+First warnings: overplotting, overlapping labels, too many colors to tell apart, dropped rows, and a
+line with several values at the same `x`. They are computed from the final geometry, so they describe
+what was really drawn.
+
+## How it works
+
+```text
+spec + data -> decode -> bind columns -> resolve defaults -> stats -> scales -> layout -> scene -> SVG
+                                                                                           |-> PNG
+                                                                                           \-> report
+```
+
+- **Scene** is a short list of plain shapes: rectangles, circles, paths and text, all with final
+  positions. SVG, PNG and the report all read it, so they always agree.
+- **Scale transforms run before stats,** so bins on a log scale are even on the page.
+- **Layout** measures titles, tick labels and legends first, then gives the rest to the panels. If tick
+  labels don't fit, it uses fewer ticks, then rotates them.
+- **Jitter** uses a fixed seed.
+
+### Packages
+
+| Package | Contents | Access |
+|---|---|---|
+| `bplot` | Everything from decoding to SVG and PNG bytes, as a library | None (`caps: []`) |
+| `bplot_cli` | Arguments, files, terminal output | Files, arguments, standard streams |
+
+The library takes bytes and returns bytes. That keeps output repeatable, makes tests simple, and leaves
+a WebAssembly build open.
+
+### Blood libraries we use
+
+| Library | Use | Access |
+|---|---|---|
+| `csv` | Reading CSV and TSV | None |
+| `std.json` | Spec, errors and report | None |
+| `std.cli` | Commands, flags and help | None |
+| `color` | Parsing colors, and Oklab for palettes and contrast checks | None |
+| `svg` | Its public path, stroke and fill functions draw our shapes for PNG | None |
+| `image` | Writing the PNG file | None |
+| `verify` | Property tests | Tests only |
+| `sql`, `bsqlite` | The `query` key | Clock, files, standard streams |
+| `parquet`, `arrow`, later | More input formats | None |
+
+`bsqlite` needs file and clock access, so it goes in `bplot_cli` and the library stays free of both.
+I found no statistics library, so means, medians, bins and later smoothing are ours to write.
+
+### Blood features we rely on
+
+| Feature | Use |
+|---|---|
+| Enums and exhaustive `match` | Adding a geom, scale or meaning fails to compile until every case is handled |
+| `@derive(cli.Command)` | Command-line parsing and help |
+| `@derive(std.Json)` | Spec and report encoding, with `deny_unknown_fields` for strict specs |
+| Our own `@derive` | `schema` and the guide's tables come from the same types as the parser |
+| `needs` and `caps` | The compiler enforces that the library has no file or clock access |
+| Property tests | Rules that must hold for any data |
+
+## The look
+
+- One light theme first: white background, light grid, no box around panels, clear text sizes.
+- Categorical colors: Okabe-Ito, chosen for color-blind readers. Sequential: viridis. Diverging: blue
+  to orange through a neutral middle.
+- More than eight categories is a warning that suggests facets or grouping the rest as "other".
+- Axis titles come from column names, cleaned up: `body_mass` becomes "Body mass".
+
+## Text
+
+Text is the hardest part, because layout needs to know how wide it is.
+
+- **One bundled font.** We include one open-licensed font and read both character widths and glyph
+  outlines from it. PNG text is drawn as shapes, so it looks the same on every machine.
+- **SVG text stays text,** so it can be selected and edited. The SVG names our font with fallbacks, and
+  layout leaves some slack in case the viewer uses another one.
+- **What we must write:** a reader for glyph outlines. Blood's `math.tex` package reads character widths
+  from font files but not outlines. We also cut dashed lines and clip shapes at the panel edge ourselves,
+  because the `svg` package does neither.
+- **Not at first:** kerning, and scripts that need shaping, such as Arabic and Hindi. Characters missing
+  from the font are reported as a warning.
+
+## Testing
+
+- **Unit tests** beside the code.
+- **Property tests:** every mark is inside its panel, bars start at zero, stacked parts add up to the
+  total, ticks are in order and inside the axis, and rows drawn plus rows dropped equals rows read.
+- **Reference plots:** saved SVGs and PNGs compared exactly, each looked at by a person when it changes.
+- **Agent tests:** about 50 real requests over 10 datasets, given to several models with only the guide.
+  We measure correct on the first try, correct after one fix, and tokens used. We run the same requests
+  with Vega-Lite and ggsql to see whether `bplot` is really better.
+
+The agent tests decide design arguments. If models keep getting a key wrong, we change the key.
+
+## Plan
+
+| Step | Result |
+|---|---|
+| 0. Risks | JSON layers: settled. Still to do: draw one line of text to PNG from a font file |
+| 1. One plot, end to end | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
+| 2. First version | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
+| 3. Data | The `query` key, with one or more files |
+| 4. Agent tests | The 50 requests, with agents looking at their PNGs, fixes from what they show, then `edit` |
+| 5. More | Boxplot, density, smoothing, Parquet, dark theme, MCP server, WebAssembly |
+
+## Risks
+
+- **Blood is pre-alpha.** We pin the compiler version and keep dependencies few.
+- **`bplot` needs Blood 0.0.21 or newer.** On 0.0.20, `@derive(std.Json)` refused to compile some layer
+  types that have default settings. 0.0.21 fixes it.
+- **Models don't know `bplot`.** In a 2026 study, a chart language the models had never seen failed every
+  time without documentation. The guide and skill are part of the first version for that reason.
+- **Guessing meanings can be wrong.** Every guess is reported and can be overridden.
+
+## Decisions
+
+1. **JSON only for specs.** A second syntax would be nicer for people, but it doubles what agents and
+   docs must cover. The command-line flags cover quick use.
+2. **No data language of our own.** Joins and filters are the agent's job. It can use its own tools, or
+   standard SQL through `query`. Our own syntax would be one more thing to learn.
+3. **PNG from the first plot.** Agents can look at what they made. The report stays the source for exact
+   numbers, because models misread values from images.
+
+## References
+
+- Wickham, [A Layered Grammar of Graphics](https://vita.had.co.nz/papers/layered-grammar.html) (2010)
+- Han, McNutt, Isaacs, [Where LLMs Fail with Visualization DSLs](https://arxiv.org/abs/2610.01873) (2026)
+- [Flint](https://github.com/microsoft/flint-chart) and its [paper](https://arxiv.org/abs/2607.20775) (2026)
+- [ggsql](https://github.com/posit-dev/ggsql)
+- Jeon, Seo, [ggaction: A Grammar of Graphical Actions](https://arxiv.org/abs/2609.14353) (2026)
+- Lu and others, [Beyond Pixels](https://arxiv.org/abs/2604.21134), on agents misreading charts (2026)
+- [Vega-Lite](https://idl.uw.edu/papers/vega-lite) and [Observable Plot](https://observablehq.com/plot/what-is-plot)
