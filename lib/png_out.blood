@@ -5,7 +5,34 @@ namespace bplot
 pub const PNG_SCALE: f64 = 2.0
 
 pub fn Scene.to_png(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
-    image.png_encode(scene.to_image(PNG_SCALE)?)?
+    let png = image.png_encode(scene.to_image(scene.zoom())?)?
+    if scene.printed() { with_dpi(png) } else { png }
+}
+
+/// Pixels per inch of plots with a size on paper.
+pub const PRINT_DPI: f64 = 300.0
+
+/// Pixels per scene unit in a PNG.
+fn Scene.zoom(scene: Scene) -> f64 { if scene.printed() { scene.unit * PRINT_DPI / 72.0 } else { PNG_SCALE } }
+
+/// Where a PNG's first part ends, which has its size.
+priv const PNG_HEADER: u64 = 33
+
+/// Notes in a PNG how large it is on paper, so that programs place it at that size.
+priv fn with_dpi(png: Vec<u8>) -> Vec<u8> {
+    let part = std.bytes.Bytes.new()
+    part.push_str("pHYs")
+    let per_meter = (PRINT_DPI / 0.0254).round().to_u32()
+    part.push_u32_be(per_meter)
+    part.push_u32_be(per_meter)
+    part.push_byte(1)
+    let out = std.bytes.Bytes.with_capacity(png.len() + 21)
+    out.push_bytes(png[0..PNG_HEADER])
+    out.push_u32_be(9)
+    out.push_bytes(part.view_of())
+    out.push_u32_be(std.hash.crc32(part.view_of()))
+    out.push_bytes(png[PNG_HEADER..png.len()])
+    out.view_of().to_vec()
 }
 
 /// The scene as pixels, with `zoom` of them per scene unit.

@@ -1,0 +1,69 @@
+/// PDFs and sizes on paper.
+namespace bplot
+
+priv fn small_scene(text: str) -> Scene {
+    Scene { width: 100.0, height: 50.0, title: "Größe", shapes: [
+        .Text { x: 10.0, y: 20.0, text: text.clone(), size: 12.0, weight: .Regular, align: .Start, angle: 0.0, color: 0x0000_00FF }
+        .Circle { x: 50.0, y: 25.0, r: 5.0, fill: 0xFF00_0080, edge: 1.0 }
+    ] }
+}
+
+priv fn number_after(text: str, words: str) -> u64 {
+    let digits = ""
+    for c in text[(text.rfind(words) ?? 0) + words.len()..text.len()].trim().chars() {
+        if c < 48 || c > 57 { break }
+        digits = "$digits${c - 48}"
+    }
+    std.num.parse_u64(digits) ?? 0
+}
+
+test "a PDF says where each of its objects is" {
+    let bytes = small_scene("Hello")
+        .to_pdf()?
+    let text = std.text.from_utf8_lossy(bytes[number_after(std.text.from_utf8_lossy(bytes[bytes.len() - 40..bytes.len()]), "startxref")..bytes.len()])
+    let lines = std.text.split(text, "\n")
+    assert bytes[0..8].eq(std.bytes.of_str("%PDF-1.7")) && lines[0] == "xref" && lines[1] == "0 11"
+    for id in 1..11 {
+        let at = std.num.parse_u64(lines[2 + id][0..10])?
+        let mark = std.bytes.of_str("$id 0 obj")
+        assert bytes[at..at + mark.len()].eq(mark)
+    }
+    assert bytes.view_of().eq(small_scene("Hello").to_pdf()?)
+}
+
+test "text in a PDF can be read back" {
+    // A capital A, an e with an accent, and a character the font doesn't have.
+    let scene = small_scene("Aé漢")
+    let glyphs = glyphs_in(scene, .Regular)
+    let list = characters(glyphs)
+    assert glyphs.len() == 3 && list.contains("> <0041>") && list.contains("> <00E9>") && list.contains("> <FFFD>")
+    assert utf16_of(0x1F600) == "D83DDE00" && utf16("Aé") == "004100E9"
+}
+
+test "sizes on paper set the size of every kind of file" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"a","y":"b"},"layers":[{"geom":"point"}],"size":["85mm","6cm"]}"#, "a,b\n1,2\n2,3\n")?
+    assert (p.scene.width - 413.05).abs() < 0.01 && std.json.encode(p.report.size) == r#"["85mm","6cm"]"#
+    assert std.text.from_utf8_lossy(p.scene.to_svg()?.view_of()).contains("width=\"85mm\" height=\"60mm\"")
+    let png = p.scene.to_png()?
+    let picture = image.decode(png, image.Caps.default())?
+    // 85 mm at 300 dots per inch, which are 11811 per meter.
+    assert picture.w == 1004 && picture.h == 709 && png[37..41].eq(std.bytes.of_str("pHYs")) && std.bytes.load_u32_be(png, 41) == 11811
+    // Points of 1/72 inch: 85 mm are 240.945.
+    let pdf = std.text.from_utf8_lossy(p.scene.to_pdf()?)
+    assert pdf.contains("/MediaBox [0 0 240.94") && pdf.contains("170.078")
+}
+
+test "a width on paper gets a height that fits" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"a","y":"b"},"layers":[{"geom":"point"}],"size":"9 cm"}"#, "a,b\n1,2\n2,3\n")?
+    assert std.json.encode(p.report.size) == r#"["9 cm","60mm"]"# && std.json.encode(p.resolved).contains(r#""size":["9 cm","60mm"]"#)
+}
+
+test "sizes that can't be are refused" {
+    for (size, code) in [
+        ("\"85\"", "bad_length"), ("\"8x5mm\"", "bad_length"), ("\"20mm\"", "out_of_range"), ("[\"85mm\",\"3000mm\"]", "out_of_range")
+        ("[\"85mm\",60]", "wrong_type"), ("[85]", "wrong_type"), ("\"wid\"", "unknown_name"), ("\"é\"", "unknown_name"), ("\"\"", "unknown_name")
+        ("\"-5mm\"", "unknown_name"), ("[720,100]", "out_of_range")
+    ] {
+        assert codes("\"aes\":{\"x\":\"n\"},\"layers\":[{\"geom\":\"histogram\"}],\"size\":$size") == code
+    }
+}

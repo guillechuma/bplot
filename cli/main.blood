@@ -59,7 +59,7 @@ pub enum Bplot {
 pub struct DrawArgs {
     @cli.Command(positional: true, value_name: "FILE", help: "A CSV or TSV file with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
     pub file: str
-    @cli.Command(short: "o", value_name: "PATH", help: "Where to write the plot, ending in .png or .svg", default: "plot.png")
+    @cli.Command(short: "o", value_name: "PATH", help: "Where to write the plot, ending in .png, .svg or .pdf", default: "plot.png")
     pub output: str
     @cli.Command(value_name: "SQL", help: "SELECT that makes the rows to plot. The file is the table `data`") pub query: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column for the x axis") pub x: Option<str>
@@ -98,7 +98,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
 
 /// What `bplot` alone prints. It has to be enough for someone who has never seen the program.
 priv const FIRST_PAGE: str = """
-bplot draws good-looking plots from a CSV or TSV file, as PNG or SVG.
+bplot draws good-looking plots from a CSV or TSV file, as PNG, SVG or PDF.
 
   bplot guide quick        first plot, editing and saving a spec. Agents: read this first
   bplot guide              full guide
@@ -190,19 +190,19 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
         }
     }
     if d.spec { return tidy(std.json.encode_pretty(spec)) }
-    let svg = d.output.ends_with(".svg")
-    if !svg && !d.output.ends_with(".png") {
-        fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png or .svg", suggest: if d.output.ends_with(".pdf") || d.output.ends_with(".eps") { "${d.output[0..d.output.len() - 4]}.svg" } else { "plot.png" } })
+    let (svg, pdf) = (d.output.ends_with(".svg"), d.output.ends_with(".pdf"))
+    if !svg && !pdf && !d.output.ends_with(".png") {
+        fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png, .svg or .pdf", suggest: if d.output.ends_with(".eps") { "${d.output[0..d.output.len() - 4]}.pdf" } else { "plot.png" } })
     }
     let data = load_data(spec, base)?
     let plot = bplot.draw(themed(spec, base)?, data.table)?
     plot.report.tables = data.rows
     let image: Vec<u8> = {
-        try { if svg { plot.scene.to_svg()?.view_of().to_vec() } else { plot.scene.to_png()? } } catch { _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }) }
+        try { if svg { plot.scene.to_svg()?.view_of().to_vec() } else if pdf { plot.scene.to_pdf()? } else { plot.scene.to_png()? } } catch { _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }) }
     }
-    if svg && plot.scene.pictured() > 0 {
+    if (svg || pdf) && plot.scene.pictured() > 0 {
         plot.report.notes.push(bplot.Problem {
-            code: "drawn_as_picture", message: "${plot.scene.pictured()} marks are one picture inside the SVG, which keeps the file small. Axes, titles and labels are still shapes and text"
+            code: "drawn_as_picture", message: "${plot.scene.pictured()} marks are one picture inside the ${if svg { "SVG" } else { "PDF" }}, which keeps the file small. Axes, titles and labels are still shapes and text"
         })
     }
     // The spec is checked before the first write and saved last, so a bad path for either writes nothing.
@@ -399,7 +399,7 @@ priv fn report_text(r: bplot.Report) -> str {
     }
     lines.push("${r.rows.drawn} of ${r.rows.read} rows drawn")
     for s in r.scales {
-        let range = if s.domain is .Some(ends) { "${end(ends[0])} to ${end(ends[1])}" } else { few(s.levels, s.levels.len()) }
+        let range = if s.domain is .Some(ends) { "${end(ends[0])} to ${end(ends[1])}" } else if s.domains.len() > 0 { std.text.join(["${p.panel} ${end(p.domain[0])} to ${end(p.domain[1])}" for p in s.domains], ", ") } else { few(s.levels, s.levels.len()) }
         lines.push("  ${s.channel}: ${s.column}, $range")
     }
     for n in r.notes { lines.push(problem_text("note", n)) }

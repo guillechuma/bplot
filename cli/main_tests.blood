@@ -104,10 +104,10 @@ test "a spec takes a title and a legend from flags, and refuses the flags that d
         // Changing one part of a named theme keeps the rest of it.
         let (_, edited) = bplot_with(["edit", "s.json", "theme.grid=none"])?
         assert edited.contains(r#""base": "dark""#) && edited.contains(r#""grid": "none""#)
-        // Saved specs leave out what is empty, and a vector file is suggested instead of a PDF.
+        // Saved specs leave out what is empty, and a PDF is suggested instead of an EPS file.
         assert !kept.contains("{}") && kept.contains(r#""aes""#)
-        let (_, pdf) = bplot_with(["draw", "s.json", "-o", "a.pdf"])?
-        assert pdf.contains(r#""suggest":"a.svg""#)
+        let (_, pdf) = bplot_with(["draw", "s.json", "-o", "a.eps"])?
+        assert pdf.contains(r#""suggest":"a.pdf""#) && bplot_with(["draw", "s.json", "-o", "a.pdf"])?.0 == 0 && std.sys.Fs.read("a.pdf")?[0..5].eq(std.bytes.of_str("%PDF-"))
     }
 }
 

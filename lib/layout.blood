@@ -157,8 +157,8 @@ fn Frame.holds(f: Frame, m: Marks, i: u64) -> bool { let p = m.panel_of(i); f.xs
 fn Marks.panel_of(m: Marks, i: u64) -> u64 { if m.panel.len() == 0 { 0 } else { m.panel[i] } }
 
 priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Problems } {
-    let size = spec.size.clone() ?? [SIZES[1].1, SIZES[1].2]
-    let (width, height) = (size[0], size[1])
+    let size = spec.page_size() ?? PageSize { w: SIZES[1].1, h: .None, unit: SCREEN_UNIT }
+    let (width, height) = (size.w, size.h ?? SIZES[1].2)
     let shapes: Vec<Shape> = []
     let labels = spec.labels.clone()
     let grid = b.grid.clone()
@@ -340,7 +340,7 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     legend.draw(if sideways { MARGIN } else { width - MARGIN - legend.width }, if sideways { legend_y } else { panels_top }, panels_bottom - panels_top, mut shapes)
 
     let title = if labels.title.len() > 0 { labels.title.clone() } else { "${labels.y ?? ""} by ${labels.x ?? ""}" }
-    (Scene { width, height, title: move title, shapes: move shapes, paper: look.paper }, move placed)
+    (Scene { width, height, title: move title, shapes: move shapes, paper: look.paper, unit: size.unit }, move placed)
 }
 
 /// Moves the ends of an axis out until words past the ends of bars fit. `room` is the width of the panel.

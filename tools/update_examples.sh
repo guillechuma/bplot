@@ -15,3 +15,4 @@ for r in json.load(sys.stdin):
     "$bplot" draw "$name.json" -o "$name.png" > /dev/null
     "$bplot" draw "$name.json" -o "$name.svg" > /dev/null
 done
+"$bplot" draw journal.json -o journal.pdf > /dev/null

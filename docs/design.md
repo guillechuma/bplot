@@ -163,7 +163,7 @@ that doesn't fit is left out with a warning.
 |---|---|
 | `bplot describe FILE` | Columns, guessed meanings, ranges, missing values, sample values |
 | `bplot check SPEC` | Validates the spec against the data. `--resolved` prints it with every default filled in |
-| `bplot draw SPEC -o plot.png` | Draws the plot and prints a report. The file ending picks PNG or SVG |
+| `bplot draw SPEC -o plot.png` | Draws the plot and prints a report. The file ending picks PNG, SVG or PDF |
 | `bplot edit SPEC PATH=VALUE...` | Prints a changed spec, or writes it with `-w`. Paths look like those in errors. Refuses changes that make the spec wrong |
 | `bplot view SPEC` | Opens a window that follows changes to the spec and its data, and returns once it is open. The report has the window's process id as `window` |
 | `bplot guide [TOPIC]` | The agent guide, built in so it matches the installed version. Run `bplot guide --help` for the topic list |
@@ -232,7 +232,7 @@ spec + data -> decode -> bind columns -> resolve defaults -> stats -> scales -> 
 ```
 
 - **Scene** is a short list of plain shapes: rectangles, circles, paths and text, all with final
-  positions. SVG, PNG and the report all read it, so they always agree.
+  positions. SVG, PNG, PDF and the report all read it, so they always agree.
 - **Scale transforms run before stats,** so bins on a log scale are even on the page.
 - **Layout** measures titles, tick labels and legends first, then gives the rest to the panels. If tick
   labels don't fit, it uses fewer ticks, then rotates them.
@@ -243,7 +243,7 @@ spec + data -> decode -> bind columns -> resolve defaults -> stats -> scales -> 
 
 | Package | Contents | Access |
 |---|---|---|
-| `bplot` | Everything from decoding to SVG and PNG bytes, as a library | None (`caps: []`) |
+| `bplot` | Everything from decoding to SVG, PNG and PDF bytes, as a library | None (`caps: []`) |
 | `bplot_cli` | Arguments, files, terminal output | Files, arguments, standard streams, starting `bplot-view` |
 | `bplot_view` | The window, as a program of its own called `bplot-view` | The same, and the graphics card through `ui` |
 
@@ -319,6 +319,11 @@ Text is the hardest part, because layout needs to know how wide it is.
   million points take 0.6 MB instead of 74 MB. The report says so. Lines and text are always shapes.
 - **SVG text stays text,** so it can be selected and edited. The SVG names OpenMono Nerd with monospace fallbacks, and
   layout leaves some slack in case the viewer uses another one.
+- **PDF** has one page with real shapes and text. `font_file.blood` turns the baked outlines of the characters in use
+  back into a TrueType font, since many journals refuse Type 3 fonts, which would be simpler. Blood's `pdf` package
+  reads and joins files but doesn't draw. The file has no dates, so the same plot always makes the same bytes.
+- **Sizes on paper** only change what a scene unit is worth: 7/12 of a point instead of 3/4, so the 12 units of axis
+  text make 7 points. Layout doesn't know about it. SVG gets its size in mm, and PNG 300 dpi and a note of it.
 - **PNG shapes** are drawn with the `svg` package's fill and stroke functions. We clip lines at the panel
   edge ourselves, because it doesn't. It has no dashed lines either, so we cut those into pieces.
 - **Not at first:** kerning, and scripts that need shaping, such as Arabic and Hindi. Characters missing
@@ -347,7 +352,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 1. One plot, end to end (done) | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
 | 2. First version (done) | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
 | 3. Data (done) | The `query` key, with one or more files |
-| 4. Agent tests | `edit`, and 50 requests with agents looking at their PNGs, and fixes from what they show (done with one model). Still missed after the last 20: PDF, sizes in mm, point shapes |
+| 4. Agent tests | `edit`, and 50 requests with agents looking at their PNGs, and fixes from what they show (done with one model). Still missed after the last 20: point shapes |
 | 5. Spread and trends (done) | Boxes, densities, violins, trends, durations |
 | 6. More | Dark theme, live window, palettes and themes (built), Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
 

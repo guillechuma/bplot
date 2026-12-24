@@ -1,13 +1,13 @@
 ---
 name: bplot
-description: Draw plots and charts (scatter, bubble, line, bar, histogram, boxplot, violin, density, trend line, heatmap, 2D histogram, error bars and confidence intervals, forest plot, schedule or Gantt chart, small multiples), light or dark, as PNG or SVG from a CSV or TSV file with the bplot command. Use when asked to plot, chart, graph or visualize data in a file, or to make a figure for a report, paper or slide.
+description: Draw plots and charts (scatter, bubble, line, bar, histogram, boxplot, violin, density, trend line, heatmap, 2D histogram, error bars and confidence intervals, forest plot, schedule or Gantt chart, small multiples), light or dark, as PNG, SVG or PDF from a CSV or TSV file with the bplot command. Use when asked to plot, chart, graph or visualize data in a file, or to make a figure for a report, paper, journal or slide.
 ---
 
 # bplot
 
 1. Start with `bplot guide quick`. Use `bplot guide charts` to choose a geometry, `stats` for aggregation or intervals, `style` for labels and scales, `themes` for backgrounds and color palettes, and `sql` for joins.
 2. Run `bplot describe FILE` before writing a spec, so column names and meanings are known, not guessed.
-3. Draw with `bplot draw plot.json -o plot.png`. When starting from CSV flags, add `--save-spec plot.json` for a chart the user can revise.
+3. Draw with `bplot draw plot.json -o plot.png`. When starting from CSV flags, add `--save-spec plot.json` for a chart the user can revise. For a paper, set `"size": "85mm"` and write a `.pdf`.
 4. Inspect the image and compare rows read with rows drawn. Read warnings and notes; fix or explain omissions that affect the result. See `bplot guide reports` to interpret them.
 
 `bplot guide recipes` has complete specs to adapt, and `bplot guide keys` lists every key.

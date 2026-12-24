@@ -212,8 +212,9 @@ pub struct Spec {
     pub legend: LegendPlace
     /// A name, the path of a theme file, or an object of [[ThemeParts]].
     pub theme: std.json.Value
-    /// Width and height in pixels. PNGs have twice as many, so they stay sharp.
-    @std.Json(omit_empty) pub size: Option<Vec<f64>> = .None
+    /// Width and height in pixels, of which PNGs have twice as many so they stay sharp. Or lengths on paper such as
+    /// `85mm`: both, or a width alone. See [[Spec.page_size]].
+    @std.Json(omit_empty) pub size: Option<std.json.Value> = .None
 }
 
 /// The named sizes.
@@ -880,11 +881,31 @@ priv fn Reader.pair(mut r: Reader, value: std.json.DocNode, at: str) -> Option<V
     .None
 }
 
-priv fn Reader.size(mut r: Reader, node: std.json.DocNode) -> Option<Vec<f64>> {
+priv fn Reader.size(mut r: Reader, node: std.json.DocNode) -> Option<std.json.Value> {
     if node.as_str() is .Some(name) {
-        for (known, w, h) in SIZES { if name == known { return .Some([w, h]) } }
-        let names = [s.0.clone() for s in SIZES]
-        r.problems.push(Problem { code: "unknown_name", at: "size", message: "`$name` isn't a size. It can be ${listed(names)}, or [width, height]", suggest: closest(name, names) })
+        for (known, w, h) in SIZES { if name == known { return .Some(pixels_of(w, h)) } }
+        let bytes: [u8] = name
+        if bytes.len() == 0 || bytes[0] < '0' || bytes[0] > '9' {
+            let names = [s.0.clone() for s in SIZES]
+            r.problems.push(Problem { code: "unknown_name", at: "size", message: "`$name` isn't a size. It can be ${listed(names)}, [width, height] in pixels, or a width on paper such as `85mm`", suggest: closest(name, names) })
+            return .None
+        }
+        let _ = r.length(name, "size", 0)?
+        return .Some(.Str { value: name.clone() })
+    }
+    if node.is_array() && node.len() == 2 {
+        if node.at(0)?.as_str() is .Some(w) {
+            if node.at(1)?.as_str() is .Some(h) {
+                let _ = r.length(w, "size[0]", 0)?
+                let _ = r.length(h, "size[1]", 1)?
+                let items = std.buf.new<std.json.Value>()
+                for text in [w, h] { items.push(.Str { value: text.clone() }) }
+                return .Some(.List { items: move items })
+            }
+        }
+    }
+    if node.is_array() && node.len() == 2 && (node.at(0)?.as_str() is .Some(_) || node.at(1)?.as_str() is .Some(_)) {
+        r.problems.push(Problem { code: "wrong_type", at: "size", message: "give both sides in pixels, or both on paper with their units", suggest: "[\"85mm\", \"60mm\"]" })
         return .None
     }
     let ends = r.pair(node, "size")?
@@ -893,5 +914,52 @@ priv fn Reader.size(mut r: Reader, node: std.json.DocNode) -> Option<Vec<f64>> {
         r.problems.push(Problem { code: "out_of_range", at: "size", message: "width must be 240 to 4000 and height 180 to 4000", suggest: "[${w.max(240.0).min(4000.0)}, ${h.max(180.0).min(4000.0)}]" })
         return .None
     }
-    .Some([w, h])
+    .Some(pixels_of(w, h))
+}
+
+/// Checks a length on paper. `side` is 0 for a width and 1 for a height.
+priv fn Reader.length(mut r: Reader, text: str, at: str, side: u64) -> Option<f64> {
+    let mm = if mm_of(text) is .Some(mm) { mm } else {
+        r.problems.push(Problem { code: "bad_length", at: at.clone(), message: "`$text` isn't a length on paper", suggest: "85mm, 8.5cm or 3.3in" })
+        return .None
+    }
+    let least = PAPER_LEAST[side]
+    if mm < least || mm > PAPER_MOST {
+        r.problems.push(Problem { code: "out_of_range", at: at.clone(), message: "a ${if side == 0 { "width" } else { "height" }} on paper must be ${short(least)}mm to ${short(PAPER_MOST)}mm", suggest: "${short(mm.max(least).min(PAPER_MOST))}mm" })
+        return .None
+    }
+    .Some(mm)
+}
+
+/// The smallest width and height on paper in mm, and the largest of either.
+priv const PAPER_LEAST: [f64; 2] = [50.0, 40.0]
+priv const PAPER_MOST: f64 = 800.0
+
+priv const LENGTHS: [(str, f64); 3] = [("mm", 1.0), ("cm", 10.0), ("in", 25.4)]
+
+/// A length such as `85mm`, `8.5 cm` or `3.3in` in mm.
+priv fn mm_of(text: str) -> Option<f64> {
+    for (unit, mm) in LENGTHS {
+        if text.ends_with(unit) {
+            let x = std.num.parse_f64(text[0..text.len() - unit.len()].trim()) ?? return .None
+            return if x.is_finite() { .Some(x * mm) } else { .None }
+        }
+    }
+    .None
+}
+
+fn pixels_of(w: f64, h: f64) -> std.json.Value { std.json.Value.parse("[$w,$h]") ?? .Null }
+
+/// How large a plot is in scene units, and what one is on paper. The height is missing if only a width was given.
+struct PageSize { w: f64, h: Option<f64>, unit: f64 }
+
+fn Spec.page_size(spec: Spec) -> Option<PageSize> {
+    let size = spec.size.clone()?
+    let per_mm = 1.0 / (PRINT_UNIT * MM_PER_POINT)
+    if size.as_str() is .Some(w) { return .Some(PageSize { w: mm_of(w)? * per_mm, h: .None, unit: PRINT_UNIT }) }
+    if size is .List { items } {
+        if items[0].as_str() is .Some(w) { return .Some(PageSize { w: mm_of(w)? * per_mm, h: .Some(mm_of(items[1].as_str()?)? * per_mm), unit: PRINT_UNIT }) }
+        return .Some(PageSize { w: items[0].as_f64()?, h: .Some(items[1].as_f64()?), unit: SCREEN_UNIT })
+    }
+    .None
 }

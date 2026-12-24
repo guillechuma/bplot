@@ -1,0 +1,29 @@
+{
+  "data": "penguins.csv",
+  "query": "SELECT * FROM data WHERE sex IS NOT NULL",
+  "aes": {
+    "x": "species",
+    "y": "body_mass_g",
+    "color": "sex"
+  },
+  "layers": [
+    {
+      "geom": "range",
+      "stat": "mean"
+    },
+    {
+      "geom": "point",
+      "stat": "mean"
+    }
+  ],
+  "labels": {
+    "x": "",
+    "color": ""
+  },
+  "legend": "bottom",
+  "theme": "print",
+  "size": [
+    "85mm",
+    "65mm"
+  ]
+}

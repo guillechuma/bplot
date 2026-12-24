@@ -1,0 +1,11 @@
+namespace bplot.font
+
+test "the font in a PDF has a whole checksum and every glyph" {
+    let glyphs = [glyph_of(65), glyph_of(66), glyph_of(32)]
+    for weight in [Weight.Regular, .Semibold] {
+        let file = truetype(glyphs, weight)
+        assert file.len() % 4 == 0 && checksum(file) == 0xB1B0_AFBA
+        // The table of glyphs starts after the list of six tables. The stand-in is first.
+        assert file[108] == 0 && file[109] >= 1
+    }
+}

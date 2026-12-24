@@ -126,8 +126,8 @@ pub struct Report {
     /// Rows in each file, when a query made the rows below.
     @std.Json(omit_empty) pub tables: Map<str, u64>
     pub rows: Rows
-    /// Pixels in the scene. A PNG has twice as many each way.
-    pub size: Vec<f64>
+    /// Width and height, as in the spec. A PNG has twice as many pixels each way, or 300 per inch of a size on paper.
+    pub size: std.json.Value
     /// How many small plots there are, when there is more than one.
     @std.Json(omit_empty) pub panels: Option<u64> = .None
     pub layers: Vec<LayerReport>

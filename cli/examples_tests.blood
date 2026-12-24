@@ -20,6 +20,7 @@ test "every recipe in the guide draws the saved plot" {
             // After a change that is meant to alter plots, run tools/update_examples.sh and look at them.
             assert plot.scene.to_svg()?.view_of().eq(std.sys.Fs.read("examples/${r.name}.svg")?)
             assert plot.scene.to_png()?.view_of().eq(std.sys.Fs.read("examples/${r.name}.png")?)
+            if r.name == "journal" { assert plot.scene.to_pdf()?.view_of().eq(std.sys.Fs.read("examples/journal.pdf")?) }
         }
     }
 }

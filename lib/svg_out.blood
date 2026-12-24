@@ -7,7 +7,7 @@ pub fn Scene.to_svg(scene: Scene) -> std.bytes.Bytes fails { svg.Error, image.Er
     let out = std.bytes.Bytes.with_capacity(1024 + scene.shapes.len() * 80)
     let w = short(scene.width)
     let h = short(scene.height)
-    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$w\" height=\"$h\" viewBox=\"0 0 $w $h\" role=\"img\" font-family=\"$FONTS\">\n<title>")
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${scene.written_length(scene.width)}\" height=\"${scene.written_length(scene.height)}\" viewBox=\"0 0 $w $h\" role=\"img\" font-family=\"$FONTS\">\n<title>")
     push_escaped(mut out, scene.title)
     out.push_str("</title>\n<rect width=\"$w\" height=\"$h\" fill=\"${written(scene.paper)}\"/>\n")
     let i: u64 = 0
@@ -24,6 +24,8 @@ pub fn Scene.to_svg(scene: Scene) -> std.bytes.Bytes fails { svg.Error, image.Er
     out.push_str("</svg>\n")
     out
 }
+
+priv fn Scene.written_length(scene: Scene, length: f64) -> str { if scene.printed() { "${short(length * scene.unit * MM_PER_POINT)}mm" } else { short(length) } }
 
 /// More circles or rectangles than this in a row become one picture inside the SVG. A million of them would
 /// take 70 MB as shapes, and few programs could open the file.
@@ -43,7 +45,7 @@ priv fn is_mark(s: Shape) -> bool {
     }
 }
 
-/// How many shapes [[Scene.to_svg]] draws as a picture.
+/// How many shapes [[Scene.to_svg]] and [[Scene.to_pdf]] draw as a picture.
 pub fn Scene.pictured(scene: Scene) -> u64 {
     let (i, count): (u64, u64) = (0, 0)
     while i < scene.shapes.len() {
@@ -54,7 +56,8 @@ pub fn Scene.pictured(scene: Scene) -> u64 {
     count
 }
 
-priv fn push_picture(mut out: std.bytes.Bytes, crowd: [Shape], scene: Scene) fails { svg.Error, image.Error } {
+/// The part of the page that a crowd covers.
+priv fn crowd_area(crowd: [Shape], scene: Scene) -> Panel {
     let (x0, y0, x1, y1) = (scene.width, scene.height, 0.0f64, 0.0f64)
     for s in crowd {
         let (a, b, c, d) = match s {
@@ -69,8 +72,12 @@ priv fn push_picture(mut out: std.bytes.Bytes, crowd: [Shape], scene: Scene) fai
     }
     x0 = x0.floor().max(0.0)
     y0 = y0.floor().max(0.0)
-    let page = Panel { x: x0, y: y0, w: x1.ceil().min(scene.width) - x0, h: y1.ceil().min(scene.height) - y0 }
-    let png = image.png_encode(picture(crowd, page, PNG_SCALE, 0, scene.paper)?)?
+    Panel { x: x0, y: y0, w: x1.ceil().min(scene.width) - x0, h: y1.ceil().min(scene.height) - y0 }
+}
+
+priv fn push_picture(mut out: std.bytes.Bytes, crowd: [Shape], scene: Scene) fails { svg.Error, image.Error } {
+    let page = crowd_area(crowd, scene)
+    let png = image.png_encode(picture(crowd, page, scene.zoom(), 0, scene.paper)?)?
     let text = Vec.filled<u8>(std.enc.base64_encoded_len(png.len(), .Standard), 0)
     let _ = std.enc.base64_encode_into(png, .Standard, mut text)
     out.push_str("<image")

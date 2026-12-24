@@ -357,7 +357,17 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
         let levels = spec.fields.lookup(c.name) ?? Field.new(.None)
         spec.fields.insert(c.name.clone(), Field { meaning: .Some(c.meaning), unit: c.unit.clone(), levels: levels.levels.clone(), format: levels.format.clone() })
     }
-    if spec.size is .None { spec.size = .Some(natural_size(b)) }
+    let natural = natural_size(b)
+    if spec.page_size() is .Some(page) {
+        if page.h is .None {
+            // Names need the same room at any width, and everything else keeps its shape.
+            let h = if b.y.names is .Some(_) { natural[1] } else { natural[1] * page.w / natural[0] }
+            let mm = (h * page.unit * MM_PER_POINT).max(PAPER_LEAST[1]).min(PAPER_MOST).round()
+            let items = std.buf.new<std.json.Value>()
+            for text in [(spec.size ?? .Null).as_str() ?? "", "${short(mm)}mm"] { items.push(.Str { value: text.clone() }) }
+            spec.size = .Some(.List { items: move items })
+        }
+    } else { spec.size = .Some(pixels_of(natural[0], natural[1])) }
     for i in 0..spec.layers.len() {
         let drawn = marks[i].len()
         match spec.layers[i].geom {
@@ -612,7 +622,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     let guesses: Vec<Guess> = [Guess { column: c.name.clone(), meaning: c.meaning } for c in b.columns if c.guessed]
     Report {
         tables: Map.new()
-        rows, size: spec.size.clone() ?? [], panels: if b.grid.count > 1 { .Some(b.grid.count) } else { .None }, layers: move layers
+        rows, size: spec.size.clone() ?? .Null, panels: if b.grid.count > 1 { .Some(b.grid.count) } else { .None }, layers: move layers
         scales: move scales, guesses, notes: move notes, warnings: move warnings
     }
 }

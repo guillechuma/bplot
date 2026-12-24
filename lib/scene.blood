@@ -27,7 +27,18 @@ pub struct Scene {
     pub title: str
     pub shapes: Vec<Shape>
     pub paper: u32 = WHITE
+    /// How large one unit is on paper, in points of 1/72 inch.
+    pub unit: f64 = SCREEN_UNIT
 }
+
+/// The size of a pixel in web pages, which SVG has as well.
+pub const SCREEN_UNIT: f64 = 0.75
+/// In plots with a size in mm, the 12 units of axis text make 7 points, as many journals ask.
+pub const PRINT_UNIT: f64 = 7.0 / 12.0
+priv const MM_PER_POINT: f64 = 25.4 / 72.0
+
+/// Whether the plot has a size on paper.
+fn Scene.printed(scene: Scene) -> bool { scene.unit != SCREEN_UNIT }
 
 pub const WHITE: u32 = 0xFFFF_FFFF
 pub const DARK_INK: u32 = 0x1F29_37FF

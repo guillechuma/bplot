@@ -1,0 +1,155 @@
+/// The characters a PDF needs, as a TrueType font. Programs can then select, search and edit its text.
+namespace bplot.font
+
+pub fn glyph_of(c: u32) -> u64 { glyph_or_replacement(c) }
+pub fn char_of(glyph: u64) -> u32 { CHARS[glyph] }
+/// In thousandths of the text size.
+pub fn width_of(glyph: u64, weight: Weight) -> u64 { match weight { .Regular => REGULAR_WIDTHS[glyph].to_u64(), .Semibold => BOLD_WIDTHS[glyph].to_u64() } }
+
+/// How far letters reach above and below the baseline, in thousandths of the text size.
+pub const ASCENT: i32 = 1020
+pub const DESCENT: i32 = -300
+
+priv struct Corner { x: i32, y: i32, on: bool }
+
+/// A font with a stand-in for unknown characters and then `glyphs`, in that order.
+pub fn truetype(glyphs: [u64], weight: Weight) -> Vec<u8> {
+    let glyf = std.bytes.Bytes.new()
+    let loca = std.bytes.Bytes.new()
+    let hmtx = std.bytes.Bytes.new()
+    let (x0, y0, x1, y1): (i32, i32, i32, i32) = (0, 0, 0, 0)
+    let (most_points, most_contours, widest): (u64, u64, u64) = (0, 0, 0)
+    for i in 0..glyphs.len() + 1 {
+        let glyph = if i == 0 { glyph_of(REPLACEMENT) } else { glyphs[i - 1] }
+        let contours = contours_of(match weight {
+            .Regular => REGULAR_OUTLINES[REGULAR_STARTS[glyph].to_u64()..REGULAR_STARTS[glyph + 1].to_u64()]
+            .Semibold => BOLD_OUTLINES[BOLD_STARTS[glyph].to_u64()..BOLD_STARTS[glyph + 1].to_u64()]
+        })
+        loca.push_u32_be(glyf.len().to_u32())
+        let (a, b, c, d) = push_contours(mut glyf, contours)
+        x0 = std.num.min(x0, a)
+        y0 = std.num.min(y0, b)
+        x1 = std.num.max(x1, c)
+        y1 = std.num.max(y1, d)
+        let points: u64 = 0
+        for list in contours { points += list.len() }
+        most_points = std.num.max(most_points, points)
+        most_contours = std.num.max(most_contours, contours.len())
+        widest = std.num.max(widest, width_of(glyph, weight))
+        hmtx.push_u16_be(width_of(glyph, weight).to_u16())
+        push_i16(mut hmtx, a)
+    }
+    loca.push_u32_be(glyf.len().to_u32())
+    let count = (glyphs.len() + 1).to_u16()
+
+    let head = std.bytes.Bytes.new()
+    // Version, revision, a checksum that is filled in below, and the number that marks a font.
+    for v in [0x0001_0000u32, 0x0001_0000, 0, 0x5F0F_3CF5] { head.push_u32_be(v) }
+    head.push_u16_be(3)
+    head.push_u16_be(UNITS_PER_EM.to_u64().to_u16())
+    // No dates, so that the same plot always makes the same file.
+    for _ in 0..4 { head.push_u32_be(0) }
+    for v in [x0, y0, x1, y1, if weight is .Semibold { 1 } else { 0 }, 8, 2, 1, 0] { push_i16(mut head, v) }
+
+    let hhea = std.bytes.Bytes.new()
+    hhea.push_u32_be(0x0001_0000)
+    for v in [ASCENT, DESCENT, 0, widest.to_i32(), x0, 0, x1, 1, 0, 0, 0, 0, 0, 0, 0] { push_i16(mut hhea, v) }
+    hhea.push_u16_be(count)
+
+    let maxp = std.bytes.Bytes.new()
+    maxp.push_u32_be(0x0001_0000)
+    maxp.push_u16_be(count)
+    for v in [most_points, most_contours, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0] { maxp.push_u16_be(v.to_u16()) }
+
+    let tables: Vec<(str, Vec<u8>)> = [
+        ("glyf", glyf.view_of().to_vec()), ("head", head.view_of().to_vec()), ("hhea", hhea.view_of().to_vec())
+        ("hmtx", hmtx.view_of().to_vec()), ("loca", loca.view_of().to_vec()), ("maxp", maxp.view_of().to_vec())
+    ]
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(0x0001_0000)
+    // The number of tables, and what a binary search among them needs.
+    for v in [6u16, 64, 2, 32] { out.push_u16_be(v) }
+    let at: u64 = 12 + 16 * tables.len()
+    let head_at: u64 = 0
+    for (name, data) in tables {
+        if name == "head" { head_at = at }
+        out.push_str(name)
+        out.push_u32_be(checksum(data))
+        out.push_u32_be(at.to_u32())
+        out.push_u32_be(data.len().to_u32())
+        at += (data.len() + 3) / 4 * 4
+    }
+    for (_, data) in tables {
+        out.push_bytes(data)
+        while out.len() % 4 != 0 { out.push_byte(0) }
+    }
+    let done = out.view_of().to_vec()
+    let whole = ((0x1_B1B0_AFBAu64 - checksum(done).to_u64()) & 0xFFFF_FFFF).to_u32()
+    for i in 0..4 { done[head_at + 8 + i] = ((whole >> (24 - 8 * i.to_u32())) & 255).to_u8() }
+    done
+}
+
+/// Reads one baked outline, whose curves are the quadratic ones TrueType has too.
+priv fn contours_of(data: [u8]) -> Vec<Vec<Corner>> {
+    let out: Vec<Vec<Corner>> = []
+    let now: Vec<Corner> = []
+    let at: u64 = 0
+    while at < data.len() {
+        let op = data[at]
+        at += 1
+        if op == 2 {
+            now.push(Corner { x: whole_coord(data, at), y: whole_coord(data, at + 2), on: false })
+            at += 4
+        }
+        if op <= 2 {
+            now.push(Corner { x: whole_coord(data, at), y: whole_coord(data, at + 2), on: true })
+            at += 4
+        } else {
+            // A contour closes by itself, so its first corner isn't repeated.
+            let n = now.len()
+            if n > 1 { if now[n - 1].on && now[n - 1].x == now[0].x && now[n - 1].y == now[0].y { now.truncate(n - 1) } }
+            if now.len() > 0 { out.push(now.clone()) }
+            now = []
+        }
+    }
+    out
+}
+
+priv fn whole_coord(data: [u8], at: u64) -> i32 { std.bytes.load_u16_le(data, at).to_i16().to_i32() }
+
+/// Adds a glyph and returns its lowest x and y and highest x and y. A blank one takes no room.
+priv fn push_contours(mut out: std.bytes.Bytes, contours: Vec<Vec<Corner>>) -> (i32, i32, i32, i32) {
+    if contours.len() == 0 { return (0, 0, 0, 0) }
+    let first = contours[0][0]
+    let (x0, y0, x1, y1) = (first.x, first.y, first.x, first.y)
+    for list in contours {
+        for p in list {
+            x0 = std.num.min(x0, p.x)
+            y0 = std.num.min(y0, p.y)
+            x1 = std.num.max(x1, p.x)
+            y1 = std.num.max(y1, p.y)
+        }
+    }
+    for v in [contours.len().to_i32(), x0, y0, x1, y1] { push_i16(mut out, v) }
+    let end: u64 = 0
+    for list in contours {
+        end += list.len()
+        out.push_u16_be((end - 1).to_u16())
+    }
+    out.push_u16_be(0)
+    for list in contours { for p in list { out.push_byte(if p.on { 1 } else { 0 }) } }
+    let last: i32 = 0
+    for list in contours { for p in list { push_i16(mut out, p.x - last); last = p.x } }
+    last = 0
+    for list in contours { for p in list { push_i16(mut out, p.y - last); last = p.y } }
+    while out.len() % 4 != 0 { out.push_byte(0) }
+    (x0, y0, x1, y1)
+}
+
+priv fn push_i16(mut out: std.bytes.Bytes, v: i32) { out.push_u16_be((v & 0xFFFF).to_u16()) }
+
+priv fn checksum(data: [u8]) -> u32 {
+    let sum: u64 = 0
+    for i in 0..data.len() { sum += data[i].to_u64() << (24 - 8 * (i % 4).to_u32()) }
+    (sum & 0xFFFF_FFFF).to_u32()
+}

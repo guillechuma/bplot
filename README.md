@@ -1,12 +1,12 @@
 # bplot
 
-Draw PNG and SVG charts from CSV or TSV files. Start with command-line flags, then save an editable
+Draw PNG, SVG and PDF charts from CSV or TSV files. Start with command-line flags, then save an editable
 JSON spec. Every chart comes with a report of what was drawn, dropped or inferred.
 Written in [Blood](https://github.com/anomalyco/blood).
 
 ![Visits in three cities over time, with a target at 200](examples/lines.png)
 
-[See the spec](examples/lines.json) · [Browse all 34 examples](examples/README.md) · [Build from source](#building)
+[See the spec](examples/lines.json) · [Browse all 35 examples](examples/README.md) · [Build from source](#building)
 
 ## Make your first chart
 
@@ -26,7 +26,7 @@ two rows are missing measurements. Check the report before drawing conclusions.
 ```sh
 bplot edit penguins.json 'labels.title=Body mass and flipper length' legend=top -w
 bplot check penguins.json
-bplot draw penguins.json -o penguins.svg
+bplot draw penguins.json -o penguins.svg   # or .pdf
 ```
 
 Without `-w`, `edit` previews the changed JSON. With the optional viewer installed,
@@ -110,4 +110,4 @@ Fontconfig, and [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) v2
 
 OpenMono Nerd Regular and Bold are embedded as glyph outlines under the
 [SIL Open Font License](assets/openmono/OFL.txt). SVG keeps text editable and uses a monospace
-fallback if OpenMono is not installed. [Sources and licenses of the color palettes](assets/palettes.md).
+fallback if OpenMono is not installed. PDFs include the characters they use. [Sources and licenses of the color palettes](assets/palettes.md).

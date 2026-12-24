@@ -1,0 +1,275 @@
+/// Writing a scene as a PDF of one page, for papers and print. Shapes stay shapes and text stays text.
+namespace bplot
+
+/// Objects that every file has: the catalog, the list of pages, the page, what is on it, and its title.
+priv const FIXED_OBJECTS: u64 = 5
+/// Objects for each font, which are for regular and bold text.
+priv const FONT_OBJECTS: u64 = 5
+
+pub fn Scene.to_pdf(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
+    let fonts = [glyphs_in(scene, .Regular), glyphs_in(scene, .Semibold)]
+    // A font that nothing uses is left out.
+    let names = ""
+    let first_picture = FIXED_OBJECTS + 1
+    for k in 0..fonts.len() {
+        if fonts[k].len() == 0 { continue }
+        names = "$names /T$k $first_picture 0 R"
+        first_picture += FONT_OBJECTS
+    }
+    let pictures: Vec<Vec<u8>> = []
+    let shown = ""
+    let page = std.bytes.Bytes.new()
+    // From here on, units are the scene's and y goes down.
+    page.push_str("${fine(scene.unit)} 0 0 -${fine(scene.unit)} 0 ${fine(scene.height * scene.unit)} cm\n")
+    // Paper is white already, and without a rectangle it can lie on any color.
+    if scene.paper != WHITE { push_pdf_shape(mut page, .Rect { x: 0.0, y: 0.0, w: scene.width, h: scene.height, fill: scene.paper }, scene.paper, fonts) }
+    let i: u64 = 0
+    while i < scene.shapes.len() {
+        let end = crowd_end(scene.shapes, i)
+        if end - i > MOST_SHAPES {
+            let area = crowd_area(scene.shapes[i..end], scene)
+            let id = first_picture + pictures.len()
+            page.push_str("q ${short(area.w)} 0 0 -${short(area.h)} ${short(area.x)} ${short(area.y + area.h)} cm /P$id Do Q\n")
+            shown = "$shown /P$id $id 0 R"
+            push_pictures(mut pictures, picture(scene.shapes[i..end], area, scene.unit * PRINT_DPI / 72.0, 0, scene.paper)?, id + 1)
+            i = end
+            continue
+        }
+        for shape in scene.shapes[i..std.num.max(end, i + 1)] { push_pdf_shape(mut page, shape, scene.paper, fonts) }
+        i = std.num.max(end, i + 1)
+    }
+
+    let states = ""
+    for a in alphas_in(scene) { states = "$states /A$a <</ca ${fine(a.to_f64() / 255.0)} /CA ${fine(a.to_f64() / 255.0)}>>" }
+    let objects: Vec<Vec<u8>> = [
+        plain("<</Type /Catalog /Pages 2 0 R /ViewerPreferences <</DisplayDocTitle true>>>>")
+        plain("<</Type /Pages /Kids [3 0 R] /Count 1>>")
+        plain("<</Type /Page /Parent 2 0 R /MediaBox [0 0 ${fine(scene.width * scene.unit)} ${fine(scene.height * scene.unit)}] /Contents 4 0 R /Resources <</Font <<$names>> /ExtGState <<$states>> /XObject <<$shown>>>>>>")
+        stream("", page.view_of())
+        plain("<</Title <FEFF${utf16(scene.title)}> /Creator (bplot)>>")
+    ]
+    if fonts[0].len() > 0 { push_pdf_font(mut objects, fonts[0], .Regular) }
+    if fonts[1].len() > 0 { push_pdf_font(mut objects, fonts[1], .Semibold) }
+    for p in pictures { objects.push(p.clone()) }
+    pdf_file(objects)
+}
+
+/// Puts numbered objects in a file, with the table that says where each one is.
+priv fn pdf_file(objects: Vec<Vec<u8>>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("%PDF-1.7\n%")
+    // Bytes that tell programs that the file isn't plain text.
+    for b in [0xE2u8, 0xE3, 0xCF, 0xD3, 10] { out.push_byte(b) }
+    let starts: Vec<u64> = []
+    for k in 0..objects.len() {
+        starts.push(out.len())
+        out.push_str("${k + 1} 0 obj\n")
+        out.push_bytes(objects[k])
+        out.push_str("\nendobj\n")
+    }
+    let table = out.len()
+    out.push_str("xref\n0 ${objects.len() + 1}\n0000000000 65535 f \n")
+    for s in starts {
+        let digits = "$s"
+        for _ in digits.len()..10 { out.push_byte('0') }
+        out.push_str("$digits 00000 n \n")
+    }
+    out.push_str("trailer\n<</Size ${objects.len() + 1} /Root 1 0 R /Info 5 0 R>>\nstartxref\n$table\n%%EOF\n")
+    out.view_of().to_vec()
+}
+
+priv fn plain(text: str) -> Vec<u8> { std.bytes.of_str(text) }
+
+/// Compressed data, with what `about` says of it.
+priv fn stream(about: str, data: [u8]) -> Vec<u8> {
+    let small = std.compress.deflate.deflate_zlib(data)
+    let out = std.bytes.Bytes.with_capacity(small.len() + about.len() + 80)
+    out.push_str("<<$about /Filter /FlateDecode /Length ${small.len()}>>\nstream\n")
+    out.push_bytes(small)
+    out.push_str("\nendstream")
+    out.view_of().to_vec()
+}
+
+/// The colors of a picture, and then how solid each pixel is, which is object `mask`.
+priv fn push_pictures(mut out: Vec<Vec<u8>>, p: image.Image, mask: u64) {
+    let colors: Vec<u8> = []
+    let solid: Vec<u8> = []
+    for k in 0..p.pixels.len() { if k % 4 == 3 { solid.push(p.pixels[k]) } else { colors.push(p.pixels[k]) } }
+    let about = "/Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /BitsPerComponent 8"
+    out.push(stream("$about /ColorSpace /DeviceRGB /SMask $mask 0 R", colors))
+    out.push(stream("$about /ColorSpace /DeviceGray", solid))
+}
+
+/// The glyphs that the text of one weight needs, in the font's order so that the same text makes the same file.
+priv fn glyphs_in(scene: Scene, of: font.Weight) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for s in scene.shapes {
+        if s is .Text { text, weight, .. } {
+            if weight != of { continue }
+            for c in text.chars() {
+                let glyph = font.glyph_of(c)
+                if !out.contains(glyph) { out.push(glyph) }
+            }
+        }
+    }
+    out.sort()
+    out
+}
+
+priv fn alphas_in(scene: Scene) -> Vec<u32> {
+    let out: Vec<u32> = [255]
+    for s in scene.shapes {
+        let color = match s {
+            .Rect { fill, .. } | .Circle { fill, .. } | .Area { fill, .. } => fill
+            .Line { color, .. } | .Path { color, .. } | .Dashes { color, .. } | .Text { color, .. } => color
+        }
+        if !out.contains(color & 255) { out.push(color & 255) }
+    }
+    out.sort()
+    out
+}
+
+/// How far the handles of a curve are from its ends, for a quarter of a circle of radius 1.
+priv const QUARTER: f64 = 0.5522847498
+
+priv fn push_pdf_shape(mut out: std.bytes.Bytes, shape: Shape, paper: u32, fonts: [Vec<u64>]) {
+    match shape {
+        .Rect { x, y, w, h, fill } => {
+            pdf_color(mut out, fill, "rg")
+            out.push_str("${short(x)} ${short(y)} ${short(w)} ${short(h)} re f\n")
+        }
+        .Circle { x, y, r, fill, edge } => {
+            pdf_color(mut out, fill, "rg")
+            pdf_circle(mut out, x, y, r)
+            out.push_str("f\n")
+            if edge > 0.0 {
+                pdf_color(mut out, paper, "RG")
+                out.push_str("${short(edge)} w [] 0 d ")
+                pdf_circle(mut out, x, y, r)
+                out.push_str("s\n")
+            }
+        }
+        .Line { x1, y1, x2, y2, width, color } => {
+            pdf_color(mut out, color, "RG")
+            out.push_str("${short(width)} w 0 J [] 0 d ${short(x1)} ${short(y1)} m ${short(x2)} ${short(y2)} l S\n")
+        }
+        .Path { points, width, color } => {
+            pdf_color(mut out, color, "RG")
+            out.push_str("${short(width)} w 1 J 1 j [] 0 d ")
+            pdf_corners(mut out, points)
+            out.push_str("S\n")
+        }
+        .Dashes { points, width, color } => {
+            pdf_color(mut out, color, "RG")
+            out.push_str("${short(width)} w 0 J 1 j [${short(DASH * width)} ${short(DASH_GAP * width)}] 0 d ")
+            pdf_corners(mut out, points)
+            out.push_str("S\n")
+        }
+        .Area { points, fill } => {
+            pdf_color(mut out, fill, "rg")
+            pdf_corners(mut out, points)
+            out.push_str("h f\n")
+        }
+        .Text { x, y, text, size, weight, align, angle, color } => {
+            pdf_color(mut out, color, "rg")
+            let k: u64 = if weight is .Semibold { 1 } else { 0 }
+            let shift = match align { .Start => 0.0, .Middle => 0.5, .End => 1.0 } * font.text_width(text, size, weight)
+            let turn = angle * std.f64.PI / 180.0
+            let (across, down) = (turn.cos(), turn.sin())
+            // Letters are drawn with y up, so this turns them over as well.
+            out.push_str("BT /T$k ${short(size)} Tf ${fine(across)} ${fine(down)} ${fine(down)} ${fine(0.0 - across)} ${short(x - shift * across)} ${short(y - shift * down)} Tm <")
+            // The font starts with the stand-in for unknown characters, so the others count from 1.
+            for c in text.chars() {
+                let glyph = font.glyph_of(c)
+                let at: u64 = 0
+                while fonts[k][at] != glyph { at += 1 }
+                out.push_hex(at + 1, 4, .Upper)
+            }
+            out.push_str("> Tj ET\n")
+        }
+    }
+}
+
+priv fn pdf_corners(mut out: std.bytes.Bytes, points: Vec<(f64, f64)>) {
+    for i in 0..points.len() { out.push_str("${short(points[i].0)} ${short(points[i].1)} ${if i == 0 { "m" } else { "l" }} ") }
+}
+
+priv fn pdf_circle(mut out: std.bytes.Bytes, x: f64, y: f64, r: f64) {
+    let q = r * QUARTER
+    out.push_str("${fine(x + r)} ${fine(y)} m ")
+    let quarters: Vec<(f64, f64, f64, f64, f64, f64)> = [(r, q, q, r, 0.0, r), (0.0 - q, r, 0.0 - r, q, 0.0 - r, 0.0), (0.0 - r, 0.0 - q, 0.0 - q, 0.0 - r, 0.0, 0.0 - r), (q, 0.0 - r, r, 0.0 - q, r, 0.0)]
+    for (a, b, c, d, e, f) in quarters {
+        out.push_str("${fine(x + a)} ${fine(y + b)} ${fine(x + c)} ${fine(y + d)} ${fine(x + e)} ${fine(y + f)} c ")
+    }
+}
+
+/// Sets a color with `rg` for fills or `RG` for lines, and how solid it is.
+priv fn pdf_color(mut out: std.bytes.Bytes, color: u32, way: str) {
+    out.push_str("/A${color & 255} gs ${share_of(color >> 24)} ${share_of(color >> 16)} ${share_of(color >> 8)} $way\n")
+}
+
+/// The lowest 8 bits as a share of 1.
+priv fn share_of(bits: u32) -> str { fine((bits & 255).to_f64() / 255.0) }
+
+/// Four decimals, for what gets multiplied.
+priv fn fine(x: f64) -> str {
+    let s = ""
+    std.text.push_f64_trimmed(mut s, x, 4)
+    s
+}
+
+/// The five objects of a font: how to use it, its widths, its shape, its file, and which characters its glyphs are.
+priv fn push_pdf_font(mut objects: Vec<Vec<u8>>, glyphs: Vec<u64>, weight: font.Weight) {
+    let id = objects.len() + 1
+    let bold = weight is .Semibold
+    let stem: u64 = if bold { 130 } else { 80 }
+    let widths = ""
+    for g in glyphs { widths = "$widths ${font.width_of(g, weight)}" }
+    // Fonts with only some characters start with six letters of their own, so that joined files don't mix them up.
+    let tag = ""
+    let left = std.hash.crc32(std.bytes.of_str(widths_and(glyphs)))
+    for _ in 0..6 {
+        tag = "$tag${LETTERS[(left % 26).to_u64()..(left % 26).to_u64() + 1]}"
+        left /= 26
+    }
+    let name = "$tag+OpenMonoNerd-${if bold { "Bold" } else { "Regular" }}"
+    let file = font.truetype(glyphs, weight)
+    objects.push(plain("<</Type /Font /Subtype /Type0 /BaseFont /$name /Encoding /Identity-H /DescendantFonts [${id + 1} 0 R] /ToUnicode ${id + 4} 0 R>>"))
+    objects.push(plain("<</Type /Font /Subtype /CIDFontType2 /BaseFont /$name /CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>> /FontDescriptor ${id + 2} 0 R /DW 600 /W [1 [$widths]] /CIDToGIDMap /Identity>>"))
+    objects.push(plain("<</Type /FontDescriptor /FontName /$name /Flags 4 /FontBBox [-600 ${font.DESCENT} 1200 ${font.ASCENT}] /ItalicAngle 0 /Ascent ${font.ASCENT} /Descent ${font.DESCENT} /CapHeight ${(font.CAP_HEIGHT * 1000.0).to_u64()} /StemV $stem /FontFile2 ${id + 3} 0 R>>"))
+    objects.push(stream("/Length1 ${file.len()}", file))
+    objects.push(stream("", std.bytes.of_str(characters(glyphs))))
+}
+
+priv const LETTERS: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+priv fn widths_and(glyphs: Vec<u64>) -> str { std.text.join(["$g" for g in glyphs], " ") }
+
+/// Says which character each glyph is, so that text can be copied and searched.
+priv fn characters(glyphs: Vec<u64>) -> str {
+    let out = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo <</Registry (Adobe) /Ordering (UCS) /Supplement 0>> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+    let at: u64 = 0
+    while at < glyphs.len() {
+        // A list can have at most 100 entries.
+        let end = std.num.min(at + 100, glyphs.len())
+        out = "$out${end - at} beginbfchar\n"
+        for k in at..end { out = "$out<${hex4(k + 1)}> <${utf16_of(font.char_of(glyphs[k]))}>\n" }
+        out = "${out}endbfchar\n"
+        at = end
+    }
+    "${out}endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+}
+
+priv fn hex4(x: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_hex(x, 4, .Upper)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn utf16_of(c: u32) -> str {
+    if c < 0x1_0000 { return hex4(c.to_u64()) }
+    let rest = (c - 0x1_0000).to_u64()
+    "${hex4(0xD800 + rest / 1024)}${hex4(0xDC00 + rest % 1024)}"
+}
+
+priv fn utf16(text: str) -> str { std.text.join([utf16_of(c) for c in text.chars()], "") }

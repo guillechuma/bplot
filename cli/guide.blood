@@ -21,7 +21,7 @@ pub enum Topic {
 priv const QUICK: str = """
 # bplot guide
 
-bplot turns a CSV or TSV file and a small JSON spec into a PNG or SVG.
+bplot turns a CSV or TSV file and a small JSON spec into a PNG, SVG or PDF.
 
 From the repository root, try this with the sample sales data, or substitute your file and columns:
 
@@ -44,7 +44,7 @@ Use `bplot guide charts` to choose a plot, `stats` for calculations, `style` for
     "layers": [{"geom": "line"}],
     "labels": {"title": "Sales doubled in the north"}}
 
-3. `bplot draw plot.json -o plot.png` draws it and prints a report. `.svg` works too. Text in it stays text.
+3. `bplot draw plot.json -o plot.png` draws it and prints a report. `.svg` and `.pdf` work too, and text in them stays text.
 4. Read the report's `warnings` and `notes`, then look at the picture.
 
 To change a spec, edit the file, or use `bplot edit plot.json labels.title="New title" legend=top -w`.
@@ -160,6 +160,9 @@ priv const STYLE: str = """
 - **Number formats:** `{"euros": {"format": "€{,.0f}"}}` writes `€20,000` on axes, marks and legends. The number goes in
   the braces, as in Python: `{,}` adds commas, `{.2f}` keeps two decimals, `{.0%}` shows 0.15 as 15%, `{.1s}` shows
   1500000 as 1.5M, and `{+.1f}` adds plus signs. Without one, numbers get the decimals they need.
+- **Print:** `"size": "85mm"` is a width on paper with a height that fits, and `["85mm", "60mm"]` sets both. `cm` and
+  `in` work too. Axis text is then 7 points and titles are larger, so don't shrink the figure afterwards. Write it as
+  `.pdf`, or as `.png` with 300 pixels per inch. `"theme": "print"` suits most journals.
 - **Dates** in a spec are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`. Files can also
   have `25/12/2024`, and semicolons with decimal commas. `describe` says how it read them, and a `query`
   gets the dates year first and the numbers with points.
@@ -292,7 +295,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 34] = [
+pub const RECIPES: [Recipe; 35] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -501,6 +504,19 @@ pub const RECIPES: [Recipe; 34] = [
   "facet": {"wrap": "measure", "scales": "free_y"},
   "labels": {"title": "Gentoo penguins are the largest, but not in bill length", "subtitle": "Each panel has its own scale", "x": "", "y": ""},
   "legend": "none"
+}"## }
+    Recipe { name: "journal", about: "A figure for a paper, one column wide. Draw it with `-o figure.pdf`", spec: r##"{
+  "data": "penguins.csv",
+  "query": "SELECT * FROM data WHERE sex IS NOT NULL",
+  "aes": {"x": "species", "y": "body_mass_g", "color": "sex"},
+  "layers": [
+    {"geom": "range", "stat": "mean"},
+    {"geom": "point", "stat": "mean"}
+  ],
+  "labels": {"x": "", "color": ""},
+  "legend": "bottom",
+  "theme": "print",
+  "size": ["85mm", "65mm"]
 }"## }
     Recipe { name: "panels", about: "The same plot for each value of a column", spec: r##"{
   "data": "penguins.csv",
