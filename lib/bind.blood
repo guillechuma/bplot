@@ -30,6 +30,8 @@ struct Side {
     names: Option<u64>
     domain: Option<(f64, f64)>
     reversed: bool
+    /// Whether numbers are durations, so that places can be written like `5:30`.
+    clock: bool
 }
 
 /// Rows and columns of panels.
@@ -115,6 +117,7 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
         if spec.layers[i].geom is .Text && spec.layers[i].position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill) && layers[i].color is .None && (!own_stat || spec.layers[i].set.color is .None) {
             for j in 0..i { if spec.layers[j].geom is .Bar { layers[i].color = layers[j].color } }
         }
+        if names_medians(spec, i) { for j in 0..i { if spec.layers[j].geom is .Box { layers[i].color = layers[j].color } } }
     }
     k.one_scale(layers, "color", [u.color for u in layers])
     k.one_scale(layers, "size", [u.size for u in layers])
@@ -142,7 +145,7 @@ priv fn named_line(spec: Spec, layers: Vec<Uses>, i: u64) -> Option<u64> {
     let found: Option<u64> = .None
     for j in 0..i {
         if spec.layers[j].geom is .Bar | .Tile { return .None }
-        if spec.layers[j].geom is .Line && (layers[j].color is .Some(_) || layers[j].group is .Some(_)) { found = .Some(j) }
+        if spec.layers[j].geom is .Line | .Trend && (layers[j].color is .Some(_) || layers[j].group is .Some(_)) { found = .Some(j) }
     }
     found
 }
@@ -173,7 +176,7 @@ priv fn Binder.column(mut k: Binder, name: str, at: str) -> Option<u64> {
         return .None
     }
     if column.missing + column.unreadable == k.table.rows {
-        let want = if column.meaning.is_time() { "dates written like `2024-03-01`" } else if column.meaning.is_numeric() { "numbers" } else { "a ${column.meaning.name()}" }
+        let want = if column.meaning.is_time() { "dates written like `2024-03-01`" } else if column.meaning is .Duration { "durations written like `5:30`" } else if column.meaning.is_numeric() { "numbers" } else { "a ${column.meaning.name()}" }
         k.add(Problem { code: "wrong_meaning", at: "fields.$name", message: "none of the values in `$name` are $want", suggest: if column.meaning.is_numeric() { "category" } else { "" } })
         return .None
     }
@@ -263,6 +266,24 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
         return false
     }
     if layer.geom is .Tile { return k.settle_tile(i, u, mut spec) }
+    if layer.geom is .Density && !(u.x is .Some(_) && u.y is .Some(_)) {
+        spec.layers[i].stat = .Some(.Density)
+        spec.layers[i].position = .Some(.Identity)
+        let c = u.x ?? u.y ?? {
+            k.add(Problem { code: "missing_key", at: "aes.x", message: "a `density` needs `x`", suggest: "one of ${listed(k.table.names)}" })
+            return false
+        }
+        if k.columns[c].meaning.is_names() {
+            let name = k.columns[c].name.clone()
+            k.add(Problem { code: "wrong_meaning", at: "$at.geom", message: "a density needs numbers or dates, and `$name` holds names", suggest: "bar" })
+        }
+        let binned = for l in spec.layers { if l.geom is .Histogram || l.stat is .Some(.Bin) { break true } } else { false }
+        if binned && u.color is .Some(split) {
+            let name = k.columns[split].name.clone()
+            k.add(Problem { code: "not_for_geom", at: "$at.geom", message: "curves for each color start at zero, but the bars are stacked, so they wouldn't match", suggest: "remove `color` and set `facet` to {\"wrap\": \"$name\"}, or remove the histogram" })
+        }
+        return u.x is .None
+    }
     let wordless = layer.geom is .Text && u.label is .None && layer.set.label is .None
     // Text without words of its own shows the values of the tiles before it.
     if wordless && layer.stat is .None { for j in 0..i { if spec.layers[j].geom is .Tile { return false } } }
@@ -282,16 +303,29 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
             }
         }
     }
+    let on_box = for j in 0..i { if spec.layers[j].geom is .Box { break true } } else { false }
+    if wordless && on_box && layer.position is .None && layer.stat is .None | .Some(.Median) {
+        // After boxes, it labels the medians.
+        layer.stat = .Some(.Median)
+        layer.position = .Some(.Dodge)
+    }
     if !wordless && follows(layer) {
         // Words of its own go where the values of bars would go.
         for j in 0..i { if spec.layers[j].geom is .Bar && spec.layers[j].stat is .Some(.Identity) { layer.position = spec.layers[j].position } }
     }
     let both = u.x is .Some(_) && u.y is .Some(_)
-    let stat = layer.stat ?? if layer.geom is .Bar && !both { .Count } else { .Identity }
+    let stat: Stat = layer.stat ?? match layer.geom {
+        .Bar if !both => .Count
+        .Box => .Quartiles
+        .Density => .Density
+        .Trend => .Linear
+        _ => .Identity
+    }
     layer.stat = .Some(stat)
     if layer.position is .None && !(layer.geom is .Point) {
         layer.position = .Some(match layer.geom {
             .Bar | .Histogram => if stat is .Mean | .Median { .Dodge } else { .Stack }
+            .Box => .Dodge
             _ => .Identity
         })
     }
@@ -330,11 +364,26 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
     if layer.geom is .Point | .Line | .Text && stat is .Identity && layer.position is .None | .Some(.Identity) | .Some(.Jitter) { return false }
     // From here on one axis has to hold numbers.
     let (x, y) = (k.columns[u.x ?? 0].meaning, k.columns[u.y ?? 0].meaning)
+    if layer.geom is .Trend {
+        for (channel, meaning, c) in [("x", x, u.x ?? 0), ("y", y, u.y ?? 0)] {
+            if meaning.is_numeric() || (meaning.is_time() && channel == "x") { continue }
+            let name = k.columns[c].name.clone()
+            k.add(Problem { code: "wrong_meaning", at: "aes.$channel", message: "a trend needs ${if channel == "x" { "numbers or dates on x" } else { "numbers on y" }}, and `$name` holds ${holds_of(meaning).name()}", suggest: "use `line`" })
+        }
+        return false
+    }
+    if layer.geom is .Density {
+        if x.is_names() == y.is_names() {
+            k.add(Problem { code: "wrong_meaning", at: "aes", message: "a `density` shows one number. With both `x` and `y`, one of them has to hold names, and makes a violin for each", suggest: "remove `y`" })
+        } else if u.color is .Some(c) {
+            if u.x != .Some(c) && u.y != .Some(c) { k.add(Problem { code: "not_for_geom", at: "aes.color", message: "violins at the same name would cover each other", suggest: "use the same column for `color` and the names, and `facet` for the other one" }) }
+        }
+    }
     if y.is_numeric() && !(x.is_numeric() && y is .Year) { return false }
     if x.is_numeric() { return true }
     if y.is_numeric() { return false }
     let (a, b) = (k.columns[u.x ?? 0].name.clone(), k.columns[u.y ?? 0].name.clone())
-    k.add(Problem { code: "wrong_meaning", at: "aes.y", message: "a `${name_of(layer.geom)}` needs numbers on one axis, and neither `$a` nor `$b` holds any", suggest: "remove `y` to count rows" })
+    k.add(Problem { code: "wrong_meaning", at: "aes.y", message: "a `${name_of(layer.geom)}` needs numbers on one axis, and neither `$a` nor `$b` holds any", suggest: if layer.geom is .Bar { "remove `y` to count rows" } else { "" } })
     false
 }
 
@@ -431,7 +480,7 @@ priv fn Binder.side(mut k: Binder, layers: Vec<Uses>, spec: Spec, is_x: bool) ->
         let along = u.flat == is_x
         if spec.layers[i].geom is .Bar && along { bars = true }
         let column = if is_x { u.x } else { u.y }
-        let counted = column is .None && spec.layers[i].stat is .Some(.Count) | .Some(.Bin) && (u.x is .Some(_) || u.y is .Some(_))
+        let counted = column is .None && spec.layers[i].stat is .Some(.Count) | .Some(.Bin) | .Some(.Density) && (u.x is .Some(_) || u.y is .Some(_))
         let mine: Holds = if column is .Some(c) { holds_of(k.columns[c].meaning) } else if counted { .Numbers } else { continue }
         let what = if column is .Some(c) { "`${k.columns[c].name}`" } else { "the count" }
         if holds is .Some(h) {
@@ -458,24 +507,24 @@ priv fn Binder.side(mut k: Binder, layers: Vec<Uses>, spec: Spec, is_x: bool) ->
     if axis.signs is .Some(_) && !(holds is .Numbers) { k.add(Problem { code: "wrong_scale", at: "$at.signs", message: "only numbers have signs, and $first holds ${holds.name()}" }) }
     let domain: Option<(f64, f64)> = .None
     if axis.domain is .Some(ends) {
-        if !(holds is .Names) { domain = k.domain(ends, holds is .Times, kind, "$at.domain") }
+        if !(holds is .Names) { domain = k.domain(ends, holds is .Times, meaning is .Duration, kind, "$at.domain") }
         if domain is .Some(d) { if bars && (d.0 > 0.0 || d.1 < 0.0) { k.add(Problem { code: "out_of_range", at: "$at.domain", message: "bars start at zero, so the range has to include it", suggest: "use `point` instead of `bar`" }) } }
     }
     if axis.ticks is .Some(ticks) {
         for t in ticks {
             if holds is .Names { k.add(Problem { code: "wrong_scale", at: "$at.ticks", message: "$first holds names, and each one already has a label" }); break }
-            let x = place_of(t, holds is .Times)
+            let x = place_of(t, holds is .Times, meaning is .Duration)
             if x.is_nan() { k.add(Problem { code: "wrong_type", at: "$at.ticks", message: "${t.encode()} isn't a ${if holds is .Times { "date" } else { "number" }}" }); break }
             if kind is .Log && x <= 0.0 { k.add(Problem { code: "out_of_range", at: "$at.ticks", message: "a log scale only has numbers above zero" }); break }
             if domain is .Some(d) { if x < d.0 || x > d.1 { k.add(Problem { code: "out_of_range", at: "$at.ticks", message: "${t.encode()} is outside `domain`" }); break } }
         }
     }
-    .Some(Side { holds, kind, names, domain, reversed: axis.reverse ?? (meaning is .Rank && !is_x) })
+    .Some(Side { holds, kind, names, domain, reversed: axis.reverse ?? (meaning is .Rank && !is_x), clock: meaning is .Duration })
 }
 
 /// Reads the two ends of a scale as numbers or dates.
-priv fn Binder.domain(mut k: Binder, ends: Vec<std.json.Value>, times: bool, kind: ScaleKind, at: str) -> Option<(f64, f64)> {
-    let (lo, hi) = (place_of(ends[0], times), place_of(ends[1], times))
+priv fn Binder.domain(mut k: Binder, ends: Vec<std.json.Value>, times: bool, clock: bool, kind: ScaleKind, at: str) -> Option<(f64, f64)> {
+    let (lo, hi) = (place_of(ends[0], times, clock), place_of(ends[1], times, clock))
     if lo.is_nan() || hi.is_nan() {
         k.add(Problem { code: "wrong_type", at: at.clone(), message: if times { "this must be two dates" } else { "this must be two numbers" }, suggest: if times { "[\"2024-01-01\", \"2024-12-31\"]" } else { "[0, 100]" } })
         return .None
@@ -491,8 +540,12 @@ priv fn Binder.domain(mut k: Binder, ends: Vec<std.json.Value>, times: bool, kin
     .Some((lo, hi))
 }
 
-priv fn place_of(v: std.json.Value, times: bool) -> f64 {
-    if times { if v.as_str() is .Some(text) { read_time(std.bytes.of_str(text)) } else { std.f64.NAN } } else { v.as_f64() ?? std.f64.NAN }
+/// A constant from a spec as a number. `clock` allows durations such as `5:30`.
+priv fn place_of(v: std.json.Value, times: bool, clock: bool) -> f64 {
+    if v.as_str() is .Some(text) {
+        return if times { read_time(std.bytes.of_str(text)) } else if clock { read_clock(std.bytes.of_str(text)) } else { std.f64.NAN }
+    }
+    if times { std.f64.NAN } else { v.as_f64() ?? std.f64.NAN }
 }
 
 // ---- Panels

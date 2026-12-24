@@ -1,0 +1,13 @@
+{
+  "data": "penguins.csv",
+  "aes": {
+    "x": "flipper_length_mm",
+    "color": "species"
+  },
+  "layers": [
+    {
+      "geom": "density"
+    }
+  ],
+  "legend": "top"
+}

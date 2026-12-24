@@ -44,6 +44,12 @@ pub fn Scene.to_png(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
                 svg.expand_stroke(line, svg.StrokeStyle { width, cap: .Round, join: .Round, miter_limit: 4.0 }, 0.1, mut stroke, mut path)
                 svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(color), mut scratch)
             }
+            .Area { points, fill } => {
+                path.move_to(points[0].0, points[0].1)
+                for i in 1..points.len() { path.line_to(points[i].0, points[i].1) }
+                path.close()
+                svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(fill), mut scratch)
+            }
             .Text { x, y, text, size, weight, align, angle, color } => {
                 font.push_outline(text, weight, mut path)
                 let shift = match align { .Start => 0.0, .Middle => 0.5, .End => 1.0 } * font.text_width(text, size, weight)

@@ -75,6 +75,54 @@ pub fn iso(x: f64) -> str {
     if x % DAY == 0.0 { date } else { "${date}T${clock(x, true)}" }
 }
 
+/// `5:30` or `1:06:28` in seconds, or NaN.
+pub fn read_clock(cell: [u8]) -> f64 { clock_in(cell) ?? std.f64.NAN }
+
+priv fn clock_in(cell: [u8]) -> Option<f64> {
+    let from: u64 = if cell.len() > 0 && cell[0] == '-' { 1 } else { 0 }
+    let total: f64 = 0.0
+    let parts: u64 = 0
+    let i = from
+    while true {
+        let start = i
+        while i < cell.len() && cell[i] >= '0' && cell[i] <= '9' { i += 1 }
+        // Only the first part can have any length.
+        if i == start || (parts > 0 && i - start != 2) || i - start > 6 { return .None }
+        let n = digits_in(cell, start, i)?
+        if parts > 0 && n > 59 { return .None }
+        total = total * 60.0 + n.to_f64()
+        parts += 1
+        if i == cell.len() || cell[i] == '.' { break }
+        if cell[i] != ':' || parts == 3 { return .None }
+        i += 1
+    }
+    if parts < 2 { return .None }
+    if i < cell.len() {
+        let end = i + 1
+        while end < cell.len() && cell[end] >= '0' && cell[end] <= '9' { end += 1 }
+        if end != cell.len() || end == i + 1 || end - i > 7 { return .None }
+        total += digits_in(cell, i + 1, end)?.to_f64() / std.f64.pow(10.0, (end - i - 1).to_f64())
+    }
+    .Some(if from == 1 { 0.0 - total } else { total })
+}
+
+/// Seconds as `5:30`, or as `1:06:28` from an hour on.
+priv fn duration_label(x: f64) -> str {
+    let s = x.abs().round().to_u64()
+    let sign = if x < 0.0 && s > 0 { "−" } else { "" }
+    if s < 3600 { "$sign${s / 60}:${two(s % 60)}" } else { "$sign${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}" }
+}
+
+priv const DURATION_STEPS: [f64; 19] = [
+    1.0, 2.0, 5.0, 10.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 900.0, 1800.0, 3600.0, 7200.0, 10800.0, 21600.0, 43200.0, 86400.0, 172800.0,
+]
+
+/// The finest round step that gives at most `most` ticks.
+priv fn duration_step(span: f64, most: u64) -> f64 {
+    for step in DURATION_STEPS { if span / step <= most.to_f64() { return step } }
+    3600.0 * tick_step(span / 3600.0, most, true)
+}
+
 priv fn clock(x: f64, seconds: bool) -> str {
     let s = (x - (x / DAY).floor() * DAY).floor().to_u64()
     let short = "${two(s / 3600)}:${two(s / 60 % 60)}"

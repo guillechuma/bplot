@@ -1,0 +1,17 @@
+{
+  "data": "penguins.csv",
+  "query": "SELECT * FROM data WHERE sex IS NOT NULL",
+  "aes": {
+    "x": "species",
+    "y": "body_mass_g",
+    "color": "sex"
+  },
+  "layers": [
+    {
+      "geom": "box"
+    }
+  ],
+  "labels": {
+    "caption": "Boxes hold the middle half. Whiskers reach 1.5 box lengths, and dots are beyond."
+  }
+}

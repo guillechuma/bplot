@@ -89,4 +89,5 @@ test "single values are rounded sensibly" {
     assert value_label(0.1234, .Fraction) == "12.3%" && value_label(-0.5, .Delta) == "−0.5" && value_label(43.92, .Number) == "43.9"
     assert value_label(1_410_000_000.0, .Number) == "1.41B" && value_label(5_400_000.0, .Count) == "5.4M"
     assert between(0.0, 4_000_000.0, .Linear, .Number) == "0 1M 2M 3M 4M"
+    assert between(0.0, 1_250_000.0, .Linear, .Number) == "0 250,000 500,000 750,000 1,000,000 1,250,000"
 }

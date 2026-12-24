@@ -51,17 +51,20 @@ Add `--spec` to print the JSON those flags stand for.
 | To show | Use |
 |---|---|
 | How two numbers relate | `point` |
+| The trend in points | `trend` after `point`. It is straight with a 95% band, or bends with `"stat": "smooth"` |
 | Change over time or in order | `line` |
 | The name of each line at its end, instead of a legend | `text` after `line`, with nothing else |
 | An amount for each name | `bar`, with long names on `y` |
 | How many rows each name has | `bar` with only `x` or only `y` |
 | Parts of a whole | `bar` with `color` and `"position": "fill"` |
 | How one number is spread | `histogram` with only `x` |
+| The same as a smooth curve, also for a few groups at once | `density` with only `x`, and `color` |
+| How a number is spread for each name | `box`, or `density` for violins, with the names on `x` or `y` |
 | A number for each name, every row | `point` with the names on `x` or `y` |
 | The median or mean of each name, over its rows | `dash` after `point`, with `"stat": "median"` |
 | A period or a range | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
 | A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}` |
-| Values on bars or tiles | `text` after them, with nothing else |
+| Values on bars or tiles, or the medians of boxes | `text` after them, with nothing else |
 | Totals of stacked bars | `text` after `bar`, with `"stat": "sum", "set": {"color": "#1f2937"}` |
 | Names on points | `text` after `point`, with `aes.label` |
 | A note | `text` with `"set": {"x": 5, "y": 20, "label": "Sale starts"}` |
@@ -79,6 +82,23 @@ Add `--spec` to print the JSON those flags stand for.
   Rows with an empty label get none. To choose the place, set `side` to `above`, `below`, `left`, `right` or `center`.
 - **Two sides**, as in a population pyramid: make one side negative in `query`, and add
   `"scales": {"x": {"signs": false}}` to hide the minus signs.
+- **Boxes** hold the middle half of the values, with a line at the median. The whiskers reach the last value
+  within 1.5 box lengths, and dots are values beyond. Say so in a caption if readers may not know. The
+  report's `low` and `high` are the ends of the whiskers, and `all` has the smallest and largest value.
+  With only a few rows for each name, use `point`. A `box` after a `density` fits inside the violin.
+  When `point` shows every row over a `box`, the box draws no dots of its own, and
+  `{"geom": "dash", "stat": "median"}` on top keeps the median visible.
+- **Densities** leave out the numbers on their own axis, because only the shape matters. After a
+  `histogram`, the curve has the height of the bars. `bandwidth` makes it smoother or more detailed. The ends
+  reach a little past the smallest and largest value.
+- **Trends** are fitted separately for each color. The report's `fits` has the slope, `slope_range`
+  (95% confidence), `intercept` and `r2`. A smooth trend is loess, fitted around each place to the nearest 75%
+  of the points. It has no band, and the report lists five places on it.
+  On a log axis the line is straight on the page. For one trend over all colors, give
+  it a constant color: `{"geom": "trend", "set": {"color": "#1f2937"}}`.
+- **Durations** such as `5:30` or `1:06:28` are read as they are, and `set`, `domain` and `ticks` take them too.
+  For seconds, for example from a `query`, use `"fields": {"time": "duration"}`. `bin_width` and the
+  numbers in the report are in seconds.
 - **Tiles** count rows unless `color` has a number column. With several rows for a tile, set `stat`.
   A tile without rows stays empty.
 - **Points beside names** are spread out a little so they don't cover each other, unless the plot has a
@@ -94,7 +114,8 @@ Add `--spec` to print the JSON those flags stand for.
 - **Dates** in a spec are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`. Files can also
   have `25/12/2024`, and semicolons with decimal commas. `describe` says how it read them, and a `query`
   gets the dates year first and the numbers with points.
-- **Long titles, sizes, margins and ticks** are handled for you. Leave out `size` unless asked. For labels at
+- **Titles** go on up to three lines, and margins and ticks are handled for you. Leave out `size` unless asked.
+  A PNG has twice as many pixels as `size`, so that it looks sharp. For labels at
   chosen places, use `"scales": {"x": {"ticks": [0, 2, 4, 8, 12]}}`. An empty title, `"x": ""`, leaves no space.
 - bplot plots tidy data: one row for each thing, one column for each kind of value. Join, filter and
   reshape with your own tools or with `query`.
@@ -133,7 +154,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 18] = [
+pub const RECIPES: [Recipe; 23] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -179,6 +200,39 @@ pub const RECIPES: [Recipe; 18] = [
   "data": "penguins.csv",
   "aes": {"x": "body_mass_g", "color": "species"},
   "layers": [{"geom": "histogram", "bin_width": 250}]
+}"## }
+    Recipe { name: "curves", about: "How one number is spread in a few groups", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "flipper_length_mm", "color": "species"},
+  "layers": [{"geom": "density"}],
+  "legend": "top"
+}"## }
+    Recipe { name: "boxes", about: "Medians, quarters and outliers, side by side", spec: r##"{
+  "data": "penguins.csv",
+  "query": "SELECT * FROM data WHERE sex IS NOT NULL",
+  "aes": {"x": "species", "y": "body_mass_g", "color": "sex"},
+  "layers": [{"geom": "box"}],
+  "labels": {"caption": "Boxes hold the middle half. Whiskers reach 1.5 box lengths, and dots are beyond."}
+}"## }
+    Recipe { name: "violins", about: "The shape of each group, with its median and quarters", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "species", "y": "body_mass_g", "color": "species"},
+  "layers": [{"geom": "density"}, {"geom": "box"}]
+}"## }
+    Recipe { name: "trend", about: "A straight fit for each color, with a 95% band", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
+  "layers": [{"geom": "point", "set": {"opacity": 0.5}}, {"geom": "trend"}]
+}"## }
+    Recipe { name: "durations", about: "Times such as 28:40, with a smooth trend and a goal", spec: r##"{
+  "data": "runs.csv",
+  "aes": {"x": "date", "y": "time", "color": "route"},
+  "layers": [
+    {"geom": "rule", "set": {"y": "26:00", "label": "Goal"}},
+    {"geom": "point"},
+    {"geom": "trend", "stat": "smooth"}
+  ],
+  "labels": {"title": "Runs got faster through the year", "y": "Time for 5 km", "x": ""}
 }"## }
     Recipe { name: "bubbles", about: "Four columns and names, on a log scale", spec: r##"{
   "data": "countries.csv",
@@ -301,7 +355,7 @@ priv fn keys_text() -> str {
     }
     parts.push("## What goes with what\n\n| Geom | `aes` | `set` | `stat` | `position` |\n|---|---|---|---|---|")
     let rows: Vec<str> = []
-    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile), ("dash", .Dash), ("band", .Band)] {
+    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile), ("dash", .Dash), ("band", .Band), ("box", .Box), ("density", .Density), ("trend", .Trend)] {
         let stats: Vec<str> = [bplot.name_of(s) for s in geom.stats()]
         let positions: Vec<str> = [bplot.name_of(p) for p in geom.positions()]
         rows.push("| `$name` | ${bplot.listed(geom.channels())} | ${bplot.listed(geom.settings())} | ${bplot.listed(stats)} | ${bplot.listed(positions)} |")

@@ -1,0 +1,16 @@
+{
+  "data": "penguins.csv",
+  "aes": {
+    "x": "species",
+    "y": "body_mass_g",
+    "color": "species"
+  },
+  "layers": [
+    {
+      "geom": "density"
+    },
+    {
+      "geom": "box"
+    }
+  ]
+}

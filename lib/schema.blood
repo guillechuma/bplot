@@ -73,7 +73,8 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("stat", .Names { names: cli.Value.choices<Stat>() }, "What to work out before drawing")
             key("position", .Names { names: cli.Value.choices<Position>() }, "What to do with marks in the same place")
             key("bins", .Whole { lo: 1, hi: 500 }, "How many equal bins, for a histogram")
-            key("bin_width", .Number { lo: 0.0, hi: std.f64.INFINITY }, "Width of each bin instead, in the column's units, or in days for dates")
+            key("bin_width", .Number { lo: 0.0, hi: std.f64.INFINITY }, "Width of each bin instead, in the column's units: days for dates, seconds for durations")
+            key("bandwidth", .Number { lo: 0.0, hi: std.f64.INFINITY }, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail")
         ]
         "set" => [
             key("color", .Color, "A color, such as `#0072b2` or `steelblue`")
@@ -98,7 +99,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("type", .Names { names: cli.Value.choices<ScaleKind>() }, "Follows from the column if left out. The usual reason to set it is `log`")
             key("domain", .Ends, "The two ends, smaller first. Dates are text: `[\"2024-01-01\", \"2024-12-31\"]`")
             key("reverse", .Bool, "Swap the two ends")
-            key("sort", .Names { names: cli.Value.choices<Sort>() }, "Order names by their value on the other axis")
+            key("sort", .Names { names: cli.Value.choices<Sort>() }, "Order names by their value on the other axis: what a layer shows for each, such as the total of a bar or the median of a `box`")
             key("ticks", .Places, "Where the labels go, such as `[0, 2, 4, 8]` or `[\"2024-01-01\", \"2024-07-01\"]`. Round numbers if left out")
             key("signs", .Bool, "`false` hides minus and plus signs, for plots with two sides such as a population pyramid")
         ]

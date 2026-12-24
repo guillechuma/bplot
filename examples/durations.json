@@ -1,0 +1,29 @@
+{
+  "data": "runs.csv",
+  "aes": {
+    "x": "date",
+    "y": "time",
+    "color": "route"
+  },
+  "layers": [
+    {
+      "geom": "rule",
+      "set": {
+        "y": "26:00",
+        "label": "Goal"
+      }
+    },
+    {
+      "geom": "point"
+    },
+    {
+      "geom": "trend",
+      "stat": "smooth"
+    }
+  ],
+  "labels": {
+    "title": "Runs got faster through the year",
+    "y": "Time for 5 km",
+    "x": ""
+  }
+}

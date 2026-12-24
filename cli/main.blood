@@ -265,7 +265,7 @@ priv fn describe_text(d: bplot.Description) -> str {
     for c in d.columns {
         let what = if c.range is .Some(ends) { "${end(ends[0])} to ${end(ends[1])}" } else { few(c.values, c.distinct ?? 0) }
         let gaps = if c.missing > 0 { "  (${c.missing} missing)" } else { "" }
-        let bad = if c.unreadable > 0 { "  (${c.unreadable} not numbers)" } else { "" }
+        let bad = if c.unreadable > 0 { "  (${c.unreadable} not readable: ${std.text.join(c.unreadable_values, ", ")})" } else { "" }
         let line = "  "
         std.text.push_pad_end(mut line, c.name, wide + 2, std.text.Char(32))
         std.text.push_pad_end(mut line, c.meaning.name(), 10, std.text.Char(32))

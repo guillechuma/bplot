@@ -1,6 +1,6 @@
 # bplot design
 
-Status: agreed on 2026-12-24. Steps 1 to 3 of the [plan](#plan) are built, and step 4 is under way. Themes
+Status: agreed on 2026-12-24. Steps 1 to 3 and 5 of the [plan](#plan) are built, and step 4 is under way. Themes
 are not built, so what this says about them is still a plan.
 
 `bplot` turns a small JSON spec and a data file into a good-looking plot. It is a single command-line
@@ -117,6 +117,9 @@ runs standard SQL inside `bplot`, using Blood's own SQLite engine, `bsqlite`:
 | `tile` | A heatmap: a colored cell for each pair of names. Counts rows without a `color` column |
 | `dash` | A short line at a value beside a name, for medians and targets |
 | `band` | A shaded stretch of an axis, such as a period |
+| `box` | The middle half of the values, the median, whiskers to 1.5 box lengths, and outliers |
+| `density` | A smooth curve of how common values are. With names on one axis, a violin for each |
+| `trend` | A straight line fitted to points with a 95% band, or a smooth one with `"stat": "smooth"` |
 
 `set.color` on a layer means the color column doesn't apply to it, so the layer isn't split either. All
 layers share one x, y, color and size scale.
@@ -126,6 +129,11 @@ The resolved spec shows the expansion.
 
 Several rows for one bar is an error unless the layer sets `stat` to `sum`, `mean` or `median`. Adding
 them up silently is a common way to get a wrong chart. Means and medians can't be stacked.
+
+The numbers behind `box`, `density` and `trend` are in the report. Quarters are worked out as R and NumPy do
+by default, densities use Silverman's bandwidth, and smooth trends are
+loess over the nearest 75% of the points, with the width of that window evened out so the line has no corners.
+A density never spreads below zero when all values are zero or more.
 
 A missing `y` leaves a gap in a line. The ends of a value axis never change what bars add up to: a bar
 that doesn't fit is left out with a warning.
@@ -139,6 +147,7 @@ that doesn't fit is left out with a warning.
 | `fraction`, `percent` | Shown with `%`. `fraction` is 0 to 1 and `percent` is 0 to 100 |
 | `delta` | Signed labels, and diverging colors centered on zero |
 | `rank` | 1 at the top |
+| `duration` | Seconds, or text such as `5:30` and `1:06:28`. Ticks at whole minutes or hours |
 | `year`, `month`, `weekday`, `date`, `datetime` | Parsed as time and kept in calendar order |
 | `category` | Sorted by first appearance, or by number when all names are numbers. Categorical colors. Can have `levels` |
 | `ordered` | Low to high, with colors from dark to light: `{"type": "ordered", "levels": ["low", "high"]}` |
@@ -308,8 +317,9 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 1. One plot, end to end (done) | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
 | 2. First version (done) | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
 | 3. Data (done) | The `query` key, with one or more files |
-| 4. Agent tests | `edit` (done), and the 50 requests (20 so far), with agents looking at their PNGs, and fixes from what they show |
-| 5. More | Boxplot, density, smoothing, Parquet, dark theme, MCP server, WebAssembly |
+| 4. Agent tests | `edit` (done), and the 50 requests (30 so far), with agents looking at their PNGs, and fixes from what they show |
+| 5. Spread and trends (done) | Boxes, densities, violins, trends, durations |
+| 6. More | Dark theme, Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
 
 ## Risks
 

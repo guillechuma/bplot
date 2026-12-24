@@ -40,6 +40,41 @@ pub struct Worked {
     pub value: f64
 }
 
+/// How the values of one box, density or violin are spread.
+@derive(Eq, Show, std.Json)
+pub struct Spread {
+    @std.Json(omit_empty) pub panel: str = ""
+    @std.Json(omit_empty) pub at: str = ""
+    @std.Json(omit_empty) pub color: str = ""
+    pub rows: u64
+    /// The ends of a box's whiskers, or the smallest and largest value of a density.
+    pub low: f64
+    pub q1: f64
+    pub median: f64
+    pub q3: f64
+    pub high: f64
+    /// Rows beyond the whiskers of a box.
+    @std.Json(omit_empty) pub outliers: Option<u64> = .None
+    /// The smallest and largest of all values, when some are outliers.
+    @std.Json(omit_empty) pub all: Option<Vec<f64>> = .None
+}
+
+/// A straight trend.
+@derive(Eq, Show, std.Json)
+pub struct Fit {
+    @std.Json(omit_empty) pub panel: str = ""
+    @std.Json(omit_empty) pub color: str = ""
+    pub rows: u64
+    pub slope: f64
+    /// Where the true slope probably is, with 95% confidence.
+    pub slope_range: Vec<f64>
+    /// What the slope counts, when it isn't simply y for each 1 of x.
+    @std.Json(omit_empty) pub slope_unit: str = ""
+    @std.Json(omit_empty) pub intercept: Option<f64> = .None
+    /// The share of the differences in y that the line explains, from 0 to 1.
+    pub r2: f64
+}
+
 @derive(Eq, Show, std.Json)
 pub struct LayerReport {
     pub geom: Geom
@@ -48,7 +83,9 @@ pub struct LayerReport {
     pub marks: u64
     /// Only for values that aren't in the data already.
     @std.Json(omit_empty) pub values: Vec<Worked>
-    /// Values left out of this list to keep it short.
+    @std.Json(omit_empty) pub spreads: Vec<Spread>
+    @std.Json(omit_empty) pub fits: Vec<Fit>
+    /// Values left out of these lists to keep them short.
     @std.Json(omit_empty) pub more: Option<u64> = .None
 }
 
@@ -91,6 +128,8 @@ pub struct ColumnReport {
     pub missing: u64
     /// Cells that aren't numbers in a numeric column.
     pub unreadable: u64
+    /// The first few different ones.
+    @std.Json(omit_empty) pub unreadable_values: Vec<str>
     @std.Json(omit_empty) pub range: Option<Vec<std.json.Value>> = .None
     /// How many different values there are.
     @std.Json(omit_empty) pub distinct: Option<u64> = .None
@@ -121,7 +160,7 @@ pub fn Table.describe(t: Table) -> Description {
         let c = t.column(i, Field.new(.None))
         let empty = c.missing == t.rows
         columns.push(ColumnReport {
-            name: c.name.clone(), meaning: c.meaning, missing: c.missing, unreadable: c.unreadable
+            name: c.name.clone(), meaning: c.meaning, missing: c.missing, unreadable: c.unreadable, unreadable_values: t.unreadable_values(i, c)
             range: if !c.meaning.is_names() && !empty { .Some(t.ends_as_written(i, c)) } else { .None }
             distinct: if !c.meaning.is_names() { .None } else { .Some(c.levels.len()) }
             values: [c.levels[k].clone() for k in 0..std.num.min(SAMPLE, c.levels.len())]
@@ -131,10 +170,22 @@ pub fn Table.describe(t: Table) -> Description {
     Description { rows: t.rows, columns: move columns, notes: t.notes.clone(), first: [] }
 }
 
+priv fn Table.unreadable_values(t: Table, at: u64, c: Column) -> Vec<str> {
+    let out: Vec<str> = []
+    if c.unreadable == 0 { return out }
+    for row in 0..t.rows {
+        if !c.values[row].is_nan() || t.is_missing(row, at) { continue }
+        let cell = t.text(row, at).trim().clone()
+        if !out.contains(cell) { out.push(cell) }
+        if out.len() == 3 { break }
+    }
+    out
+}
+
 /// The ends of a column. Times look like they do in the file, because a query compares them as text.
 priv fn Table.ends_as_written(t: Table, at: u64, c: Column) -> Vec<std.json.Value> {
     let (lo, hi) = extent(c.values)
-    if !c.meaning.is_time() { return ends_of(c.meaning, lo, hi) }
+    if !c.meaning.is_time() && !(c.meaning is .Duration) { return ends_of(c.meaning, lo, hi) }
     let (first, last): (u64, u64) = (0, 0)
     for row in 0..t.rows {
         if c.values[row] == lo { first = row }
@@ -147,6 +198,7 @@ priv fn Table.ends_as_written(t: Table, at: u64, c: Column) -> Vec<std.json.Valu
 priv fn ends_of(meaning: Meaning, lo: f64, hi: f64) -> Vec<std.json.Value> {
     if meaning is .Date { return [.Str { value: iso((lo / DAY).floor() * DAY) }, .Str { value: iso((hi / DAY).floor() * DAY) }] }
     if meaning.is_time() { return [.Str { value: iso(lo) }, .Str { value: iso(hi) }] }
+    if meaning is .Duration { return [.Str { value: duration_label(lo) }, .Str { value: duration_label(hi) }] }
     [std.json.Value.from_f64(lo), std.json.Value.from_f64(hi)]
 }
 

@@ -53,6 +53,8 @@ pub struct Range {
     /// Extra room for labels at the end, as a share of the length.
     pub headroom: f64 = 0.0
     pub reversed: bool = false
+    /// Whether every value is whole, so that ticks between whole numbers would mean nothing.
+    pub whole: bool = false
 }
 
 pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
@@ -60,7 +62,7 @@ pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
     let ticks = match r.kind {
         .Log => log_ticks(lo, hi, r.meaning, most_ticks)
         .Time => time_ticks(lo, hi, most_ticks)
-        .Linear | .Category => linear_ticks(lo, hi, r.meaning, most_ticks)
+        .Linear | .Category => linear_ticks(lo, hi, r.meaning, r.whole, most_ticks)
     }
     let labels = [t.label.clone() for t in ticks]
     match_commas(mut labels)
@@ -139,14 +141,16 @@ priv fn tick_step(span: f64, most: u64, whole: bool) -> f64 {
     if whole { std.f64.max(1.0, (10.0 * power).ceil()) } else { 10.0 * power }
 }
 
-priv fn linear_ticks(lo: f64, hi: f64, meaning: Meaning, most: u64) -> Vec<Tick> {
+priv fn linear_ticks(lo: f64, hi: f64, meaning: Meaning, whole: bool, most: u64) -> Vec<Tick> {
     let shown = if meaning is .Fraction { 100.0 } else { 1.0 }
-    let step = tick_step((hi - lo) * shown, most, meaning.is_whole())
+    let step = if meaning is .Duration { duration_step(hi - lo, most) } else { tick_step((hi - lo) * shown, most, whole || meaning.is_whole()) }
     let first = (lo * shown / step - 0.000001).ceil()
     let last = (hi * shown / step + 0.000001).floor()
     let decimals = step_decimals(step)
     let ticks: Vec<Tick> = []
-    let (unit, letter) = short_unit(lo.abs().max(hi.abs()), step, meaning)
+    let (big, short) = short_unit(lo.abs().max(hi.abs()), step, meaning)
+    // `250,000` and `750M` are easier to read than `0.25M` and `0.75B`.
+    let (unit, letter): (f64, str) = if short == "" || step_decimals(step / big) <= 1 { (big, short) } else if short == "T" { (1.0e9, "B") } else if short == "B" { (1.0e6, "M") } else { (1.0, "") }
     for i in 0..(last - first + 1.0).max(0.0).to_u64() {
         let at = (first + i.to_f64()) * step
         ticks.push(Tick { value: at / shown, label: if letter == "" { number_label(at, decimals, meaning) } else { short_label(at / unit, step_decimals(step / unit), letter, meaning) } })
@@ -156,7 +160,7 @@ priv fn linear_ticks(lo: f64, hi: f64, meaning: Meaning, most: u64) -> Vec<Tick>
 
 /// Millions and up are easier to read as `5M` than as `5,000,000`.
 priv fn short_unit(most: f64, step: f64, meaning: Meaning) -> (f64, str) {
-    if meaning is .Fraction | .Percent | .Year | .Rank { return (1.0, "") }
+    if meaning is .Fraction | .Percent | .Year | .Rank | .Duration { return (1.0, "") }
     for (unit, letter) in [(1.0e12f64, "T"), (1.0e9, "B"), (1.0e6, "M")] {
         if most >= unit { return if step_decimals(step / unit) <= 2 { (unit, letter.clone()) } else { (1.0, "") } }
     }
@@ -181,14 +185,14 @@ priv fn log_ticks(lo: f64, hi: f64, meaning: Meaning, most: u64) -> Vec<Tick> {
         powers
     }
     // A short stretch may hold no round power at all.
-    if values.len() < 2 { return linear_ticks(lo, hi, meaning, most) }
+    if values.len() < 2 { return linear_ticks(lo, hi, meaning, false, most) }
     let extreme = values[0] < 0.00099 || values[values.len() - 1] > 999_999.0
     let ticks: Vec<Tick> = []
     for value in values {
         let shown = if meaning is .Fraction { value * 100.0 } else { value }
         let power = value.log10().round()
         let round = (std.f64.pow(10.0, power) / value - 1.0).abs() < 0.000001
-        let label = if extreme && round && !(meaning is .Fraction | .Percent) { power_label(power.to_i64()) } else { number_label(shown, step_decimals(shown), meaning) }
+        let label = if extreme && round && !(meaning is .Fraction | .Percent | .Duration) { power_label(power.to_i64()) } else { number_label(shown, step_decimals(shown), meaning) }
         ticks.push(Tick { value, label })
     }
     ticks
@@ -229,6 +233,7 @@ priv fn step_decimals(step: f64) -> u8 {
 
 /// A single value with the digits that matter: three, or all of them for whole numbers.
 pub fn value_label(x: f64, meaning: Meaning) -> str {
+    if meaning is .Duration { return duration_label(x) }
     let shown = if meaning is .Fraction { x * 100.0 } else { x }
     let (unit, letter) = short_unit(shown.abs(), 0.01 * std.f64.pow(10.0, (shown.abs() + 1.0).log10().floor()), meaning)
     if letter != "" {
@@ -243,6 +248,7 @@ pub fn value_label(x: f64, meaning: Meaning) -> str {
 
 /// A number as people read it: `12,500`, `−0.5`, `40%`. Changes always show their sign.
 pub fn number_label(x: f64, decimals: u8, meaning: Meaning) -> str {
+    if meaning is .Duration { return duration_label(x) }
     let text = std.text.fmt_f64_fixed(x.abs(), decimals.to_u64())
     let zero = std.num.parse_f64(text) ?? 0.0
     let out = if zero == 0.0 { "" } else if x < 0.0 { "−" } else if meaning is .Delta { "+" } else { "" }

@@ -1,0 +1,145 @@
+namespace bplot
+
+priv const SPREAD: str = "who,v,w\na,1,1\na,2,2\na,3,3\na,4,4\na,5,5\na,20,6\nb,7,7\n"
+
+priv fn spread_plot(rest: str) -> Plot fails { Problems } { plot_of("{\"data\":\"d\",$rest}", SPREAD)? }
+
+priv fn spread_codes(rest: str) -> str {
+    try { let _ = spread_plot(rest)?; "" } catch { Problems { list } => std.text.join([p.code.clone() for p in list], " ") }
+}
+
+test "a box reports its quarters, whiskers and outliers" {
+    let p = spread_plot(r#""aes":{"x":"who","y":"v"},"layers":[{"geom":"box"}]"#)?
+    let boxes = p.report.layers[0].spreads
+    assert boxes[0] == Spread { at: "a", rows: 6, low: 1.0, q1: 2.25, median: 3.5, q3: 4.75, high: 5.0, outliers: .Some(1), all: .Some([1.0, 20.0]) }
+    assert boxes[1] == Spread { at: "b", rows: 1, low: 7.0, q1: 7.0, median: 7.0, q3: 7.0, high: 7.0, outliers: .Some(0) }
+    assert p.report.warnings[0].code == "few_rows"
+    // The outlier is a dot, unless points already show every row.
+    let one: u64 = 0
+    for s in p.scene.shapes { if s is .Circle { .. } { one += 1 } }
+    assert one == 1
+    let every = spread_plot(r#""aes":{"x":"who","y":"v"},"layers":[{"geom":"box"},{"geom":"point"}]"#)?
+    let all: u64 = 0
+    for s in every.scene.shapes { if s is .Circle { .. } { all += 1 } }
+    assert all == 7
+}
+
+test "text after boxes names the medians without starting at zero" {
+    let p = spread_plot(r#""aes":{"x":"who","y":"v"},"layers":[{"geom":"box"},{"geom":"text"}]"#)?
+    let words: Vec<str> = []
+    for s in p.scene.shapes { if s is .Text { text, .. } { words.push(text.clone()) } }
+    assert words.contains("3.5") && words.contains("7") && p.report.layers[1].marks == 2
+    // Side by side, each box gets its own median.
+    let pairs = plot_of(r#"{"data":"d","aes":{"x":"k","y":"v","color":"c"},"layers":[{"geom":"box"},{"geom":"text","stat":"median","set":{"color":"black"}}]}"#, "k,c,v\na,p,1\na,p,3\na,q,11\na,q,13\n")?
+    let medians: Vec<str> = []
+    for s in pairs.scene.shapes { if s is .Text { text, .. } { if text is "2" | "12" | "7" { medians.push(text.clone()) } } }
+    assert medians.contains("2") && medians.contains("12") && !medians.contains("7")
+    let high = plot_of(r#"{"data":"d","aes":{"x":"k","y":"v"},"layers":[{"geom":"box"},{"geom":"text"}]}"#, "k,v\na,1001\na,1002\na,1003\n")?
+    assert high.resolved.layers[1].stat == .Some(.Median)
+    let found = for s in high.scene.shapes { if s is .Text { text, .. } { if text == "0" { break true } } } else { false }
+    assert !found
+}
+
+test "what a box, a density or a trend can't show is refused" {
+    assert spread_codes(r#""aes":{"x":"v","y":"w"},"layers":[{"geom":"density"}]"#) == "wrong_meaning"
+    assert spread_codes(r#""aes":{"x":"who"},"layers":[{"geom":"density"}]"#) == "wrong_meaning"
+    assert spread_codes(r#""aes":{"x":"v","color":"who"},"layers":[{"geom":"histogram"},{"geom":"density"}]"#) == "not_for_geom"
+    assert spread_codes(r#""aes":{"x":"v"},"layers":[{"geom":"histogram","bandwidth":2}]"#) == "not_for_geom"
+    assert spread_codes(r#""aes":{"x":"who","y":"v"},"layers":[{"geom":"trend"}]"#) == "wrong_meaning"
+    assert spread_codes(r#""aes":{"x":"who"},"layers":[{"geom":"box"}]"#) == "missing_key"
+    assert spread_codes(r#""aes":{"x":"v","y":"w"},"layers":[{"geom":"trend","stat":"mean"}]"#) == "not_for_geom"
+    assert spread_codes(r#""aes":{"x":"v","y":"w"},"scales":{"x":{"domain":[1,2]}},"layers":[{"geom":"trend"}]"#) == "too_few_rows"
+}
+
+test "a density has an area of 1 and matches its definition" (seed: u64, mut random: std.Tape) {
+    let n = random.pick(80) + 2
+    let sorted: Vec<f64> = [(random.pick(20001).to_f64() - 10000.0) / 100.0 for _ in 0..n]
+    std.slice.sort_f64(mut sorted)
+    let width = bandwidth_for(sorted)
+    let (places, heights) = density_curve(sorted, width, std.f64.NEG_INFINITY, std.f64.INFINITY)
+    let step = places[1] - places[0]
+    assert (sum_of(heights) * step - 1.0).abs() < 0.005
+    let k = random.pick(places.len())
+    let sum: f64 = 0.0
+    for x in sorted { sum += std.f64.exp(-0.5 * ((places[k] - x) / width) * ((places[k] - x) / width)) }
+    let exact = sum / (n.to_f64() * width * (2.0 * std.f64.PI).sqrt())
+    let (_, top) = extent(heights)
+    assert (heights[k] - exact).abs() < 0.01 * top
+    // Folded at zero, no weight is lost.
+    let up: Vec<f64> = [x.abs() for x in sorted]
+    std.slice.sort_f64(mut up)
+    let (from_zero, folded) = density_curve(up, width, 0.0, std.f64.INFINITY)
+    assert from_zero[0] >= 0.0
+    let area = (sum_of(folded) - (folded[0] + folded[folded.len() - 1]) / 2.0) * (from_zero[1] - from_zero[0])
+    assert (area - 1.0).abs() < 0.02
+}
+
+test "a curve over a histogram has the height of its bars" {
+    let p = spread_plot(r#""aes":{"x":"v"},"layers":[{"geom":"histogram","bin_width":5},{"geom":"density"}]"#)?
+    assert p.resolved.labels.y == .Some("Count")
+    let alone = spread_plot(r#""aes":{"x":"v"},"layers":[{"geom":"density","bandwidth":2}]"#)?
+    assert alone.resolved.labels.y == .Some("Density") && alone.report.notes.len() == 0
+}
+
+test "straight trends match known answers" {
+    let p = spread_plot(r#""aes":{"x":"w","y":"v"},"layers":[{"geom":"point"},{"geom":"trend"}]"#)?
+    let fit = p.report.layers[1].fits[0].clone()
+    // By hand: the middles are 4 and 6, and the sums of products are 28, 56 and 252.
+    assert fit.rows == 7 && fit.slope == significant(56.0 / 28.0) && fit.intercept == .Some(significant(6.0 - 4.0 * 56.0 / 28.0))
+    assert fit.r2 == significant(56.0 * 56.0 / 28.0 / 252.0)
+    // The errors sum to 140, so the slope is off by at most 2.5706 * sqrt(140 / 5 / 28).
+    assert (fit.slope_range[0] + 0.5706).abs() < 0.0001 && (fit.slope_range[1] - 4.5706).abs() < 0.0001
+    for (free, want) in [(1u64, 12.7062f64), (11, 2.2010), (30, 2.0423), (100, 1.9840)] { assert (t_95(free) - want).abs() < 0.0006 }
+    let days = plot_of(r#"{"data":"d","aes":{"x":"day","y":"v"},"layers":[{"geom":"trend"}]}"#, "day,v\n2024-01-01,1\n2024-01-02,3\n2024-01-03,5\n2024-01-05,9\n")?
+    assert days.report.layers[0].fits[0].slope == 2.0 && days.report.layers[0].fits[0].slope_unit == "per day" && days.report.layers[0].fits[0].r2 == 1.0
+}
+
+test "smooth trends follow a parabola exactly" (seed: u64, mut random: std.Tape) {
+    let (a, b, c) = (random.pick(9).to_f64() - 4.0, random.pick(9).to_f64() - 4.0, random.pick(9).to_f64())
+    let xs: Vec<f64> = [i.to_f64() + random.pick(9).to_f64() / 10.0 for i in 0..random.pick(40) + 6]
+    let ys: Vec<f64> = [a * x * x + b * x + c for x in xs]
+    let x = xs[0] + (xs[xs.len() - 1] - xs[0]) * random.pick(101).to_f64() / 100.0
+    let y = smooth_at(xs, ys, x, reaches(xs, [x], xs.len() * 3 / 4 + 1)[0])
+    assert (y - (a * x * x + b * x + c)).abs() < 0.00001 * (1.0 + a.abs() * x * x + b.abs() * x)
+}
+
+test "groups too small for a trend are named" {
+    let data = "x,y,k\n1,1,a\n2,2,a\n3,4,a\n1,5,b\n"
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y","color":"k"},"layers":[{"geom":"point"},{"geom":"trend"}]}"#, data)?
+    assert p.report.layers[1].marks == 1
+    let named = for w in p.report.warnings { if w.code == "too_few_rows" && w.message.ends_with(": b") { break true } } else { false }
+    assert named
+}
+
+test "durations are read, shown and worked out" {
+    assert read_clock("5:30") == 330.0 && read_clock("1:06:28") == 3988.0 && read_clock("75:05") == 4505.0 && read_clock("-0:30") == -30.0 && read_clock("1:02.5") == 62.5
+    for bad in ["5", "5:3", "5:60", "1:2:03", "5:30:", ":30", "a:30", "1:00:00:00", "5:30.", ""] { assert read_clock(bad).is_nan() }
+    assert duration_label(330.0) == "5:30" && duration_label(3988.0) == "1:06:28" && duration_label(-30.0) == "−0:30" && duration_label(-0.2) == "0:00"
+    let s = Range { lo: 1500.0, hi: 5000.0, meaning: .Duration, fixed: true }.scale(5)
+    assert std.text.join([t.label.clone() for t in s.ticks], " ") == "30:00 45:00 1:00:00 1:15:00"
+    let data = "run,time\na,4:00\na,5:00\nb,6:30\n"
+    let p = plot_of(r#"{"data":"d","aes":{"x":"run","y":"time"},"layers":[{"geom":"bar","stat":"mean"},{"geom":"rule","set":{"y":"5:15"}}]}"#, data)?
+    assert p.report.guesses[1].meaning is .Duration
+    assert p.report.layers[0].values[0].value == 270.0 && p.resolved.labels.y == .Some("Mean time")
+    // Seconds from a query can be shown the same way.
+    let seconds = plot_of(r#"{"data":"d","fields":{"time":"duration"},"aes":{"x":"run","y":"time"},"layers":[{"geom":"point"}]}"#, "run,time\na,90\nb,200\n")?
+    let found = for shape in seconds.scene.shapes { if shape is .Text { text, .. } { if text == "2:00" { break true } } } else { false }
+    assert found
+}
+
+test "a smooth trend survives many equal places" {
+    let data = "x,y\n"
+    for i in 0..40 { data.push("5,${i % 3}\n") }
+    data.push("1,4\n2,5\n9,6\n30,7\n")
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"trend","stat":"smooth"}]}"#, data)?
+    assert p.report.layers[0].values.len() == 5
+    for v in p.report.layers[0].values { assert v.value.is_finite() }
+    assert (smooth_at([1.0, 5.0, 5.0, 9.0], [9.0, 1.0, 2.0, 9.0], 5.0, 0.0) - 1.5).abs() < 0.000001
+    assert smooth_at([1.0, 2.0], [3.0, 4.0], 1.4, 0.1).is_finite()
+}
+
+test "a duration where seconds are needed is explained" {
+    let spec = r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"histogram","bin_width":"15:00"}]}"#
+    let why = try { let _ = plot_of(spec, SPREAD)?; "" } catch { Problems { list } => list[0].suggest.clone() }
+    assert why.starts_with("900,")
+}

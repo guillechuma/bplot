@@ -1,0 +1,156 @@
+/// Lines fitted to points.
+namespace bplot
+
+/// Places where a trend is worked out.
+priv const TREND_STEPS: u64 = 80
+/// The share of the points that each place of a smooth trend looks at.
+priv const SPAN: f64 = 0.75
+/// Places on each side that even out how far a place looks.
+priv const EVEN_OUT: u64 = 6
+
+/// A straight line through points, by least squares.
+@derive(Copy)
+struct Straight {
+    slope: f64
+    /// The middle of the points, which the line goes through.
+    x: f64
+    y: f64
+    /// The sum of squared distances of the xs from their middle.
+    spread: f64
+    /// The typical distance of points from the line.
+    error: f64
+    r2: f64
+    n: u64
+}
+
+priv fn straight_line(xs: [f64], ys: [f64]) -> Straight {
+    let n = xs.len().to_f64()
+    let (x, y) = (sum_of(xs) / n, sum_of(ys) / n)
+    let (sxx, sxy, syy): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    for i in 0..xs.len() {
+        let (dx, dy) = (xs[i] - x, ys[i] - y)
+        sxx += dx * dx
+        sxy += dx * dy
+        syy += dy * dy
+    }
+    let slope = sxy / sxx
+    let left = (syy - slope * sxy).max(0.0)
+    Straight { slope, x, y, spread: sxx, error: (left / (n - 2.0).max(1.0)).sqrt(), r2: if syy > 0.0 { 1.0 - left / syy } else { 0.0 }, n: xs.len() }
+}
+
+priv const T_FIRST: [f64; 10] = [12.7062, 4.3027, 3.1824, 2.7764, 2.5706, 2.4469, 2.3646, 2.3060, 2.2622, 2.2281]
+
+/// How many standard errors hold 95% of Student's t distribution, for `free` degrees of freedom.
+priv fn t_95(free: u64) -> f64 {
+    if free == 0 { return T_FIRST[0] }
+    if free <= T_FIRST.len() { return T_FIRST[free - 1] }
+    let (z, v) = (1.959964f64, free.to_f64())
+    let z3 = z * z * z
+    let z5 = z3 * z * z
+    let z7 = z5 * z * z
+    z + (z3 + z) / (4.0 * v) + (5.0 * z5 + 16.0 * z3 + 3.0 * z) / (96.0 * v * v) + (3.0 * z7 + 19.0 * z5 + 17.0 * z3 - 15.0 * z) / (384.0 * v * v * v)
+}
+
+/// How far each place looks to see its `near` nearest points. The distance changes abruptly when one
+/// point leaves and another enters, which would put corners in the trend, so it is evened out.
+priv fn reaches(xs: [f64], places: [f64], near: u64) -> Vec<f64> {
+    let from: u64 = 0
+    let out: Vec<f64> = []
+    for x in places {
+        while from + near < xs.len() && xs[from + near] - x < x - xs[from] { from += 1 }
+        out.push((x - xs[from]).max(xs[from + near - 1] - x))
+    }
+    for _ in 0..2 {
+        let raw = out.clone()
+        for i in 0..raw.len() {
+            let half = std.num.min(EVEN_OUT, std.num.min(i, raw.len() - 1 - i))
+            out[i] = sum_of(raw[i - half..i + half + 1]) / (2 * half + 1).to_f64()
+        }
+    }
+    out
+}
+
+/// Loess: around a place, a parabola fitted to the points within `reach`, where closer ones count
+/// more. `xs` are sorted.
+priv fn smooth_at(xs: [f64], ys: [f64], x: f64, reach: f64) -> f64 {
+    let (s0, s1, s2, s3, s4): (f64, f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0, 0.0)
+    let (t0, t1, t2): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    for i in 0..xs.len() {
+        // Distances as a share of the reach keep the sums well behaved.
+        let d = if reach > 0.0 { (xs[i] - x) / reach } else { xs[i] - x }
+        if reach == 0.0 && d != 0.0 { continue }
+        let far = d.abs()
+        if far >= 1.0 { if d > 0.0 { break }; continue }
+        let c = 1.0 - far * far * far
+        let w = c * c * c
+        let (d2, y) = (d * d, ys[i])
+        s0 += w
+        s1 += w * d
+        s2 += w * d2
+        s3 += w * d2 * d
+        s4 += w * d2 * d2
+        t0 += w * y
+        t1 += w * d * y
+        t2 += w * d2 * y
+    }
+    if s0 == 0.0 { return smooth_at(xs, ys, x, if reach > 0.0 { 1.5 * reach } else { (xs[xs.len() - 1] - xs[0]) / 100.0 }) }
+    let whole = s0 * (s2 * s4 - s3 * s3) - s1 * (s1 * s4 - s2 * s3) + s2 * (s1 * s3 - s2 * s2)
+    if whole > 0.000000001 * s0 * s0 * s0 { return (t0 * (s2 * s4 - s3 * s3) - s1 * (t1 * s4 - t2 * s3) + s2 * (t1 * s3 - t2 * s2)) / whole }
+    // Too few different places for a parabola.
+    let flat = s0 * s2 - s1 * s1
+    if flat > 0.000000001 * s0 * s0 { (t0 * s2 - t1 * s1) / flat } else { t0 / s0 }
+}
+
+priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {
+    let (kx, ky) = (b.x.kind, b.y.kind)
+    let zero = Vec.filled<f64>(rows.len(), 0.0)
+    let (across, up) = (gather(b, u, rows, zero, u.x, false), gather(b, u, rows, zero, u.y, false))
+    let m = Marks.new()
+    for k in 0..across.len() {
+        let c = across[k].clone()
+        let order: Vec<u64> = [j for j in 0..c.values.len()]
+        order.sort_by({ (p: u64, q: u64) -> std.Ordering => c.values[p].cmp(c.values[q]) })
+        let xs: Vec<f64> = [kx.even(c.values[j]) for j in order]
+        let ys: Vec<f64> = [ky.even(up[k].values[j]) for j in order]
+        let n = xs.len()
+        let different: u64 = 1
+        for j in 1..n { if xs[j] != xs[j - 1] { different += 1 } }
+        let color = color_name(b, u, c.color)
+        if n < 3 || different < if stat is .Smooth { 4 } else { 2 } {
+            m.skipped.push(if color != "" { color } else { panel_name(b.grid, c.panel) })
+            continue
+        }
+        let curve = Curve { panel: c.panel, split: c.split, color: c.color, place: [], low: [], high: [], line: [] }
+        let fit = straight_line(xs, ys)
+        let t = t_95(n - 2)
+        let near = std.num.max((SPAN * n.to_f64()).floor().to_u64(), std.num.min(n, 4))
+        let places: Vec<f64> = [xs[0] + (xs[n - 1] - xs[0]) * s.to_f64() / (TREND_STEPS - 1).to_f64() for s in 0..TREND_STEPS]
+        let reach = if stat is .Smooth { reaches(xs, places, near) } else { [] }
+        for s in 0..TREND_STEPS {
+            let x = places[s]
+            curve.place.push(kx.uneven(x))
+            if stat is .Smooth { curve.line.push(ky.uneven(smooth_at(xs, ys, x, reach[s]))); continue }
+            let y = fit.y + fit.slope * (x - fit.x)
+            let off = t * fit.error * (1.0 / n.to_f64() + (x - fit.x) * (x - fit.x) / fit.spread).sqrt()
+            curve.line.push(ky.uneven(y))
+            curve.low.push(ky.uneven(y - off))
+            curve.high.push(ky.uneven(y + off))
+        }
+        if !(stat is .Smooth) {
+            let time = kx is .Time
+            let unit = if kx is .Log || ky is .Log { "${if ky is .Log { "log10 of y" } else { "y" }} per ${if kx is .Log { "log10 of x" } else if time { "day" } else { "1 of x" }}" } else if time { if b.columns[u.y ?? 0].meaning is .Duration { "seconds per day" } else { "per day" } } else { "" }
+            let steep = if time { DAY } else { 1.0 }
+            let off = t * fit.error / fit.spread.sqrt()
+            m.fits.push(Fit {
+                slope_range: [significant((fit.slope - off) * steep), significant((fit.slope + off) * steep)]
+                panel: panel_name(b.grid, c.panel), color, rows: n, slope: significant(fit.slope * steep), slope_unit: unit
+                intercept: if time { .None } else { .Some(significant(fit.y - fit.slope * fit.x)) }, r2: significant(fit.r2)
+            })
+        }
+        m.curves.push(move curve)
+    }
+    if m.curves.len() == 0 {
+        fail Problems { list: [Problem { code: "too_few_rows", at: "layers[$i]", message: "a trend needs at least ${if stat is .Smooth { "four different places" } else { "three rows and two different places" }} on x", suggest: "use `line` instead" }] }
+    }
+    m
+}

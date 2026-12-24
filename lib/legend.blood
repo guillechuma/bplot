@@ -35,8 +35,8 @@ priv fn palette_for(b: Bound, spec: Spec, rows: [u64]) -> Palette {
     out.hi = hi
     out.log = spec.scales.color.kind is .Some(.Log)
     if spec.scales.color.domain is .Some(ends) {
-        out.lo = place_of(ends[0], c.meaning.is_time())
-        out.hi = place_of(ends[1], c.meaning.is_time())
+        out.lo = place_of(ends[0], c.meaning.is_time(), c.meaning is .Duration)
+        out.hi = place_of(ends[1], c.meaning.is_time(), c.meaning is .Duration)
     } else if c.meaning is .Delta {
         let far = out.lo.abs().max(out.hi.abs())
         out.lo = 0.0 - far
@@ -127,8 +127,8 @@ priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, s
         let dashes = true
         for i in 0..b.layers.len() {
             if b.layers[i].color is .None { continue }
-            if spec.layers[i].geom is .Bar | .Tile { out.swatch = .Box }
-            if !(spec.layers[i].geom is .Line | .Dash) && !b.layers[i].ends { dashes = false }
+            if spec.layers[i].geom is .Bar | .Tile | .Box | .Density { out.swatch = .Box }
+            if !(spec.layers[i].geom is .Line | .Dash | .Trend) && !b.layers[i].ends { dashes = false }
         }
         if dashes { out.swatch = .Dash }
         if palette.names {

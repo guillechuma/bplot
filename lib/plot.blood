@@ -75,7 +75,7 @@ priv fn check_constants(spec: Spec, b: Bound) fails { Problems } {
             let levels: Vec<str> = if side.names is .Some(c) { b.columns[c].levels.clone() } else { [] }
             let want = match side.holds {
                 .Names => "one of ${listed(levels)}"
-                .Numbers => "a number"
+                .Numbers => if side.clock { "a duration, such as \"5:30\"," } else { "a number" }
                 .Times => "a date, such as \"2024-03-01\""
             }
             problems.push(Problem { code: "wrong_type", at: "layers[$i].set.$channel", message: "the $channel axis needs $want here", suggest: closest(v.as_str() ?? "", levels) })
@@ -150,37 +150,68 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
             if along { [marks[i].from.clone(), marks[i].to.clone()] } else { [marks[i].lo.clone(), marks[i].hi.clone()] }
         } else if is_x { [marks[i].x.clone()] } else { [marks[i].y.clone()] }
         for list in lists { for v in list { if !v.is_nan() { lo = lo.min(v); hi = hi.max(v) } } }
-        if marks[i].to.len() > 0 && along && !(spec.layers[i].geom is .Dash) {
+        if marks[i].to.len() > 0 && along && !(spec.layers[i].geom is .Dash | .Box) && !names_medians(spec, i) {
             bars = true
             if spec.layers[i].geom is .Text && !(spec.layers[i].position is .Some(.Fill)) { words_past_bars = true }
+        }
+        for c in marks[i].curves {
+            let lists: Vec<Vec<f64>> = if marks[i].across == is_x { [c.low.clone(), c.high.clone(), c.line.clone()] } else { [c.place.clone()] }
+            for list in lists { for v in list { if v.is_finite() { lo = lo.min(v); hi = hi.max(v) } } }
+            // The height of a density stands on zero, like a bar.
+            if spec.layers[i].geom is .Density && marks[i].across == is_x && c.line.len() > 0 { bars = true }
+        }
+        if marks[i].across == is_x {
+            for v in marks[i].low { lo = lo.min(v) }
+            for v in marks[i].high { hi = hi.max(v) }
+            for (_, v) in marks[i].outliers { lo = lo.min(v); hi = hi.max(v) }
         }
         let v = constant_place(if is_x { spec.layers[i].set.x.clone() } else { spec.layers[i].set.y.clone() }, side, b.columns)
         if !v.is_nan() { lo = lo.min(v); hi = hi.max(v) }
         if spec.layers[i].geom is .Band && band_ends(if is_x { spec.layers[i].set.x.clone() } else { spec.layers[i].set.y.clone() }, side, b.columns) is .Some(ends) { lo = lo.min(ends.0); hi = hi.max(ends.1) }
     }
     let axis = if is_x { spec.scales.x.clone() } else { spec.scales.y.clone() }
-    let ticks: Vec<f64> = [place_of(t, side.holds is .Times) for t in axis.ticks ?? []]
+    let ticks: Vec<f64> = [place_of(t, side.holds is .Times, side.clock) for t in axis.ticks ?? []]
     for t in ticks { lo = lo.min(t); hi = hi.max(t) }
     if lo > hi { lo = 0.0; hi = 1.0 }
     let fixed = false
     if side.domain is .Some(ends) { lo = ends.0; hi = ends.1; fixed = true } else if fills(spec) && bars { lo = 0.0; hi = 1.0; fixed = true }
     AxisPlan {
-        names, is_names: side.names is .Some(_), ticks, signs: axis.signs ?? true
+        names, is_names: side.names is .Some(_), ticks, signs: axis.signs ?? true, blank: is_density(spec, b, is_x)
         range: Range {
             lo, hi, kind: side.kind, meaning: axis_meaning(spec, b, is_x), fixed, from_zero: bars
-            headroom: if words_past_bars { if is_x { 0.07 } else { 0.03 } } else { 0.0 }, reversed: side.reversed
+            headroom: if words_past_bars { if is_x { 0.07 } else { 0.03 } } else { 0.0 }, reversed: side.reversed, whole: holds_whole(spec, b, is_x)
         }
     }
 }
 
 priv fn fills(spec: Spec) -> bool { for l in spec.layers { if l.position is .Some(.Fill) { break true } } else { false } }
 
+/// Whether an axis shows a column of whole numbers as they are.
+priv fn holds_whole(spec: Spec, b: Bound, is_x: bool) -> bool {
+    let i = axis_layer(b, spec, is_x)
+    let c = axis_column(b, spec, is_x) ?? return false
+    if !(b.columns[c].meaning is .Number) || (b.layers[i].flat == is_x && !(spec.layers[i].stat is .Some(.Identity))) { return false }
+    for x in b.columns[c].values { if !x.is_nan() && x != x.floor() { break false } } else { true }
+}
+
+/// Whether an axis only shows the height of densities. The numbers would mean little to a reader.
+priv fn is_density(spec: Spec, b: Bound, is_x: bool) -> bool {
+    let some = false
+    for i in 0..b.layers.len() {
+        let u = b.layers[i]
+        if (if is_x { u.x } else { u.y }) is .Some(_) { return false }
+        if spec.layers[i].stat is .Some(.Count) | .Some(.Bin) { return false }
+        if spec.layers[i].stat is .Some(.Density) { some = true }
+    }
+    some
+}
+
 /// The first layer with something on this axis, which names it.
 priv fn axis_layer(b: Bound, spec: Spec, is_x: bool) -> u64 {
     for i in 0..b.layers.len() {
         let u = b.layers[i]
         let column = if is_x { u.x } else { u.y }
-        let counted = spec.layers[i].stat is .Some(.Count) | .Some(.Bin)
+        let counted = spec.layers[i].stat is .Some(.Count) | .Some(.Bin) | .Some(.Density)
         if column is .Some(_) || (counted && (u.x is .Some(_) || u.y is .Some(_))) { break i }
     } else { 0 }
 }
@@ -206,7 +237,7 @@ priv fn axis_title(spec: Spec, b: Bound, is_x: bool) -> str {
     let u = b.layers[i]
     let along = u.flat == is_x
     if along && fills(spec) { return "Share" }
-    let c = axis_column(b, spec, is_x) ?? return "Count"
+    let c = axis_column(b, spec, is_x) ?? return if is_density(spec, b, is_x) { "Density" } else { "Count" }
     let title = titled(b.columns[c])
     if !along || u.tile { return title }
     worked_title(spec.layers[i].stat ?? .Identity, title)
@@ -214,7 +245,7 @@ priv fn axis_title(spec: Spec, b: Bound, is_x: bool) -> str {
 
 /// `Mean body mass (g)` from `Body mass (g)`.
 priv fn worked_title(stat: Stat, title: str) -> str {
-    let word = match stat { .Sum => "Total", .Mean => "Mean", .Median => "Median", .Identity | .Count | .Bin => return title.clone() }
+    let word = match stat { .Sum => "Total", .Mean => "Mean", .Median => "Median", _ => return title.clone() }
     let bytes: [u8] = title
     let acronym = bytes.len() > 1 && std.text.is_ascii_upper(bytes[1])
     if acronym { "$word $title" } else { "$word ${std.text.ascii_lower_str(title[0..1].clone())}${title[1..title.len()].clone()}" }
@@ -250,9 +281,11 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 let crowded = across != down && drawn > 5 * names_on && spec.layers[i].stat is .Some(.Identity)
                 // Points on a line have to stay on it.
                 let on_line = for l in spec.layers { if l.geom is .Line { break true } } else { false }
+                // Points on a box or a violin have to leave it visible.
+                let on_box = for l in spec.layers { if l.geom is .Box | .Density { break true } } else { false }
                 if spec.layers[i].position is .None { spec.layers[i].position = .Some(if crowded && !on_line { .Jitter } else { .Identity }) }
                 if spec.layers[i].set.size is .None && b.layers[i].size is .None { spec.layers[i].set.size = .Some(if spec.layers[i].stat is .Some(.Identity) { point_size(drawn) } else { 9.0 }) }
-                if spec.layers[i].set.opacity is .None { spec.layers[i].set.opacity = .Some(point_opacity(drawn)) }
+                if spec.layers[i].set.opacity is .None { spec.layers[i].set.opacity = .Some(if on_box { point_opacity(drawn).min(0.5) } else { point_opacity(drawn) }) }
             }
             .Line => {
                 let lines: u64 = 0
@@ -265,7 +298,15 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(3.0) }
                 if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("#1f2937") }
             }
-            .Bar | .Histogram | .Rule | .Text | .Tile | .Band => {}
+            .Trend => {
+                if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(2.5) }
+                if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("#1f2937") }
+            }
+            .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box => {}
+            .Density => {
+                let on_bars = for l in spec.layers { if l.stat is .Some(.Bin) { break true } } else { false }
+                if on_bars && spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("#1f2937") }
+            }
         }
         if spec.layers[i].set.color is .None && b.layers[i].color is .None && !(spec.layers[i].geom is .Rule | .Text | .Band) { spec.layers[i].set.color = .Some("#0072b2") }
     }
@@ -348,8 +389,22 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
             let time = if b.layers[i].flat { b.y.holds is .Times } else { b.x.holds is .Times }
             let log = if b.layers[i].flat { b.y.kind is .Log } else { b.x.kind is .Log }
             let width = if time { "${value_label(w.width / DAY, .Number)} days wide" } else if log { "ending at ${value_label(std.f64.pow(10.0, w.width), .Number)} times its start" } else { "${value_label(w.width, .Number)} wide" }
+            if b.columns[b.layers[i].x ?? b.layers[i].y ?? 0].meaning is .Duration && !log { width = "${duration_label(w.width)} wide" }
             notes.push(Problem { code: "chose_bins", at: "layers[$i].bins", message: "${w.count} bins, each $width", suggest: "set `bins` or `bin_width` to change them" })
         }
+    }
+    for i in 0..spec.layers.len() {
+        if !(spec.layers[i].geom is .Density) || asked.layers[i].bandwidth is .Some(_) { continue }
+        let (lo, hi) = extent(art.marks[i].widths)
+        let u = b.layers[i]
+        let kind = if art.marks[i].across { b.y.kind } else { b.x.kind }
+        // On a log axis the bandwidth is a ratio, which `bandwidth` would take as log10.
+        let unit = if kind is .Time { DAY } else { 1.0 }
+        let (a, z) = (value_label(lo / unit, .Number), value_label(hi / unit, .Number))
+        notes.push(Problem {
+            code: "chose_bandwidth", at: "layers[$i].bandwidth", message: "each value is spread by ${if a == z { a } else { "$a to $z" }}${if kind is .Time { " days" } else if kind is .Log { " on the log10 scale" } else if b.columns[u.x ?? u.y ?? 0].meaning is .Duration { " seconds" } else { "" }}"
+            suggest: "set a smaller `bandwidth` for more detail, or a larger one for a smoother curve"
+        })
     }
     for n in read_as {
         // Notes about columns the plot doesn't use would only distract.
@@ -397,12 +452,31 @@ priv fn count_rows(usable: Vec<UsableRows>, read: u64) -> Rows {
     Rows { read, drawn, dropped }
 }
 
+/// Places reported for each smooth trend.
+priv const SMOOTH_VALUES: u64 = 5
+
 priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64) -> LayerReport {
     let layer = spec.layers[i].clone()
     let u = b.layers[i]
     let stat = layer.stat ?? .Identity
-    let out = LayerReport { geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else { m.len() }, values: [] }
+    let out = LayerReport { geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else { m.len() }, values: [], spreads: [], fits: [] }
     if stat is .Identity || layer.geom is .Text { return out }
+    if m.spreads.len() + m.fits.len() > 0 || m.curves.len() > 0 {
+        out.spreads = [s.clone() for s in m.spreads[0..std.num.min(m.spreads.len(), MOST_VALUES)]]
+        out.fits = [f.clone() for f in m.fits[0..std.num.min(m.fits.len(), MOST_VALUES)]]
+        if stat is .Smooth {
+            // A few places are enough to tell the shape.
+            for c in m.curves[0..std.num.min(m.curves.len(), MOST_VALUES / SMOOTH_VALUES)] {
+                for k in 0..SMOOTH_VALUES {
+                    let at = k * (c.place.len() - 1) / (SMOOTH_VALUES - 1)
+                    out.values.push(Worked { panel: panel_name(b.grid, c.panel), at: label_of(b.columns[u.x ?? 0], c.place[at]), color: color_name(b, u, c.color), value: significant(c.line[at]) })
+                }
+            }
+        }
+        let all = std.num.max(m.spreads.len(), m.fits.len())
+        if all > MOST_VALUES { out.more = .Some(all - MOST_VALUES) }
+        return out
+    }
     if u.tile {
         for k in 0..std.num.min(m.value.len(), MOST_VALUES) { out.values.push(Worked { panel: panel_name(b.grid, m.panel[k]), at: place_name(b, u, m, k), value: significant(m.value[k]) }) }
         if m.value.len() > MOST_VALUES { out.more = .Some(m.value.len() - MOST_VALUES) }
@@ -464,6 +538,17 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
             })
         }
     }
+    if layer.geom is .Box | .Density {
+        let least: u64 = if layer.geom is .Box { 5 } else { 10 }
+        let few = [s.clone() for s in m.spreads if s.rows < least]
+        if few.len() > 0 {
+            let names: Vec<str> = [if s.at != "" && s.color != "" && s.at != s.color { "${s.at} (${s.color})" } else if s.at != "" { s.at.clone() } else if s.color != "" { s.color.clone() } else { "all rows" } for s in few[0..std.num.min(few.len(), 5)]]
+            warnings.push(Problem { code: "few_rows", at: at.clone(), message: "some ${if layer.geom is .Box { "boxes" } else { "curves" }} stand for fewer than $least rows, which looks more certain than it is: ${std.text.join(names, ", ")}", suggest: "use `point` to show every row" })
+        }
+    }
+    if layer.geom is .Trend && m.skipped.len() > 0 {
+        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} groups have too few different places for a trend: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
+    }
     if layer.geom is .Bar && layer.stat is .Some(.Count) {
         let side = if b.layers[i].flat { b.y } else { b.x }
         let places: Vec<u64> = [x.to_bits() for x in m.lo]
@@ -474,8 +559,8 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         }
     }
     if placed.cut[i] > 0 {
-        let what = match layer.geom { .Rule | .Band => "the ${name_of(layer.geom)} is", .Dash => "${placed.cut[i]} dashes are", .Bar | .Histogram => "${placed.cut[i]} bars reach", _ => "${placed.cut[i]} places on the line are" }
-        warnings.push(Problem { code: "outside_domain", at: at.clone(), message: "$what outside the axes, so ${if layer.geom is .Line { "the line is cut there" } else { "not drawn" }}", suggest: "widen or remove `domain`" })
+        let what = match layer.geom { .Rule | .Band => "the ${name_of(layer.geom)} is", .Dash => "${placed.cut[i]} dashes are", .Box => "parts of ${placed.cut[i]} boxes are", .Bar | .Histogram => "${placed.cut[i]} bars reach", _ => "${placed.cut[i]} places on the line are" }
+        warnings.push(Problem { code: "outside_domain", at: at.clone(), message: "$what outside the axes, so ${if layer.geom is .Line | .Trend { "the line is cut there" } else if layer.geom is .Box { "they are cut there" } else { "not drawn" }}", suggest: "widen or remove `domain`" })
     }
     let unsaid = placed.unsaid[i].clone()
     if unsaid.len() > 0 {

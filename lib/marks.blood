@@ -27,16 +27,32 @@ struct Marks {
     bins: Option<Bins>
     /// Whether bars sharing a place are split by color.
     split_bars: bool
+    /// Boxes only: the ends of the whiskers, and values beyond them with the box they belong to.
+    low: Vec<f64>
+    high: Vec<f64>
+    outliers: Vec<(u64, f64)>
+    /// Densities and trends.
+    curves: Vec<Curve>
+    /// Whether the filled part of curves, or the whiskers of boxes, run along x.
+    across: bool
+    /// The bandwidth of each density.
+    widths: Vec<f64>
+    /// For the report.
+    spreads: Vec<Spread>
+    fits: Vec<Fit>
+    /// Groups with too few rows for a trend.
+    skipped: Vec<str>
 }
 
-priv fn Marks.new() -> Marks {
+fn Marks.new() -> Marks {
     Marks {
         x: [], y: [], panel: [], split: [], color: [], size: [], lo: [], hi: [], from: [], to: []
         value: [], count: [], words: [], row: [], bins: .None, split_bars: false
+        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], skipped: []
     }
 }
 
-fn Marks.len(m: Marks) -> u64 { std.num.max(m.x.len(), m.to.len()) }
+fn Marks.len(m: Marks) -> u64 { std.num.max(std.num.max(m.x.len(), m.to.len()), m.curves.len()) }
 
 /// Equal steps along an axis. On a log scale the steps are equal on the page.
 @derive(Copy)
@@ -63,7 +79,7 @@ priv fn summary(stat: Stat, move values: Vec<f64>) -> f64 {
         .Count | .Bin => n.to_f64()
         .Identity | .Sum => sum_of(values)
         .Mean => sum_of(values) / n.to_f64()
-        .Median => {
+        .Median | .Quartiles | .Density | .Linear | .Smooth => {
             std.slice.sort_f64(mut values)
             if n % 2 == 1 { values[n / 2] } else { (values[n / 2 - 1] + values[n / 2]) / 2.0 }
         }
@@ -94,6 +110,20 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         let line = spec.clone()
         line.layers[i].geom = .Line
         layer = line.layers[i].clone()
+    }
+    if stat is .Quartiles { return box_marks(b, layer, u, rows, i)? }
+    if stat is .Density { return density_marks(b, spec, u, rows, i)? }
+    if stat is .Linear | .Smooth {
+        let m = trend_marks(b, stat, u, rows, i)?
+        if !u.ends { return m }
+        for c in m.curves {
+            m.x.push(c.place[c.place.len() - 1])
+            m.y.push(c.line[c.line.len() - 1])
+            m.panel.push(c.panel)
+            m.split.push(c.split)
+            m.color.push(c.color)
+        }
+        return last_points(b, u, m)
     }
     if stat is .Identity && u.ends { return last_points(b, u, plain_marks(b, layer, u, rows)) }
     if stat is .Identity && !(layer.geom is .Bar | .Dash) && !(position is .Stack | .Dodge | .Fill) { return plain_marks(b, layer, u, rows) }
@@ -142,7 +172,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         m.x = if u.flat { m.value.clone() } else { [along.uneven(x) for x in at] }
         m.y = if u.flat { [along.uneven(x) for x in at] } else { m.value.clone() }
     }
-    if layer.geom is .Dash { m.from = m.to.clone() }
+    if layer.geom is .Dash || names_medians(spec, i) { m.from = m.to.clone() }
     if u.ends { return last_points(b, u, m) }
     if layer.geom is .Text {
         let signs = (if u.flat { spec.scales.x.signs } else { spec.scales.y.signs }) ?? true
@@ -160,6 +190,13 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         m.words = move words
     }
     m
+}
+
+/// Whether a layer writes the medians of boxes, which don't stand on zero as bars do.
+priv fn names_medians(spec: Spec, i: u64) -> bool {
+    if !(spec.layers[i].geom is .Text && spec.layers[i].stat is .Some(.Median) && spec.layers[i].position is .Some(.Dodge)) { return false }
+    for l in spec.layers { if l.geom is .Bar { return false } }
+    for l in spec.layers { if l.geom is .Box { break true } } else { false }
 }
 
 /// Keeps the last point of each line, with the line's name as its words.
@@ -330,7 +367,7 @@ priv fn constant_place(place: Option<std.json.Value>, side: Side, columns: Vec<C
         for i in 0..columns[c].levels.len() { if columns[c].levels[i] == name { return i.to_f64() } }
         return std.f64.NAN
     }
-    place_of(v, side.holds is .Times)
+    place_of(v, side.holds is .Times, side.clock)
 }
 
 /// Where a band starts and ends on an axis.
@@ -409,7 +446,7 @@ priv fn choose_bins(values: Vec<f64>, layer: Layer, c: Column, kind: ScaleKind, 
         width = if kind is .Time { w * DAY } else { w }
     } else if span > 0.0 {
         let most = bin_count(values, span)
-        width = if kind is .Time { time_width(span, most) } else { tick_step(span, most, whole && !(kind is .Log)) }
+        width = if kind is .Time { time_width(span, most) } else { if c.meaning is .Duration && !(kind is .Log) { duration_step(span, most) } else { tick_step(span, most, whole && !(kind is .Log)) } }
     } else if kind is .Time { width = DAY }
     // Whole numbers sit in the middle of their bin instead of on its edge.
     let shift = if whole && kind is .Linear && width == 1.0 { 0.5 } else if kind is .Time && width % (7.0 * DAY) == 0.0 { -4.0 * DAY } else { 0.0 }

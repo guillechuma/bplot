@@ -41,11 +41,14 @@ struct AxisPlan {
     /// Chosen places for the labels, or empty.
     ticks: Vec<f64>
     signs: bool
+    /// Whether the axis has no ticks at all.
+    blank: bool
 }
 
 fn AxisPlan.scale(a: AxisPlan, most_ticks: u64) -> Scale {
     if a.is_names { return category_scale(a.names, a.range.reversed) }
     let s = a.range.scale(most_ticks)
+    if a.blank { s.ticks = []; return s }
     if a.ticks.len() > 0 { s.ticks = chosen_ticks(a.ticks, a.range.meaning, a.range.kind is .Time) }
     if !a.signs { for t in mut s.ticks { t.label = unsigned(t.label) } }
     s
@@ -93,6 +96,20 @@ priv fn fitted(text: str, size: f64, weight: font.Weight, room: f64) -> str {
     "${out.trim()}…"
 }
 
+/// Lines a title, subtitle or caption can take.
+priv const MOST_LINES: u64 = 3
+
+/// `text` in lines that fit `room`. What doesn't fit in the last one is cut.
+priv fn wrapped(text: str, size: f64, weight: font.Weight, room: f64) -> Vec<str> {
+    let lines: Vec<str> = []
+    for word in text.split(" ") {
+        let last = lines.len()
+        let joined = if last == 0 { word.clone() } else { "${lines[last - 1]} $word" }
+        if last > 0 && (last == MOST_LINES || font.text_width(joined, size, weight) <= room) { lines[last - 1] = joined } else { lines.push(word.clone()) }
+    }
+    [fitted(l, size, weight, room) for l in lines]
+}
+
 priv fn widest(labels: [str], size: f64) -> f64 {
     let w: f64 = 0.0
     for label in labels { w = w.max(font.text_width(label, size, .Regular)) }
@@ -129,19 +146,25 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
 
     let top = MARGIN
     if labels.title.len() > 0 {
-        let title = fitted(labels.title, TITLE, .Semibold, width - 2.0 * MARGIN)
-        shapes.push(.Text { x: MARGIN, y: top + TITLE * 0.8, text: title, size: TITLE, weight: .Semibold, align: .Start, angle: 0.0, color: INK })
-        top += TITLE + 6.0
+        for line in wrapped(labels.title, TITLE, .Semibold, width - 2.0 * MARGIN) {
+            shapes.push(.Text { x: MARGIN, y: top + TITLE * 0.8, text: line.clone(), size: TITLE, weight: .Semibold, align: .Start, angle: 0.0, color: INK })
+            top += TITLE + 6.0
+        }
     }
     if labels.subtitle.len() > 0 {
-        shapes.push(text(MARGIN, top + SUBTITLE * 0.85, fitted(labels.subtitle, SUBTITLE, .Regular, width - 2.0 * MARGIN), SUBTITLE, SOFT_INK))
-        top += SUBTITLE + 6.0
+        for line in wrapped(labels.subtitle, SUBTITLE, .Regular, width - 2.0 * MARGIN) {
+            shapes.push(text(MARGIN, top + SUBTITLE * 0.85, line, SUBTITLE, SOFT_INK))
+            top += SUBTITLE + 6.0
+        }
     }
     if top > MARGIN { top += 10.0 }
     let bottom = height - MARGIN
     if labels.caption.len() > 0 {
-        shapes.push(text(MARGIN, bottom, fitted(labels.caption, CAPTION, .Regular, width - 2.0 * MARGIN), CAPTION, SOFT_INK))
-        bottom -= CAPTION + 10.0
+        let lines = wrapped(labels.caption, CAPTION, .Regular, width - 2.0 * MARGIN)
+        for k in 0..lines.len() {
+            shapes.push(text(MARGIN, bottom, lines[lines.len() - 1 - k], CAPTION, SOFT_INK))
+            bottom -= CAPTION + if k + 1 == lines.len() { 10.0 } else { 5.0 }
+        }
     }
 
     let sideways = spec.legend is .Top | .Bottom
@@ -264,7 +287,11 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
         ("title", labels.title.clone(), TITLE, font.Weight.Semibold, across_page), ("subtitle", labels.subtitle.clone(), SUBTITLE, .Regular, across_page)
         ("caption", labels.caption.clone(), CAPTION, .Regular, across_page), ("x", labels.x.clone() ?? "", AXIS_TITLE, .Regular, whole_w)
         ("y", labels.y.clone() ?? "", AXIS_TITLE, .Regular, panels_bottom - panels_top)
-    ] { if font.text_width(words, size, weight) > room { placed.cut_titles.push(name.clone()) } }
+    ] {
+        // Whatever isn't drawn whole ends in an ellipsis of its own.
+        let whole = if name is "x" | "y" { font.text_width(words, size, weight) <= room } else { std.text.join(wrapped(words, size, weight, room), " ") == words }
+        if !whole { placed.cut_titles.push(name.clone()) }
+    }
     legend.draw(if sideways { MARGIN } else { width - MARGIN - legend.width }, if sideways { legend_y } else { panels_top }, panels_bottom - panels_top, mut shapes)
 
     let title = if labels.title.len() > 0 { labels.title.clone() } else { "${labels.y ?? ""} by ${labels.x ?? ""}" }
@@ -275,7 +302,7 @@ priv fn y_ticks(height: f64) -> u64 { (height / 55.0).max(3.0).to_u64() }
 
 /// The x axis with as many ticks as fit.
 priv fn fit_x(axis: AxisPlan, room: f64) -> Scale {
-    if axis.is_names { return axis.scale(0) }
+    if axis.is_names || axis.blank { return axis.scale(1) }
     if axis.ticks.len() == 0 {
         let s = fit_ticks(axis.range, room, (room / 70.0).max(2.0).to_u64())
         if !axis.signs { for t in mut s.ticks { t.label = unsigned(t.label) } }

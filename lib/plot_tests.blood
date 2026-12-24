@@ -337,3 +337,31 @@ test "titles that don't fit are reported" {
     let p = sales("\"fields\":{\"n\":\"number\"},\"aes\":{\"x\":\"n\",\"y\":\"n\"},\"layers\":[{\"geom\":\"point\"}],\"labels\":{\"y\":\"${"far too long ".repeat(12)}\"}")?
     assert p.report.warnings.len() == 1 && p.report.warnings[0].code == "cut_title" && p.report.warnings[0].at == "labels.y"
 }
+
+/// The words of every text whose start is one of `starts`, with their places.
+priv fn texts(p: Plot, starts: Vec<str>) -> Vec<(str, f64, f64)> {
+    let out: Vec<(str, f64, f64)> = []
+    for s in p.scene.shapes { if s is .Text { text, x, y, .. } { for start in starts { if text.starts_with(start) { out.push((text.clone(), x, y)) } } } }
+    out
+}
+
+test "long titles take more lines" {
+    let p = sales("\"aes\":{\"x\":\"item\"},\"layers\":[{\"geom\":\"bar\"}],\"labels\":{\"title\":\"${"Pens sold best ".repeat(6).trim()}\",\"caption\":\"${"Counted by hand ".repeat(9).trim()}\"}")?
+    assert p.report.warnings.len() == 0
+    let lines = texts(p, ["Pens", "sold", "best", "Counted", "by", "hand"])
+    assert lines.len() == 4 && lines[1].2 > lines[0].2 && lines[2].2 != lines[3].2
+    let cut = sales("\"aes\":{\"x\":\"item\"},\"layers\":[{\"geom\":\"bar\"}],\"labels\":{\"title\":\"${"Pens sold best ".repeat(30).trim()}\"}")?
+    assert cut.report.warnings[0].code == "cut_title" && cut.report.warnings[0].at == "labels.title"
+}
+
+test "labels of lines that are close never cover each other" (seed: u64, mut random: std.Tape) {
+    let upright = random.bool()
+    let channel = if upright { "x" } else { "y" }
+    let rules: Vec<str> = []
+    for i in 0..3 { rules.push("{\"geom\":\"rule\",\"set\":{\"$channel\":${40 + random.pick(20)},\"label\":\"Rule number $i\"}}") }
+    let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"a\",\"y\":\"b\"},\"layers\":[{\"geom\":\"point\"},${std.text.join(rules, ",")}]}", "a,b\n0,0\n100,100\n50,50\n")?
+    let at = texts(p, ["Rule number"])
+    assert at.len() == 3
+    let wide = font.text_width("Rule number 0", TICK, .Regular)
+    for i in 0..3 { for j in 0..i { assert (at[i].1 - at[j].1).abs() > wide || (at[i].2 - at[j].2).abs() > TICK * font.CAP_HEIGHT } }
+}

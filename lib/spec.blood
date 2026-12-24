@@ -19,12 +19,33 @@ pub enum Geom {
     Dash
     /// A shaded stretch of an axis, such as a period.
     Band
+    /// The middle half of the values as a box, with whiskers and outliers.
+    Box
+    /// A smooth curve of how common values are, or a violin at each name.
+    Density
+    /// A straight or smooth line fitted to points.
+    Trend
 }
 
 /// What is worked out from the rows before drawing.
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
-pub enum Stat { Identity, Count, Sum, Mean, Median, Bin }
+pub enum Stat {
+    Identity
+    Count
+    Sum
+    Mean
+    Median
+    Bin
+    /// For `box`.
+    Quartiles
+    /// For `density`.
+    Density
+    /// A straight line, for `trend`.
+    Linear
+    /// A line that follows bends, for `trend`.
+    Smooth
+}
 
 /// How marks that share a place are arranged.
 @derive(Copy, Eq, Show, std.Json, cli.Value)
@@ -100,6 +121,7 @@ pub struct Layer {
     @std.Json(omit_empty) pub position: Option<Position> = .None
     @std.Json(omit_empty) pub bins: Option<u64> = .None
     @std.Json(omit_empty) pub bin_width: Option<f64> = .None
+    @std.Json(omit_empty) pub bandwidth: Option<f64> = .None
 }
 
 /// A layer with nothing but a geom. A histogram is written out as the bars it stands for.
@@ -198,8 +220,8 @@ pub fn Spec.files(spec: Spec) -> Vec<(str, str)> {
 pub fn Geom.channels(g: Geom) -> Vec<str> {
     match g {
         .Point => ["x", "y", "color", "size"]
-        .Line => ["x", "y", "color", "group"]
-        .Bar | .Histogram | .Dash => ["x", "y", "color"]
+        .Line | .Trend => ["x", "y", "color", "group"]
+        .Bar | .Histogram | .Dash | .Box | .Density => ["x", "y", "color"]
         .Rule | .Band => []
         .Text => ["x", "y", "color", "label"]
         .Tile => ["x", "y", "color"]
@@ -208,8 +230,8 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
 
 pub fn Geom.settings(g: Geom) -> Vec<str> {
     match g {
-        .Point | .Line | .Dash => ["color", "size", "opacity"]
-        .Bar | .Histogram => ["color", "opacity"]
+        .Point | .Line | .Dash | .Trend => ["color", "size", "opacity"]
+        .Bar | .Histogram | .Box | .Density => ["color", "opacity"]
         .Rule => ["color", "size", "opacity", "x", "y", "label"]
         .Text => ["color", "size", "opacity", "x", "y", "label", "side"]
         .Band => ["color", "opacity", "x", "y", "label"]
@@ -222,13 +244,17 @@ pub fn Geom.stats(g: Geom) -> Vec<Stat> {
         .Point | .Line | .Text | .Tile | .Dash => [.Identity, .Count, .Sum, .Mean, .Median]
         .Bar | .Histogram => [.Identity, .Count, .Sum, .Mean, .Median, .Bin]
         .Rule | .Band => [.Identity]
+        .Box => [.Quartiles]
+        .Density => [.Density]
+        .Trend => [.Linear, .Smooth]
     }
 }
 
 pub fn Geom.positions(g: Geom) -> Vec<Position> {
     match g {
         .Point => [.Identity, .Jitter]
-        .Line | .Rule | .Tile | .Band => [.Identity]
+        .Line | .Rule | .Tile | .Band | .Density | .Trend => [.Identity]
+        .Box => [.Dodge]
         .Dash => [.Identity, .Dodge]
         .Bar | .Histogram => [.Stack, .Dodge, .Fill]
         .Text => [.Identity, .Stack, .Dodge, .Fill]
@@ -312,12 +338,15 @@ priv fn instead_of(geom: str) -> str {
         "col" | "column" => "bar"
         "scatter" | "circle" | "dot" => "point"
         "pie" | "donut" | "arc" => "`bar` with `\"position\": \"fill\"` shows parts of a whole"
-        "box" | "boxplot" | "violin" => "`point` with names on one axis shows every row, and `dash` with `\"stat\": \"median\"` adds the medians"
+        "boxplot" => "box"
+        "violin" => "`density` with names on one axis"
         "crossbar" => "dash"
         "span" | "ribbon" | "hspan" | "vspan" | "region" => "band"
-        "density" | "hist" => "histogram"
+        "hist" => "histogram"
+        "kde" | "ridge" => "density"
         "area" | "path" | "step" => "line"
-        "smooth" | "trend" => "`line` with `\"stat\": \"mean\"`"
+        "smooth" | "loess" | "lowess" => "`trend` with `\"stat\": \"smooth\"`"
+        "regression" | "lm" | "fit" => "trend"
         "heatmap" | "rect" | "cell" | "raster" => "tile"
         "hline" | "vline" => "`rule` with `\"set\": {\"y\": 0}` or `{\"x\": 0}`"
         "label" => "text"
@@ -328,8 +357,17 @@ priv fn instead_of(geom: str) -> str {
 priv fn Reader.text(mut r: Reader, node: std.json.DocNode, at: str, key: str) -> Option<str> {
     let value = node.get(key)?
     if value.as_str() is .Some(text) { return .Some(text) }
-    r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be text", suggest: "\"${value.encode()}\"" })
+    let empty = value.encode() == "null"
+    let suggest = if !empty { "\"${value.encode()}\"" } else if at.starts_with("layers") && key == "color" { "a constant in the layer's `set`, such as {\"color\": \"#1f2937\"}, so that it isn't split by color" } else { "leave out `$key`" }
+    r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be text", suggest })
     .None
+}
+
+/// The number to write instead of a duration such as `15:00`, or `""`.
+priv fn seconds_for(v: std.json.DocNode) -> str {
+    let text = v.as_str() ?? return ""
+    let x = read_clock(std.bytes.of_str(text))
+    if x.is_nan() { "" } else { "${number_label(x, step_decimals(x), .Year)}, because durations count in seconds here" }
 }
 
 priv fn Reader.number(mut r: Reader, node: std.json.DocNode, at: str, key: str, lo: f64, hi: f64) -> Option<f64> {
@@ -338,7 +376,7 @@ priv fn Reader.number(mut r: Reader, node: std.json.DocNode, at: str, key: str, 
         if x >= lo && x <= hi { return .Some(x) }
         r.problems.push(Problem { code: "out_of_range", at: child(at, key), message: "this must be from $lo to $hi", suggest: "${x.max(lo).min(hi)}" })
     } else {
-        r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be a number" })
+        r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be a number", suggest: seconds_for(value) })
     }
     .None
 }
@@ -581,6 +619,11 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         layer.bins = r.whole(item, at, "bins", 500)
         layer.bin_width = r.number(item, at, "bin_width", 0.0, std.f64.INFINITY)
         if layer.bin_width is .Some(w) { if w == 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.bin_width", message: "this must be above zero" }) } }
+        layer.bandwidth = r.number(item, at, "bandwidth", 0.0, std.f64.INFINITY)
+        if layer.bandwidth is .Some(w) {
+            if w == 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.bandwidth", message: "this must be above zero" }) }
+            if !(geom is .Density) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bandwidth", message: "`bandwidth` is for `density`" }) }
+        }
         if (layer.bins is .Some(_) || layer.bin_width is .Some(_)) && !(layer.stat is .Some(.Bin)) {
             r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "`bins` and `bin_width` are for histograms", suggest: "set `geom` to `histogram`" })
         } else if layer.bins is .Some(_) && layer.bin_width is .Some(_) {

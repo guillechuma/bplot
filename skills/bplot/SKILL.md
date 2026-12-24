@@ -1,6 +1,6 @@
 ---
 name: bplot
-description: Draw plots and charts (scatter, line, bar, histogram, heatmap, small multiples) as PNG or SVG from a CSV or TSV file with the bplot command. Use when asked to plot, chart, graph or visualize data in a file.
+description: Draw plots and charts (scatter, line, bar, histogram, boxplot, violin, density, trend line, heatmap, small multiples) as PNG or SVG from a CSV or TSV file with the bplot command. Use when asked to plot, chart, graph or visualize data in a file.
 ---
 
 # bplot
