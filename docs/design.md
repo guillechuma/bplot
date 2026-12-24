@@ -293,6 +293,9 @@ I found no statistics library, so means, medians, bins and later smoothing are o
   for color-blind readers on its background. Names of lines and numbers on bars are checked for contrast.
 - `ink` is a color name for the theme's words, so a spec works in both themes. A chosen color that almost
   disappears into the background is a warning.
+- A spec can name another palette or list its own colors (`scales.color.palette`). The part of a smooth palette
+  that would vanish into the background is left out, by contrast. A spec's own colors are never changed, only
+  checked: against the background, and against each other with usual sight and red-green color blindness.
 - Categorical colors: Okabe-Ito, chosen for color-blind readers. Sequential: viridis. Diverging: blue
   to orange through a neutral middle.
 - More than eight categories is a warning that suggests facets or grouping the rest as "other".
@@ -338,7 +341,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 3. Data (done) | The `query` key, with one or more files |
 | 4. Agent tests | `edit` (done), and the 50 requests (30 so far), with agents looking at their PNGs, and fixes from what they show |
 | 5. Spread and trends (done) | Boxes, densities, violins, trends, durations |
-| 6. More | Dark theme and live window (built), Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
+| 6. More | Dark theme, live window and palettes (built), custom themes and theme files, Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
 
 ## Risks
 

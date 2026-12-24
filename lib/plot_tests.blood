@@ -411,3 +411,72 @@ test "text that isn't JSON gets a message in plain words, and the fix for the us
     assert not_json("{\"data\":\"a") == "expected text in double quotes at line 1, column 9, but found text without its closing quote|"
     assert not_json("") == "expected a JSON value at line 1, column 1, but found the end|"
 }
+
+/// The plot of `aes` as points, with this `scales.color` and theme.
+priv fn colored(aes: str, scale: str, theme: str) -> Plot fails { Problems } {
+    sales("\"aes\":{\"x\":\"day\",\"y\":\"n\",$aes},\"layers\":[{\"geom\":\"point\"}],\"scales\":{\"color\":{$scale}},\"theme\":\"$theme\"")?
+}
+
+test "naming the usual palettes changes nothing" {
+    for theme in ["light", "dark"] {
+        for (aes, name) in [(r#""color":"quarter""#, "okabe-ito"), (r#""color":"n""#, "viridis")] {
+            let (usual, named) = (colored(aes, "", theme)?, colored(aes, "\"palette\":\"$name\"", theme)?)
+            assert named.scene.to_svg()?.view_of().eq(usual.scene.to_svg()?.view_of())
+        }
+    }
+    // The part of viridis that stands out is the part the usual colors keep.
+    let shades = ColorScale { palette: .Some(.Str { value: "viridis" }), values: Map.new() }
+    for theme in [Theme.Light, .Dark] {
+        let look = theme.look()
+        let ramp = look.ramp(shades) ?? continue
+        for i in 0..5 { assert ramp.of_name(i, 5, look.visible(ramp, true)) == look.ordered(i, 5) }
+    }
+}
+
+test "palettes for names can be told apart, and every palette stands out from the background" {
+    for theme in [Theme.Light, .Dark] {
+        let look = theme.look()
+        for p in PALETTES {
+            let ramp = look.ramp(ColorScale { palette: .Some(.Str { value: p.name.clone() }), values: Map.new() }) ?? continue
+            let part = look.visible(ramp, false)
+            // The middle of two directions is meant to be quiet.
+            for i in 0..12 { assert contrast(ramp.of_name(i, 12, part), look.paper) > 1.19 || (p.suits is .Middle && i > 0 && i < 11) }
+            // The usual colors on dark have one close pair, the fourth and the seventh.
+            if !(p.suits is .Names) || (p.name == "okabe-ito" && theme is .Dark) { continue }
+            for i in 0..ramp.colors.len() { for j in 0..i { assert color_distance(ramp.colors[i], ramp.colors[j]).0 > LEAST_DISTANCE } }
+        }
+    }
+}
+
+test "a spec's own colors are used as written, survive a round trip, and weak ones are reported" {
+    let own = colored(r#""color":"quarter""#, r##""palette":["#3d5a80","#ee6c4d"]"##, "light")?
+    let svg = std.text.from_utf8_lossy(own.scene.to_svg()?.view_of())
+    assert svg.contains("#3d5a80") && svg.contains("#ee6c4d") && own.report.warnings.len() == 0
+    assert plot_of(std.json.encode_pretty(own.resolved), SALES)?.scene.to_svg()?.view_of().eq(own.scene.to_svg()?.view_of())
+    for (colors, code) in [(r##""#d62728","#2ca02c""##, "similar_colors"), (r##""#3d5a80","#3f5d84""##, "similar_colors"), (r##""#fffff0","#0072b2""##, "low_contrast"), (r##""#0072b2""##, "too_many_colors")] {
+        let warnings = colored(r#""color":"quarter""#, "\"palette\":[$colors]", "light")?.report.warnings
+        assert warnings.len() == 1 && warnings[0].code == code
+    }
+    // A color of its own takes a name out of the comparison.
+    assert colored(r#""color":"quarter""#, r##""palette":["#d62728","#2ca02c"],"values":{"Q2":"#0072b2"}"##, "light")?.report.warnings.len() == 0
+}
+
+test "a palette must exist and suit the column" {
+    for (aes, palette, want) in [
+        (r#""color":"n""#, r#""tol-bright""#, "wrong_palette viridis"), (r#""color":"n""#, r#"["red"]"#, "wrong_palette [\"#f7fbff\", \"#08306b\"]")
+        (r#""color":"quarter""#, r#""tol_brigt""#, "unknown_name tol-bright"), (r#""color":"quarter""#, "[]", "wrong_type [\"#0072b2\", \"#e69f00\"]")
+        (r#""color":"quarter""#, r#"["nope"]"#, "unknown_color #0072b2")
+    ] {
+        let got: Vec<str> = try { let _ = colored(aes, "\"palette\":$palette", "light")?; [] } catch { Problems { list } => ["${p.code} ${p.suggest}" for p in list] }
+        assert got == [want.clone()]
+    }
+    let count = try { let _ = sales(r#""aes":{"x":"item","y":"quarter"},"layers":[{"geom":"tile"}],"scales":{"color":{"palette":"tol-bright"}}"#)?; "" } catch { Problems { list } => list[0].code.clone() }
+    assert count == "wrong_palette"
+}
+
+test "a palette with a middle puts it at zero, or says where it is" {
+    let ends = colored(r#""color":"n""#, r#""palette":"vik""#, "light")?.report
+    assert (ends.scales[2].domain ?? [])[0].as_f64() == .Some(-8.0) && (ends.scales[2].domain ?? [])[1].as_f64() == .Some(8.0) && ends.notes.len() == 0
+    let one_side = plot_of(r#"{"data":"d","aes":{"x":"a","y":"b","color":"b"},"layers":[{"geom":"point"}],"scales":{"color":{"palette":"vik"}}}"#, "a,b\n1,10\n2,30\n")?.report
+    assert one_side.notes.len() == 1 && one_side.notes[0].code == "middle_color"
+}

@@ -9,6 +9,7 @@ pub enum Topic {
     Charts
     Stats
     Style
+    Themes
     Sql
     Reports
     /// Every key a spec can have.
@@ -31,7 +32,7 @@ From the repository root, try this with the sample sales data, or substitute you
     bplot draw plot.json -o plot.svg
 
 Use `bplot guide charts` to choose a plot, `stats` for calculations, `style` for labels and scales,
-`sql` for joins, and `reports` to check the result. See `keys` for valid options and `recipes` for examples.
+`themes` for backgrounds and colors, `sql` for joins, and `reports` to check the result. See `keys` for valid options and `recipes` for examples.
 
 ## Writing a spec by hand
 
@@ -156,8 +157,6 @@ priv const STYLE: str = """
 - **Dates** in a spec are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`. Files can also
   have `25/12/2024`, and semicolons with decimal commas. `describe` says how it read them, and a `query`
   gets the dates year first and the numbers with points.
-- **`"theme": "dark"`** suits dark slides and pages, and keeps each name's hue. `"color": "ink"` is the color of
-  the theme's words, dark on `light` and light on `dark`, so prefer it to a fixed black or white.
 - **Titles** go on up to three lines, and margins and ticks are handled for you. Leave out `size` unless asked.
   A PNG has twice as many pixels as `size`, so that it looks sharp. For labels at
   chosen places, use `"scales": {"x": {"ticks": [0, 2, 4, 8, 12]}}`. An empty title, `"x": ""`, leaves no space.
@@ -165,6 +164,54 @@ priv const STYLE: str = """
   reshape with your own tools or with `query`.
 
 """
+
+priv const THEMES: str = """
+## Themes and palettes
+
+A theme is the background and the colors that suit it. A palette is the colors of the data. Any of them works with
+any plot. Leave both out unless asked: the usual ones are chosen to be easy to read.
+
+- **`"theme": "light"`** is the usual one, for papers, reports and light slides. **`"theme": "dark"`** suits dark
+  slides, pages and dashboards. `bplot draw plot.json --theme dark -o dark.png` tries one without changing the spec.
+- **`"color": "ink"`** is the color of the theme's words, dark on `light` and light on `dark`, so prefer it to a fixed
+  black or white.
+- **A palette by name:** `"scales": {"color": {"palette": "tol-bright"}}`. `"reverse": true` turns it around.
+- **Your own colors:** `"palette": ["#3d5a80", "#ee6c4d", "#98c1d9"]`. Names take them in order. For numbers they
+  are steps of a smooth scale, low to high. They are used exactly as written, and the report warns about
+  colors that are faint or hard to tell apart.
+- **One name:** `"values": {"control": "#999999"}`, which also works on top of a palette. For one color for a whole
+  layer, use `"set": {"color": "#0072b2"}`.
+
+All the named palettes suit the common kinds of color blindness. On `dark` with more than six names, prefer
+`tol-bright` or `tol-muted` to the usual colors:
+
+"""
+
+priv const THEMES_END: str = """
+Shades for amounts also work for names with an order, such as small, medium and large. Shades that would vanish into
+the background are left out. Palettes with a middle put it at zero when there are values on both sides. For another
+middle, such as 100, set `domain` to two ends that are equally far from it: `[80, 120]`.
+"""
+
+priv fn themes_text() -> str {
+    let rows: Vec<str> = ["| Palette | For | Colors | Look |", "|---|---|---|---|"]
+    for p in bplot.PALETTES {
+        let (what, many) = match p.suits { .Names => ("names", "${p.colors().len()}"), .Amounts => ("amounts, low to high", "smooth"), .Middle => ("numbers around a middle", "smooth") }
+        rows.push("| `${p.name}` | $what | $many | ${p.about} |")
+    }
+    "${THEMES.trim()}\n\n${std.text.join(rows, "\n")}\n\n${THEMES_END.trim()}"
+}
+
+/// Each palette with its colors, for tools.
+priv fn palettes_json() -> str {
+    let all: Vec<str> = []
+    for p in bplot.PALETTES {
+        let colors: Vec<str> = [bplot.written(c) for c in p.colors()]
+        all.push("{\"name\":${std.json.encode(p.name)},\"suits\":${std.json.encode(bplot.name_of(p.suits))},\"about\":${std.json.encode(p.about)},\"colors\":${std.json.encode(colors)}}")
+    }
+    let list = "[${std.text.join(all, ",")}]"
+    std.json.encode_pretty(std.json.Value.parse(list) ?? return list)
+}
 
 priv const SQL: str = """
 ## Joins and filters with `query`
@@ -222,7 +269,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 27] = [
+pub const RECIPES: [Recipe; 28] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -330,6 +377,14 @@ pub const RECIPES: [Recipe; 27] = [
   "labels": {"title": "Visits grew in every city", "x": ""},
   "theme": "dark"
 }"## }
+    Recipe { name: "palette", about: "Values above and below zero, with a named palette", spec: r##"{
+  "data": "sales.csv",
+  "fields": {"change": "delta"},
+  "aes": {"x": "quarter", "y": "product", "color": "change"},
+  "layers": [{"geom": "tile"}, {"geom": "text", "aes": {"label": "change"}}],
+  "scales": {"color": {"palette": "vik"}},
+  "labels": {"title": "Desk lamps shrank in every quarter", "x": "", "y": ""}
+}"## }
     Recipe { name: "medians", about: "Every row, with a line at the median of each name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "species", "y": "body_mass_g", "color": "species"},
@@ -424,11 +479,12 @@ pub const RECIPES: [Recipe; 27] = [
 
 pub fn guide(topic: Topic) -> str {
     match topic {
-        .Start => std.text.join([QUICK.trim(), CHARTS.trim(), STATS.trim(), STYLE.trim(), SQL.trim(), REPORTS.trim()], "\n\n")
+        .Start => std.text.join([QUICK.trim(), CHARTS.trim(), STATS.trim(), STYLE.trim(), themes_text(), SQL.trim(), REPORTS.trim()], "\n\n")
         .Quick => QUICK.trim()
         .Charts => CHARTS.trim()
         .Stats => STATS.trim()
         .Style => STYLE.trim()
+        .Themes => themes_text()
         .Sql => SQL.trim()
         .Reports => REPORTS.trim()
         .Keys => keys_text()

@@ -26,6 +26,8 @@ pub enum KeyType {
     /// An object with any keys, each holding this part, or a meaning on its own.
     Fields
     ColorMap
+    /// The name of a palette, or a list of colors.
+    Palette
     TextList
 }
 
@@ -110,7 +112,8 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("type", .Names { names: ["linear", "log"] }, "For a number column")
             key("domain", .Ends, "The two ends, for a number column")
             key("reverse", .Bool, "Swap light and dark")
-            key("values", .ColorMap, "A color for each name: `{\"yes\": \"#0072b2\"}`. Names left out get the usual ones")
+            key("palette", .Palette, "Other colors than the usual ones: ${listed(palette_names())}, or a list such as `[\"#0072b2\", \"#e69f00\"]`. `bplot guide themes` says what each is for")
+            key("values", .ColorMap, "A color for each name: `{\"yes\": \"#0072b2\"}`. Names left out get theirs from the palette")
         ]
         "facet" => [
             key("wrap", .Column, "One panel for each value, in rows that wrap")
@@ -163,6 +166,7 @@ priv fn key_schema(k: Key) -> str {
         .PartList { part } => "{\"type\":\"array\",\"minItems\":1,\"items\":${object_schema(part, "")},$about}"
         .Fields => "{\"type\":\"object\",\"additionalProperties\":{\"anyOf\":[{\"enum\":${std.json.encode(cli.Value.choices<Meaning>())}},${object_schema("field", "")}]},$about}"
         .ColorMap => "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"},$about}"
+        .Palette => "{\"anyOf\":[{\"enum\":${std.json.encode(palette_names())}},{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1}],$about}"
         .TextList => "{\"type\":\"array\",\"items\":{\"type\":\"string\"},$about}"
     }
 }

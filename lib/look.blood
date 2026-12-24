@@ -48,17 +48,67 @@ fn Look.smooth(l: Look, share: f64, diverging: bool) -> u32 {
     if diverging { blend(DARK_DIVERGING, share) } else { smooth_color(0.15 + 0.85 * share, false) }
 }
 
+/// The colors of the palette a spec asks for.
+struct Ramp {
+    /// None for a list of colors, which is used exactly as it is.
+    suits: Option<Suits>
+    colors: Vec<u32>
+}
+
+/// The list of colors in the spec, or an empty one if it names a palette or leaves it out.
+fn ColorScale.own_colors(s: ColorScale) -> Vec<str> {
+    if s.palette is .Some(.List { items }) { [items[i].as_str() ?? "" for i in 0..items.len()] } else { [] }
+}
+
+/// The palette of a spec, or none for the usual colors.
+fn Look.ramp(l: Look, scale: ColorScale) -> Option<Ramp> {
+    let asked = scale.palette.clone()?
+    let name = asked.as_str() ?? {
+        return .Some(Ramp { suits: .None, colors: [l.read(text) ?? l.ink for text in scale.own_colors()] })
+    }
+    let known = find_palette(name)?
+    let colors = known.colors()
+    if name == "okabe-ito" { colors = [l.category(i) for i in 0..CATEGORY_COLORS.len()] }
+    // A color made for white paper can vanish on a dark background.
+    if known.suits is .Names && l.theme is .Dark { colors = [l.lifted(c, 2.0) for c in colors] }
+    .Some(Ramp { suits: .Some(known.suits), colors })
+}
+
+/// Whether numbers can use these colors, as steps along a smooth scale.
+fn Ramp.is_smooth(r: Ramp) -> bool { if r.suits is .Some(s) { !(s is .Names) } else { false } }
+
+/// The part of a smooth scale that stands out from the background. Names need more contrast than numbers,
+/// because they are often thin lines or small points.
+fn Look.visible(l: Look, r: Ramp, names: bool) -> (f64, f64) {
+    if !r.is_smooth() { return (0.0, 1.0) }
+    let least: f64 = if l.theme is .Light { if names { 1.7 } else { 1.2 } } else { if names { 2.42 } else { 1.7 } }
+    let (from, to): (u64, u64) = (0, 100)
+    while from < 50 && contrast(blend(r.colors, from.to_f64() / 100.0), l.paper) < least { from += 1 }
+    while to > 50 && contrast(blend(r.colors, to.to_f64() / 100.0), l.paper) < least { to -= 1 }
+    // Both sides of a middle keep the same length.
+    if r.suits is .Some(.Middle) {
+        from = std.num.max(from, 100 - to)
+        to = 100 - from
+    }
+    (from.to_f64() / 100.0, to.to_f64() / 100.0)
+}
+
+/// `color`, moved away from the background until its contrast is at least `least`.
+priv fn Look.lifted(l: Look, color: u32, least: f64) -> u32 {
+    let end: u32 = if l.theme is .Light { 0x0000_00FF } else { WHITE }
+    for step in 0..20 {
+        let c = toward(color, end, step.to_f64() * 0.05)
+        if contrast(c, l.paper) >= least { return c }
+    }
+    l.ink
+}
+
 /// The contrast that small words need.
 priv const READABLE: f64 = 4.5
 
 /// The same hue, moved away from the background until words in it can be read.
 fn Look.legible(l: Look, color: u32) -> u32 {
-    let end: u32 = if l.theme is .Light { 0x0000_00FF } else { WHITE }
-    for step in 0..20 {
-        let c = toward(color, end, step.to_f64() * 0.05)
-        if contrast(c, l.paper) >= READABLE { return c }
-    }
-    l.ink
+    l.lifted(color, READABLE)
 }
 
 /// White or dark, whichever is easier to read on `fill`.
@@ -89,13 +139,12 @@ priv fn contrast(a: u32, b: u32) -> f64 {
 }
 
 priv fn luminance(color: u32) -> f64 {
-    let parts: Vec<f64> = [((color >> shift) & 255).to_f64() / 255.0 for shift in [24u32, 16, 8]]
-    let even: Vec<f64> = [if c <= 0.04045 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) } for c in parts]
+    let even = linear(color)
     0.2126 * even[0] + 0.7152 * even[1] + 0.0722 * even[2]
 }
 
 /// A color as it is written in a spec.
-priv fn written(color: u32) -> str {
+pub fn written(color: u32) -> str {
     let out = std.bytes.Bytes.with_capacity(7)
     out.push_byte('#')
     out.push_hex((color >> 8).to_u64(), 6, .Lower)

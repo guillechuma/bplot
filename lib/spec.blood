@@ -152,6 +152,8 @@ pub struct ColorScale {
     @std.Json(rename: "type", omit_empty) pub kind: Option<ScaleKind> = .None
     @std.Json(omit_empty) pub domain: Option<Vec<std.json.Value>> = .None
     @std.Json(omit_empty) pub reverse: Option<bool> = .None
+    /// The name of a palette, or a list of colors.
+    @std.Json(omit_empty) pub palette: Option<std.json.Value> = .None
     @std.Json(omit_empty) pub values: Map<str, str>
 }
 
@@ -740,6 +742,7 @@ priv fn Reader.color_scale(mut r: Reader, node: std.json.DocNode) -> ColorScale 
     out.kind = r.choice<ScaleKind>(node, at, "type")
     out.domain = r.ends(node, at)
     out.reverse = r.bool(node, at, "reverse")
+    if node.get("palette") is .Some(palette) { out.palette = r.palette(palette, "$at.palette") }
     if node.get("values") is .Some(values) {
         if !values.is_object() {
             r.problems.push(Problem { code: "wrong_type", at: "$at.values", message: "this must be an object with a color for each name", suggest: "{\"yes\": \"#0072b2\"}" })
@@ -754,6 +757,28 @@ priv fn Reader.color_scale(mut r: Reader, node: std.json.DocNode) -> ColorScale 
         }
     }
     out
+}
+
+/// Reads the name of a palette, or a list of colors.
+priv fn Reader.palette(mut r: Reader, node: std.json.DocNode, at: str) -> Option<std.json.Value> {
+    if node.as_str() is .Some(name) {
+        if find_palette(name) is .Some(_) { return .Some(node.to_value()) }
+        let names = palette_names()
+        r.problems.push(Problem { code: "unknown_name", at: at.clone(), message: "`$name` isn't a palette. It can be ${listed(names)}, or a list of colors", suggest: closest(name, names) })
+        return .None
+    }
+    if node.is_array() && node.len() > 0 {
+        let items = node.elems()
+        let texts = true
+        let i: u64 = 0
+        while items.next(node) is .Some(item) {
+            if item.as_str() is .Some(color) { r.color(color, "$at[$i]") } else { texts = false }
+            i += 1
+        }
+        if texts { return .Some(node.to_value()) }
+    }
+    r.problems.push(Problem { code: "wrong_type", at: at.clone(), message: "this must be the name of a palette, or a list of colors", suggest: "[\"#0072b2\", \"#e69f00\"]" })
+    .None
 }
 
 /// Reads two numbers.

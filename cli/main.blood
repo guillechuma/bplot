@@ -49,7 +49,7 @@ pub enum Bplot {
     /// Explain how to use bplot. Agents should start with `bplot guide quick`.
     Guide {
         @cli.Command(positional: true, value_name: "TOPIC", help: "Read the full guide (start) or choose a topic", default: "start") topic: Topic
-        @cli.Command(help: "Print recipes as JSON") json: bool
+        @cli.Command(help: "Print recipes or palettes as JSON") json: bool
     }
     /// Print the JSON Schema for a spec.
     Schema
@@ -75,7 +75,7 @@ pub struct DrawArgs {
     @cli.Command(help: "How many bins a histogram has") pub bins: Option<u64>
     @cli.Command(value_name: "COLUMN", help: "Column that splits the plot into panels") pub facet: Option<str>
     @cli.Command(help: "Where the legend goes", default: "right") pub legend: bplot.LegendPlace
-    @cli.Command(help: "The background", default: "light") pub theme: bplot.Theme
+    @cli.Command(help: "The background, light if left out. With a spec, used instead of its theme") pub theme: Option<bplot.Theme>
     @cli.Command(value_name: "TEXT", help: "Plot title") pub title: Option<str>
     @cli.Command(value_name: "PATH", help: "Also save a reusable .json spec with data paths relative to its folder") pub save_spec: Option<str>
     @cli.Command(help: "Print the JSON spec for these options instead of drawing") pub spec: bool
@@ -102,6 +102,7 @@ bplot draws good-looking plots from a CSV or TSV file, as PNG or SVG.
 
   bplot guide quick        first plot, editing and saving a spec. Agents: read this first
   bplot guide              full guide
+  bplot guide themes       backgrounds and color palettes, and what each is for
   bplot guide recipes      complete specs to copy: bars, lines, heatmaps, error bars, schedules and more
   bplot describe FILE      a file's columns, what they mean, and their values
   bplot draw FILE ...      draw a plot from a JSON spec, or from a CSV file and flags
@@ -167,7 +168,7 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
             save(spec, std.bytes.of_str("$text\n"), "SPEC")?
             if json { "{\"ok\":true,\"output\":${std.json.encode(spec)}}" } else { "wrote $spec" }
         }
-        .Guide { topic, json: as_json } => if as_json && topic is .Recipes { recipes_json() } else { guide(topic) }
+        .Guide { topic, json: as_json } => if as_json && topic is .Recipes { recipes_json() } else if as_json && topic is .Themes { palettes_json() } else { guide(topic) }
         .Schema => bplot.schema()
     }
 }
@@ -175,6 +176,7 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
 priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let (spec, base) = if is_spec(d.file) { load_spec(d.file)? } else { (spec_from(d), "") }
     if d.query is .Some(sql) { spec.query = checked(sql)? }
+    if d.theme is .Some(theme) { spec.theme = theme }
     if d.save_spec is .Some(path) {
         if d.spec || !path.ends_with(".json") {
             fail only(bplot.Problem { code: "bad_save_spec", at: "--save-spec", message: "use a .json path and omit --spec, which only prints" })
@@ -259,7 +261,6 @@ priv fn spec_from(d: DrawArgs) -> bplot.Spec {
     spec.layers.push(move layer)
     if d.facet is .Some(name) { spec.facet = .Some(bplot.Facet { wrap: .Some(name.clone()) }) }
     spec.legend = d.legend
-    spec.theme = d.theme
     spec.labels.title = d.title.clone() ?? ""
     spec
 }

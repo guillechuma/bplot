@@ -14,19 +14,24 @@ struct Palette {
     diverging: bool
     reversed: bool
     look: Look
+    /// The palette the spec asks for, and the part of it to use.
+    ramp: Option<Ramp>
+    part: (f64, f64)
 }
 
 priv fn palette_for(b: Bound, spec: Spec, rows: [u64]) -> Palette {
-    let out = Palette { column: b.color(), names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: spec.scales.color.reverse ?? false, look: spec.theme.look() }
+    let out = Palette { column: b.color(), names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: spec.scales.color.reverse ?? false, look: spec.theme.look(), ramp: .None, part: (0.0, 1.0) }
     let at = out.column ?? return out
     let c = b.columns[at].clone()
+    out.ramp = out.look.ramp(spec.scales.color)
+    if out.ramp is .Some(r) { out.part = out.look.visible(r, c.meaning.is_names()) }
     if c.meaning.is_names() {
         out.names = true
         let n = c.levels.len()
         for i in 0..n {
             let k = if out.reversed { n - 1 - i } else { i }
             // Names with an order go from dark to light.
-            let usual = if c.meaning.is_ordered() && n > 1 { out.look.ordered(k, n) } else { out.look.category(k) }
+            let usual = if out.ramp is .Some(r) { r.of_name(k, n, out.part) } else if c.meaning.is_ordered() && n > 1 { out.look.ordered(k, n) } else { out.look.category(k) }
             out.colors.push(if spec.scales.color.values.lookup(c.levels[i]) is .Some(text) { out.look.read(text) ?? usual } else { usual })
         }
         return out
@@ -38,7 +43,7 @@ priv fn palette_for(b: Bound, spec: Spec, rows: [u64]) -> Palette {
     if spec.scales.color.domain is .Some(ends) {
         out.lo = place_of(ends[0], c.meaning.is_time(), c.meaning is .Duration)
         out.hi = place_of(ends[1], c.meaning.is_time(), c.meaning is .Duration)
-    } else if c.meaning is .Delta {
+    } else if centered(c.meaning, out.ramp, lo, hi) {
         let far = out.lo.abs().max(out.hi.abs())
         out.lo = 0.0 - far
         out.hi = far
@@ -59,7 +64,28 @@ fn Palette.of(p: Palette, x: f64) -> u32 {
     p.along((k.even(x) - k.even(p.lo)) / (k.even(p.hi) - k.even(p.lo)))
 }
 
-fn Palette.along(p: Palette, share: f64) -> u32 { p.look.smooth(if p.reversed { 1.0 - share } else { share }, p.diverging) }
+fn Palette.along(p: Palette, share: f64) -> u32 {
+    let at = if p.reversed { 1.0 - share } else { share }
+    if p.ramp is .Some(r) { r.along(at, p.part) } else { p.look.smooth(at, p.diverging) }
+}
+
+/// The color `share` of the way along `part` of a smooth scale.
+fn Ramp.along(r: Ramp, share: f64, part: (f64, f64)) -> u32 { blend(r.colors, part.0 + (part.1 - part.0) * share.max(0.0).min(1.0)) }
+
+/// The color of name `i` of `n`.
+fn Ramp.of_name(r: Ramp, i: u64, n: u64, part: (f64, f64)) -> u32 {
+    if !r.is_smooth() { return r.colors[i % r.colors.len()] }
+    r.along(if n > 1 { i.to_f64() / (n - 1).to_f64() } else { 0.5 }, part)
+}
+
+/// Whether zero gets the middle color. Colors that only go from low to high have no middle.
+priv fn centered(m: Meaning, ramp: Option<Ramp>, lo: f64, hi: f64) -> bool {
+    if ramp is .Some(r) {
+        if r.suits is .Some(.Middle) { return m is .Delta || (!m.is_time() && lo < 0.0 && hi > 0.0) }
+        if r.is_smooth() { return false }
+    }
+    m is .Delta
+}
 
 /// The values and radii at the two ends of a size scale.
 @derive(Copy)

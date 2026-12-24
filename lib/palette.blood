@@ -22,6 +22,87 @@ priv const DIVERGING: [u32; 5] = [0x1F5F_A8FF, 0x8DB4_D6FF, 0xE9E7_E3FF, 0xF0A9_
 /// Blue through a dark gray to orange.
 priv const DARK_DIVERGING: [u32; 5] = [0x74B3_F5FF, 0x3E74_A8FF, 0x3638_3EFF, 0xAE66_2AFF, 0xFFA0_52FF]
 
+// The palettes below are listed with their sources and licenses in assets/palettes.md.
+priv const TOL_BRIGHT: [u32; 7] = [
+    0x4477_AAFF, 0xEE66_77FF, 0x2288_33FF, 0xCCBB_44FF, 0x66CC_EEFF, 0xAA33_77FF, 0xBBBB_BBFF,
+]
+priv const TOL_MUTED: [u32; 9] = [
+    0xCC66_77FF, 0x3322_88FF, 0xDDCC_77FF, 0x1177_33FF, 0x88CC_EEFF, 0x8822_55FF, 0x44AA_99FF, 0x9999_33FF, 0xAA44_99FF,
+]
+priv const CIVIDIS: [u32; 11] = [
+    0x0022_4EFF, 0x0833_70FF, 0x3545_6CFF, 0x4F57_6CFF, 0x6669_70FF, 0x7D7C_78FF, 0x948E_77FF, 0xAEA3_71FF, 0xC8B8_66FF, 0xE5CF_52FF, 0xFEE8_38FF,
+]
+priv const MAGMA: [u32; 11] = [
+    0x0000_04FF, 0x140E_36FF, 0x3B0F_70FF, 0x641A_80FF, 0x8C29_81FF, 0xB737_79FF, 0xDE49_68FF, 0xF770_5CFF, 0xFE9F_6DFF, 0xFECF_92FF, 0xFCFD_BFFF,
+]
+priv const BLUES: [u32; 9] = [
+    0xF7FB_FFFF, 0xDEEB_F7FF, 0xC6DB_EFFF, 0x9ECA_E1FF, 0x6BAE_D6FF, 0x4292_C6FF, 0x2171_B5FF, 0x0851_9CFF, 0x0830_6BFF,
+]
+priv const GREENS: [u32; 9] = [
+    0xF7FC_F5FF, 0xE5F5_E0FF, 0xC7E9_C0FF, 0xA1D9_9BFF, 0x74C4_76FF, 0x41AB_5DFF, 0x238B_45FF, 0x006D_2CFF, 0x0044_1BFF,
+]
+priv const VIK: [u32; 11] = [
+    0x0012_61FF, 0x0239_7AFF, 0x1164_96FF, 0x5496_B7FF, 0xA7C9_DAFF, 0xECE5_E0FF, 0xE1B8_A0FF, 0xCC87_5FFF, 0xB75A_26FF, 0x8522_06FF, 0x5900_08FF,
+]
+priv const RDBU: [u32; 11] = [
+    0x6700_1FFF, 0xB218_2BFF, 0xD660_4DFF, 0xF4A5_82FF, 0xFDDB_C7FF, 0xF7F7_F7FF, 0xD1E5_F0FF, 0x92C5_DEFF, 0x4393_C3FF, 0x2166_ACFF, 0x0530_61FF,
+]
+
+/// What the colors of a palette can stand for.
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum Suits {
+    /// Colors that stand apart.
+    Names
+    /// From low to high.
+    Amounts
+    /// Two directions from a middle.
+    Middle
+}
+
+pub struct NamedPalette {
+    pub name: str
+    pub suits: Suits
+    pub about: str
+}
+
+/// The palettes a spec can name. All of them suit the common kinds of color blindness.
+pub const PALETTES: [NamedPalette; 10] = [
+    NamedPalette { name: "okabe-ito", suits: .Names, about: "The usual one" }
+    NamedPalette { name: "tol-bright", suits: .Names, about: "Clean and lively, for lines and points" }
+    NamedPalette { name: "tol-muted", suits: .Names, about: "Softer, with the most colors" }
+    NamedPalette { name: "viridis", suits: .Amounts, about: "The usual one: purple to yellow" }
+    NamedPalette { name: "cividis", suits: .Amounts, about: "Blue to yellow, the calmest" }
+    NamedPalette { name: "magma", suits: .Amounts, about: "Black to cream, good on `dark`" }
+    NamedPalette { name: "blues", suits: .Amounts, about: "Light to dark blue, good in print" }
+    NamedPalette { name: "greens", suits: .Amounts, about: "Light to dark green" }
+    NamedPalette { name: "vik", suits: .Middle, about: "Blue to brown-red" }
+    NamedPalette { name: "rdbu", suits: .Middle, about: "Red to blue. `reverse` makes high values red" }
+]
+
+/// In order for names, and even steps along a smooth scale for the rest.
+pub fn NamedPalette.colors(p: NamedPalette) -> Vec<u32> {
+    match p.name {
+        "okabe-ito" => CATEGORY_COLORS.to_vec()
+        "tol-bright" => TOL_BRIGHT.to_vec()
+        "tol-muted" => TOL_MUTED.to_vec()
+        "cividis" => CIVIDIS.to_vec()
+        "magma" => MAGMA.to_vec()
+        "blues" => BLUES.to_vec()
+        "greens" => GREENS.to_vec()
+        "vik" => VIK.to_vec()
+        "rdbu" => RDBU.to_vec()
+        _ => VIRIDIS.to_vec()
+    }
+}
+
+pub fn palette_names() -> Vec<str> { [p.name.clone() for p in PALETTES] }
+
+fn find_palette(name: str) -> Option<NamedPalette> {
+    for p in PALETTES { if p.name == name { return .Some(p.clone()) } }
+    .None
+}
+
 /// The color `share` of the way along a smooth scale, from 0 to 1.
 pub fn smooth_color(share: f64, diverging: bool) -> u32 {
     if diverging { blend(DIVERGING, share) } else { blend(VIRIDIS, share) }
@@ -52,4 +133,55 @@ pub fn read_color(text: str) -> Option<u32> {
     if color.parse_hex(bytes) is .Some(c) { return .Some(c) }
     if color.parse_rgb(bytes) is .Some(c) { return .Some(c) }
     color.lookup_named(bytes)
+}
+
+// ---- Telling colors apart
+
+/// How colors look with each common kind of red-green color blindness, in linear light: green-weak, then red-weak.
+/// From Machado, Oliveira and Fernandes (2009), at full strength.
+priv const COLOR_BLIND: [[f64; 9]; 2] = [
+    [0.367322, 0.860646, -0.227968, 0.280085, 0.672501, 0.047413, -0.011820, 0.042940, 0.968881]
+    [0.152286, 1.052583, -0.204868, 0.114503, 0.786281, 0.099216, -0.003882, -0.048116, 1.051998]
+]
+
+/// Closer than this, two colors are easy to mix up. Every palette for names keeps further apart on a light background.
+priv const LEAST_DISTANCE: f64 = 4.5
+
+/// How different two colors look, where 100 is black and white, to the person who sees the least difference
+/// of those with usual sight and those with red-green color blindness. Also returns the first of the two on its own.
+fn color_distance(a: u32, b: u32) -> (f64, f64) {
+    let (p, q) = (linear(a), linear(b))
+    let usual = apart(p, q)
+    let least = usual
+    for m in COLOR_BLIND { least = least.min(apart(seen_through(m, p), seen_through(m, q))) }
+    (least, usual)
+}
+
+/// Red, green and blue as amounts of light, from 0 to 1.
+fn linear(color: u32) -> Vec<f64> {
+    let parts: Vec<f64> = [((color >> shift) & 255).to_f64() / 255.0 for shift in [24u32, 16, 8]]
+    [if c <= 0.04045 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) } for c in parts]
+}
+
+priv fn seen_through(m: [f64; 9], c: Vec<f64>) -> Vec<f64> {
+    [(m[3 * i] * c[0] + m[3 * i + 1] * c[1] + m[3 * i + 2] * c[2]).max(0.0).min(1.0) for i in 0..3]
+}
+
+/// The distance in Oklab, whose steps look even.
+priv fn apart(a: Vec<f64>, b: Vec<f64>) -> f64 {
+    let (p, q) = (oklab(a), oklab(b))
+    let sum: f64 = 0.0
+    for i in 0..3 { sum += (p[i] - q[i]) * (p[i] - q[i]) }
+    100.0 * sum.sqrt()
+}
+
+priv fn oklab(c: Vec<f64>) -> Vec<f64> {
+    let l = std.f64.pow(0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2], 1.0 / 3.0)
+    let m = std.f64.pow(0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2], 1.0 / 3.0)
+    let s = std.f64.pow(0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2], 1.0 / 3.0)
+    [
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    ]
 }

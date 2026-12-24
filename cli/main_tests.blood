@@ -63,6 +63,17 @@ test "saving a spec replaces only specs, and a failed draw writes nothing" {
     }
 }
 
+test "--theme replaces the theme of a spec, and leaves it alone if left out" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        std.sys.Fs.write("s.json", std.bytes.of_str(r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}],"theme":"dark"}"#))?
+        let (_, kept) = bplot_with(["draw", "s.json", "--spec"])?
+        let (_, light) = bplot_with(["draw", "s.json", "--theme", "light", "--spec"])?
+        let (_, flags) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--spec"])?
+        assert kept.contains(r#""theme": "dark""#) && light.contains(r#""theme": "light""#) && flags.contains(r#""theme": "light""#)
+    }
+}
+
 test "problems exit with 1 and say what to do" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?

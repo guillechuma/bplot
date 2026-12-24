@@ -1,0 +1,32 @@
+{
+  "data": "sales.csv",
+  "fields": {
+    "change": "delta"
+  },
+  "aes": {
+    "x": "quarter",
+    "y": "product",
+    "color": "change"
+  },
+  "layers": [
+    {
+      "geom": "tile"
+    },
+    {
+      "geom": "text",
+      "aes": {
+        "label": "change"
+      }
+    }
+  ],
+  "scales": {
+    "color": {
+      "palette": "vik"
+    }
+  },
+  "labels": {
+    "title": "Desk lamps shrank in every quarter",
+    "x": "",
+    "y": ""
+  }
+}

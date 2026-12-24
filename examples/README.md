@@ -22,7 +22,7 @@ these specs: their data paths are relative to the JSON file.
 
 ### Combine or split data
 
-[heatmap](heatmap.png) ([spec](heatmap.json)) · [panels](panels.png) ([spec](panels.json)) · [joined](joined.png) ([spec](joined.json))
+[heatmap](heatmap.png) ([spec](heatmap.json)) · [palette](palette.png) ([spec](palette.json)) · [panels](panels.png) ([spec](panels.json)) · [joined](joined.png) ([spec](joined.json))
 
 ## About these files
 

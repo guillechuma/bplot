@@ -6,7 +6,7 @@ Written in [Blood](https://github.com/anomalyco/blood).
 
 ![Visits in three cities over time, with a target at 200](examples/lines.png)
 
-[See the spec](examples/lines.json) · [Browse all 27 examples](examples/README.md) · [Build from source](#building)
+[See the spec](examples/lines.json) · [Browse all 28 examples](examples/README.md) · [Build from source](#building)
 
 ## Make your first chart
 
@@ -36,6 +36,17 @@ Use `--save-spec` to draw and save a spec in an existing folder. Data paths are 
 the saved spec, so keep that relationship when moving files. Use `--spec` instead to print
 the JSON without drawing or rewriting paths.
 
+### Change the colors
+
+```sh
+bplot draw penguins.json --theme dark -o dark.png
+bplot edit penguins.json scales.color.palette=tol-bright -w
+bplot edit penguins.json 'scales.color.palette=["#3d5a80","#ee6c4d","#98c1d9"]' -w
+```
+
+There are ten palettes, for names, amounts and numbers around a middle. The report warns when your own
+colors are faint or hard to tell apart, also for people with red-green color blindness.
+
 ### Filter rows before plotting
 
 For a single file, the SQL table is called `data`. This query selects the fourth quarter:
@@ -55,6 +66,7 @@ Use `bplot describe examples/joined.json --rows 3` to inspect the query result.
 | Choose a chart or copy a working spec | `bplot guide charts` or `bplot guide recipes` |
 | Understand aggregation, trends and intervals | `bplot guide stats` |
 | Set labels, colors, scales and ordering | `bplot guide style` |
+| Choose a background and colors | `bplot guide themes` |
 | Filter, join or reshape data | `bplot guide sql` |
 | Investigate missing rows or hidden labels | `bplot guide reports` |
 | Look up spec keys or get JSON Schema | `bplot guide keys` or `bplot schema` |
@@ -85,8 +97,8 @@ On Linux it needs a Vulkan driver, the development packages for Wayland, XCB, xk
 Fontconfig, and [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) v29, unpacked into
 `~/.local/wgpu-native` or the folder in `WGPU_NATIVE`.
 
-## License of the bundled font
+## Licenses of the bundled font and colors
 
 OpenMono Nerd Regular and Bold are embedded as glyph outlines under the
 [SIL Open Font License](assets/openmono/OFL.txt). SVG keeps text editable and uses a monospace
-fallback if OpenMono is not installed.
+fallback if OpenMono is not installed. [Sources and licenses of the color palettes](assets/palettes.md).
