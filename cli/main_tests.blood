@@ -1,0 +1,54 @@
+namespace bplot_cli
+
+priv const DATA: str = "height,mass,kind\n1.5,60,a\n1.8,82,b\n1.7,75,a\n"
+
+/// Runs `bplot` with `args`. Returns the exit code and what it printed.
+priv fn bplot_with(args: Vec<str>) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.sys.IoError, std.Malformed, cli.Usage } {
+    std.sys.Stdio.Capture.clear_stdout()
+    let code = run(cli.parse<Bplot>(args.clone())?)?
+    (code, std.sys.Stdio.Capture.stdout_text()?)
+}
+
+test "draws PNG and SVG files from flags" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        let (code, out) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "-o", "p.png"])?
+        assert code == 0
+        assert out.contains(r#""output":"p.png","rows":{"read":3,"drawn":3}"#)
+        assert std.sys.Fs.read("p.png")?[1..4].eq("PNG")
+        let _ = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "-o", "p.svg"])?
+        assert std.sys.Fs.read("p.svg")?[0..4].eq("<svg")
+    }
+}
+
+test "the spec printed for flags draws, and finds data beside itself" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.create_dir("plots")?
+        std.sys.Fs.write("plots/d.csv", std.bytes.of_str(DATA))?
+        let (_, spec) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--color", "kind", "--spec"])?
+        std.sys.Fs.write("plots/s.json", std.bytes.of_str(spec))?
+        let (code, out) = bplot_with(["check", "plots/s.json"])?
+        assert code == 0 && out.contains(r#""drawn":3"#)
+    }
+}
+
+test "problems exit with 1 and say what to do" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        let (missing, why) = bplot_with(["describe", "nope.csv"])?
+        assert missing == 1 && why.contains("cannot_read")
+        let (typo, fix) = bplot_with(["draw", "d.csv", "--x", "hieght", "--y", "mass"])?
+        assert typo == 1 && fix.contains(r#""suggest":"height""#)
+        let (format, _) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "-o", "p.gif"])?
+        assert format == 1
+    }
+}
+
+test "terminals get text" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        std.sys.Stdio.Capture.set_tty(true)
+        let (_, out) = bplot_with(["describe", "d.csv"])?
+        assert out == "3 rows, 3 columns\n  height  number    1.5 to 1.8\n  mass    number    60 to 82\n  kind    category  a, b\n"
+    }
+}

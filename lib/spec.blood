@@ -1,0 +1,294 @@
+/// The plot someone asked for, and the reader that turns JSON into it.
+namespace bplot
+
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum Geom { Point }
+
+/// How marks that share a place are moved apart.
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum Position {
+    /// Nothing moves.
+    Identity
+    /// Points spread out within the space of their name on a category axis.
+    Jitter
+}
+
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum LegendPlace { Right, None }
+
+/// What a column means, when the guess needs correcting.
+@derive(Eq, Show, std.Json)
+pub struct Field {
+    @std.Json(rename: "type", omit_empty) pub meaning: Option<Meaning> = .None
+    @std.Json(omit_empty) pub unit: str = ""
+}
+
+/// The column each channel shows.
+@derive(Eq, Show, std.Json)
+pub struct Aes {
+    @std.Json(omit_empty) pub x: Option<str> = .None
+    @std.Json(omit_empty) pub y: Option<str> = .None
+    @std.Json(omit_empty) pub color: Option<str> = .None
+    @std.Json(omit_empty) pub size: Option<str> = .None
+}
+
+/// Constants that apply to a whole layer.
+@derive(Eq, Show, std.Json)
+pub struct Settings {
+    @std.Json(omit_empty) pub color: Option<str> = .None
+    /// A point's diameter in pixels.
+    @std.Json(omit_empty) pub size: Option<f64> = .None
+    @std.Json(omit_empty) pub opacity: Option<f64> = .None
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Layer {
+    pub geom: Geom
+    pub set: Settings
+    @std.Json(omit_empty) pub position: Option<Position> = .None
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Axis {
+    @std.Json(rename: "type", omit_empty) pub kind: Option<ScaleKind> = .None
+    /// The two ends, smaller first.
+    @std.Json(omit_empty) pub domain: Option<Vec<f64>> = .None
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Scales {
+    pub x: Axis
+    pub y: Axis
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Labels {
+    @std.Json(omit_empty) pub title: str = ""
+    @std.Json(omit_empty) pub subtitle: str = ""
+    @std.Json(omit_empty) pub caption: str = ""
+    @std.Json(omit_empty) pub x: Option<str> = .None
+    @std.Json(omit_empty) pub y: Option<str> = .None
+    @std.Json(omit_empty) pub color: Option<str> = .None
+    @std.Json(omit_empty) pub size: Option<str> = .None
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Spec {
+    pub data: str
+    pub fields: Map<str, Field>
+    pub aes: Aes
+    pub layers: Vec<Layer>
+    pub scales: Scales
+    pub labels: Labels
+    pub legend: LegendPlace
+    /// Width and height in pixels. PNGs have twice as many, so they stay sharp.
+    pub size: Vec<f64>
+}
+
+/// The named sizes.
+pub const SIZES: [(str, f64, f64); 3] = [("small", 480.0, 360.0), ("medium", 720.0, 480.0), ("wide", 960.0, 480.0)]
+
+pub fn Spec.new(data: str) -> Spec {
+    Spec {
+        data: data.clone(), fields: Map.new(), aes: Aes {}, layers: [], scales: Scales { x: Axis {}, y: Axis {} }
+        labels: Labels {}, legend: .Right, size: [SIZES[1].1, SIZES[1].2]
+    }
+}
+
+/// Everything wrong with a spec or its data.
+pub struct Problems { pub list: Vec<Problem> }
+
+/// Reads a spec. Reports every problem at once instead of stopping at the first.
+pub fn Spec.parse(text: str) -> Spec fails { Problems } {
+    let doc = try { std.json.Doc.parse(text)? } catch {
+        b => fail Problems { list: [Problem { code: "bad_json", message: b.format_in(text) }] }
+    }
+    let r = Reader { problems: [] }
+    let spec = r.spec(doc.root())
+    if r.problems.len() > 0 { fail Problems { list: move r.problems } }
+    spec
+}
+
+priv const LAYERS_EXAMPLE: str = "[{\"geom\": \"point\"}]"
+
+priv struct Reader { problems: Vec<Problem> }
+
+priv fn child(at: str, key: str) -> str { if at.len() == 0 { key.clone() } else { "$at.$key" } }
+
+/// Checks that `node` is an object that only has `known` keys.
+priv fn Reader.object(mut r: Reader, node: std.json.DocNode, at: str, known: [str]) -> bool {
+    if !node.is_object() {
+        r.problems.push(Problem { code: "wrong_type", at: at.clone(), message: "this must be an object" })
+        return false
+    }
+    let fields = node.fields()
+    while fields.next(node) is .Some(field) {
+        let key = field.key_str()
+        if !known.to_vec().contains(key) {
+            let near = closest(key, known)
+            r.problems.push(Problem { code: "unknown_key", at: child(at, key), message: "there is no key `$key` here. It can be ${listed(known)}", suggest: near.clone() })
+        }
+    }
+    true
+}
+
+priv fn Reader.text(mut r: Reader, node: std.json.DocNode, at: str, key: str) -> Option<str> {
+    let value = node.get(key)?
+    if value.as_str() is .Some(text) { return .Some(text) }
+    r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be text", suggest: "\"${value.encode()}\"" })
+    .None
+}
+
+priv fn Reader.number(mut r: Reader, node: std.json.DocNode, at: str, key: str, lo: f64, hi: f64) -> Option<f64> {
+    let value = node.get(key)?
+    if value.as_f64() is .Some(x) {
+        if x >= lo && x <= hi { return .Some(x) }
+        r.problems.push(Problem { code: "out_of_range", at: child(at, key), message: "this must be from $lo to $hi", suggest: "${x.max(lo).min(hi)}" })
+    } else {
+        r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be a number" })
+    }
+    .None
+}
+
+/// Reads one of a fixed set of names.
+priv fn Reader.choice<T: cli.Value>(mut r: Reader, node: std.json.DocNode, at: str, key: str) -> Option<T> {
+    let text = r.text(node, at, key)?
+    r.named<T>(text, child(at, key))
+}
+
+priv fn Reader.named<T: cli.Value>(mut r: Reader, text: str, at: str) -> Option<T> {
+    let names = cli.Value.choices<T>()
+    if names.contains(text) { return .Some(cli.Value.read<T>([text.clone()]) ?? return .None) }
+    r.problems.push(Problem { code: "unknown_name", at: at.clone(), message: "`$text` isn't available. It can be ${listed(names)}", suggest: closest(text, names) })
+    .None
+}
+
+/// Reads two numbers, smaller first.
+priv fn Reader.pair(mut r: Reader, value: std.json.DocNode, at: str) -> Option<Vec<f64>> {
+    if value.is_array() && value.len() == 2 {
+        if value.at(0)?.as_f64() is .Some(a) {
+            if value.at(1)?.as_f64() is .Some(b) { return .Some([a, b]) }
+        }
+    }
+    r.problems.push(Problem { code: "wrong_type", at: at.clone(), message: "this must be two numbers", suggest: "[0, 100]" })
+    .None
+}
+
+priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
+    let spec = Spec.new("")
+    if !r.object(root, "", ["data", "fields", "aes", "layers", "scales", "labels", "legend", "size"]) { return spec }
+    for (key, example) in [("data", "\"data.csv\""), ("aes", "{\"x\": \"column\", \"y\": \"column\"}"), ("layers", LAYERS_EXAMPLE)] {
+        if root.get(key) is .None { r.problems.push(Problem { code: "missing_key", at: key.clone(), message: "`$key` is required", suggest: example.clone() }) }
+    }
+    spec.data = r.text(root, "", "data") ?? ""
+    if root.get("fields") is .Some(node) { r.fields(node, mut spec) }
+    if root.get("aes") is .Some(node) {
+        if r.object(node, "aes", ["x", "y", "color", "size"]) {
+            spec.aes = Aes {
+                x: r.text(node, "aes", "x"), y: r.text(node, "aes", "y")
+                color: r.text(node, "aes", "color"), size: r.text(node, "aes", "size")
+            }
+        }
+    }
+    if root.get("layers") is .Some(node) { r.layers(node, mut spec) }
+    if root.get("scales") is .Some(node) {
+        if r.object(node, "scales", ["x", "y"]) {
+            if node.get("x") is .Some(axis) { spec.scales.x = r.axis(axis, "scales.x") }
+            if node.get("y") is .Some(axis) { spec.scales.y = r.axis(axis, "scales.y") }
+        }
+    }
+    if root.get("labels") is .Some(node) {
+        if r.object(node, "labels", ["title", "subtitle", "caption", "x", "y", "color", "size"]) {
+            spec.labels = Labels {
+                title: r.text(node, "labels", "title") ?? "", subtitle: r.text(node, "labels", "subtitle") ?? ""
+                caption: r.text(node, "labels", "caption") ?? "", x: r.text(node, "labels", "x")
+                y: r.text(node, "labels", "y"), color: r.text(node, "labels", "color"), size: r.text(node, "labels", "size")
+            }
+        }
+    }
+    spec.legend = r.choice<LegendPlace>(root, "", "legend") ?? .Right
+    if root.get("size") is .Some(node) { spec.size = r.size(node) ?? spec.size }
+    spec
+}
+
+priv fn Reader.fields(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
+    if !node.is_object() {
+        r.problems.push(Problem { code: "wrong_type", at: "fields", message: "this must be an object with a key for each column" })
+        return
+    }
+    let fields = node.fields()
+    while fields.next(node) is .Some(field) {
+        let name = field.key_str()
+        let at = "fields.$name"
+        if field.value.as_str() is .Some(text) {
+            spec.fields.insert(name, Field { meaning: r.named<Meaning>(text, at) })
+        } else if r.object(field.value, at, ["type", "unit"]) {
+            let meaning = r.choice<Meaning>(field.value, at, "type")
+            spec.fields.insert(name, Field { meaning, unit: r.text(field.value, at, "unit") ?? "" })
+        }
+    }
+}
+
+priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
+    if !node.is_array() || node.len() == 0 {
+        r.problems.push(Problem { code: "wrong_type", at: "layers", message: "this must be a list with at least one layer", suggest: LAYERS_EXAMPLE.clone() })
+        return
+    }
+    let items = node.elems()
+    let i: u64 = 0
+    while items.next(node) is .Some(item) {
+        let at = "layers[$i]"
+        i += 1
+        if !r.object(item, at, ["geom", "set", "position"]) { continue }
+        if item.get("geom") is .None { r.problems.push(Problem { code: "missing_key", at: "$at.geom", message: "every layer needs a `geom`", suggest: "point" }) }
+        let geom = r.choice<Geom>(item, at, "geom") ?? .Point
+        let position = r.choice<Position>(item, at, "position")
+        let settings = Settings {}
+        if item.get("set") is .Some(set) {
+            let at = "$at.set"
+            if r.object(set, at, ["color", "size", "opacity"]) {
+                settings.color = r.text(set, at, "color")
+                settings.size = r.number(set, at, "size", 0.5, 100.0)
+                settings.opacity = r.number(set, at, "opacity", 0.0, 1.0)
+                if settings.color is .Some(name) {
+                    if read_color(name) is .None {
+                        r.problems.push(Problem { code: "unknown_color", at: "$at.color", message: "`$name` isn't a color. To color by a column, use `aes.color`", suggest: "#0072b2" })
+                    }
+                }
+            }
+        }
+        spec.layers.push(Layer { geom, set: move settings, position })
+    }
+}
+
+priv fn Reader.axis(mut r: Reader, node: std.json.DocNode, at: str) -> Axis {
+    let axis = Axis {}
+    if !r.object(node, at, ["type", "domain"]) { return axis }
+    axis.kind = r.choice<ScaleKind>(node, at, "type")
+    if node.get("domain") is .Some(value) { axis.domain = r.pair(value, "$at.domain") }
+    if axis.domain is .Some(ends) {
+        let (lo, hi) = (ends[0], ends[1])
+        if lo >= hi { r.problems.push(Problem { code: "out_of_range", at: "$at.domain", message: "the first number must be smaller than the second", suggest: "[$hi, $lo]" }) }
+        if axis.kind is .Some(.Log) && lo <= 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.domain", message: "a log scale only has numbers above zero" }) }
+    }
+    axis
+}
+
+priv fn Reader.size(mut r: Reader, node: std.json.DocNode) -> Option<Vec<f64>> {
+    if node.as_str() is .Some(name) {
+        for (known, w, h) in SIZES { if name == known { return .Some([w, h]) } }
+        let names = [s.0.clone() for s in SIZES]
+        r.problems.push(Problem { code: "unknown_name", at: "size", message: "`$name` isn't a size. It can be ${listed(names)}, or [width, height]", suggest: closest(name, names) })
+        return .None
+    }
+    let ends = r.pair(node, "size")?
+    let (w, h) = (ends[0], ends[1])
+    if w < 240.0 || h < 180.0 || w > 4000.0 || h > 4000.0 {
+        r.problems.push(Problem { code: "out_of_range", at: "size", message: "width must be 240 to 4000 and height 180 to 4000", suggest: "[${w.max(240.0).min(4000.0)}, ${h.max(180.0).min(4000.0)}]" })
+        return .None
+    }
+    .Some([w, h])
+}

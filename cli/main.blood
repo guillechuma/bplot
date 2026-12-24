@@ -1,0 +1,184 @@
+/// The `bplot` program: arguments, files and terminal output. The plotting itself is in `bplot`.
+namespace bplot_cli
+
+priv const VERSION: str = "0.1.0"
+
+/// Draw good-looking plots from a CSV file and a short JSON spec.
+@derive(cli.Command)
+@cli.Command(name: "bplot", after_help: """
+Examples:
+  bplot describe penguins.csv
+  bplot draw penguins.csv --x flipper --y mass --color species -o plot.png
+  bplot draw plot.json -o plot.svg
+
+Exit codes: 0 done, 1 a problem in the spec or data, 2 wrong command-line use.
+Output is text in a terminal, and JSON when piped or with --json.
+""")
+pub enum Bplot {
+    /// List a data file's columns, what they mean, and their values.
+    Describe {
+        @cli.Command(positional: true, value_name: "FILE", help: "CSV or TSV file, or - for standard input") file: str
+        @cli.Command(help: "Print JSON") json: bool
+    }
+    /// Check a spec against its data without drawing it.
+    Check {
+        @cli.Command(positional: true, value_name: "SPEC", help: "JSON spec, or - for standard input") spec: str
+        @cli.Command(help: "Print the spec with every default filled in") resolved: bool
+        @cli.Command(help: "Print JSON") json: bool
+    }
+    /// Draw a plot and report what it shows.
+    Draw(DrawArgs)
+}
+
+@derive(cli.Command)
+pub struct DrawArgs {
+    @cli.Command(positional: true, value_name: "FILE", help: "JSON spec (.json, or - for standard input), or a CSV or TSV file with --x and --y")
+    pub file: str
+    @cli.Command(short: "o", value_name: "PATH", help: "Where to write the plot, ending in .png or .svg", default: "plot.png")
+    pub output: str
+    @cli.Command(value_name: "COLUMN", help: "Column for the x axis") pub x: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column for the y axis") pub y: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column that sets the color") pub color: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Number column that sets the point size") pub size: Option<str>
+    @cli.Command(help: "What to draw", default: "point") pub geom: bplot.Geom
+    @cli.Command(value_name: "TEXT", help: "Plot title") pub title: Option<str>
+    @cli.Command(help: "Print the JSON spec for these options instead of drawing") pub spec: bool
+    @cli.Command(help: "Print JSON") pub json: bool
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    cli.run_as<Bplot>("bplot", VERSION, { args => run(args)? })
+}
+
+/// Runs one command. Returns the exit code.
+pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let json = !std.sys.Stdio.is_tty(1) || match args {
+        .Describe { json, .. } => json
+        .Check { json, .. } => json
+        .Draw(d) => d.json
+    }
+    let (text, code): (str, u8) = try { (execute(args, json)?, 0) } catch { bplot.Problems { list } => {
+        if json { (std.json.encode(bplot.Failure { errors: list }), 1) } else {
+            for p in list { std.sys.Stdio.eprintln(problem_text("error", p)) }
+            return 1
+        }
+    } }
+    std.sys.Stdio.write_out("$text\n")?
+    code
+}
+
+priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+    match args {
+        .Describe { file, .. } => {
+            let found = load_table(file, "")?.describe()
+            if json { std.json.encode(found) } else { describe_text(found) }
+        }
+        .Check { spec, resolved, .. } => {
+            let (spec, base) = load_spec(spec)?
+            let plot = bplot.draw(spec, load_table(spec.data, base)?)?
+            if resolved { std.json.encode_pretty(plot.resolved) } else if json { std.json.encode(plot.report) } else { report_text(plot.report) }
+        }
+        .Draw(d) => draw(d, json)?
+    }
+}
+
+priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+    let (spec, base) = if is_spec(d.file) { load_spec(d.file)? } else { (spec_from(d), "") }
+    if d.spec { return std.json.encode_pretty(spec) }
+    let svg = d.output.ends_with(".svg")
+    if !svg && !d.output.ends_with(".png") {
+        fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png or .svg", suggest: "plot.png" })
+    }
+    let plot = bplot.draw(spec, load_table(spec.data, base)?)?
+    let image: Vec<u8> = if svg { plot.scene.to_svg().view_of().to_vec() } else {
+        try { plot.scene.to_png()? } catch { _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }) }
+    }
+    try { std.sys.Fs.write(d.output, image)? } catch {
+        _ => fail only(bplot.Problem { code: "cannot_write", at: "--output", message: "can't write `${d.output}`", suggest: "check that the folder exists and is writable" })
+    }
+    plot.report.output = d.output.clone()
+    if json { std.json.encode(plot.report) } else { report_text(plot.report) }
+}
+
+priv fn is_spec(file: str) -> bool { file == "-" || file.ends_with(".json") }
+
+priv fn spec_from(d: DrawArgs) -> bplot.Spec {
+    let spec = bplot.Spec.new(d.file)
+    spec.aes = bplot.Aes { x: d.x.clone(), y: d.y.clone(), color: d.color.clone(), size: d.size.clone() }
+    spec.layers.push(bplot.Layer { geom: d.geom, set: bplot.Settings {} })
+    spec.labels.title = d.title.clone() ?? ""
+    spec
+}
+
+priv fn only(move p: bplot.Problem) -> bplot.Problems { bplot.Problems { list: [p] } }
+
+// ---- Files
+
+priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+    try {
+        if path == "-" { std.sys.Stdio.read_all_bytes(1 << 32)?.view_of().to_vec() } else { std.sys.Fs.read(path)? }
+    } catch { _ => fail only(bplot.Problem { code: "cannot_read", message: "can't read `$path`", suggest: "check the path and its permissions" }) }
+}
+
+/// A spec and the folder it is in, because its data path is relative to that folder.
+priv fn load_spec(path: str) -> (bplot.Spec, str) needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+    let text = std.text.from_utf8_lossy(read(path)?)
+    let folder_end = if path.contains("/") { (path.rfind("/") ?? 0) + 1 } else { 0 }
+    (bplot.Spec.parse(text)?, path[0..folder_end].clone())
+}
+
+priv fn load_table(path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+    let full = if path == "-" || path.starts_with("/") { path.clone() } else { "$base$path" }
+    let data = read(full)?
+    try { bplot.Table.parse(move data)? } catch { p => fail bplot.Problems { list: [p] } }
+}
+
+// ---- Text for people
+
+priv fn problem_text(kind: str, p: bplot.Problem) -> str {
+    let at = if p.at.len() > 0 { "${p.at}: " } else { "" }
+    let suggest = if p.suggest.len() > 0 { "\n  try: ${p.suggest}" } else { "" }
+    "$kind: $at${p.message}$suggest"
+}
+
+priv fn number(x: f64) -> str {
+    let s = ""
+    std.text.push_f64_trimmed(mut s, x, 3)
+    s
+}
+
+priv fn report_text(r: bplot.Report) -> str {
+    let lines: Vec<str> = []
+    if r.output.len() > 0 { lines.push("wrote ${r.output}") }
+    lines.push("${r.rows.drawn} of ${r.rows.read} rows drawn")
+    for s in r.scales {
+        let range = if s.domain is .Some(ends) { "${number(ends[0])} to ${number(ends[1])}" } else { few(s.levels, s.levels.len()) }
+        lines.push("  ${s.channel}: ${s.column}, $range")
+    }
+    for n in r.notes { lines.push(problem_text("note", n)) }
+    for w in r.warnings { lines.push(problem_text("warning", w)) }
+    std.text.join(lines, "\n")
+}
+
+priv fn few(values: Vec<str>, total: u64) -> str {
+    let shown = std.num.min(values.len(), 8)
+    let head: Vec<str> = [values[i].clone() for i in 0..shown]
+    let more = if total > shown { ", and ${total - shown} more" } else { "" }
+    "${std.text.join(head, ", ")}$more"
+}
+
+priv fn describe_text(d: bplot.Description) -> str {
+    let wide: u64 = 6
+    for c in d.columns { wide = std.num.max(wide, c.name.len()) }
+    let lines: Vec<str> = ["${d.rows} rows, ${d.columns.len()} columns"]
+    for c in d.columns {
+        let what = if c.range is .Some(ends) { "${number(ends[0])} to ${number(ends[1])}" } else { few(c.values, c.distinct ?? 0) }
+        let gaps = if c.missing > 0 { "  (${c.missing} missing)" } else { "" }
+        let bad = if c.unreadable > 0 { "  (${c.unreadable} not numbers)" } else { "" }
+        let line = "  "
+        std.text.push_pad_end(mut line, c.name, wide + 2, std.text.Char(32))
+        std.text.push_pad_end(mut line, c.meaning.name(), 10, std.text.Char(32))
+        lines.push("$line$what$gaps$bad")
+    }
+    std.text.join(lines, "\n")
+}

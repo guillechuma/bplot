@@ -1,6 +1,7 @@
 # bplot design
 
-Status: agreed on 2026-12-24. Examples of output show the intended shape, not real runs.
+Status: agreed on 2026-12-24. Step 1 of the [plan](#plan) is built: scatter plots in PNG and SVG. The
+rest describes what is coming, so examples of output show the intended shape, not real runs.
 
 `bplot` turns a small JSON spec and a data file into a good-looking plot. It is a single command-line
 program written in Blood. Agents are the main users, and people can use it directly too.
@@ -162,9 +163,12 @@ Each error has a stable code, a location and a suggested change. All errors are 
 }]}
 ```
 
-Blood's generated JSON decoder stops at the first problem and doesn't list the valid choices. So a
-separate check walks the JSON first, collects every problem and adds suggestions. The generated decoder
-runs only on specs that pass.
+Blood's generated JSON decoder stops at the first problem and doesn't list the valid choices. So we read
+specs with our own reader, which walks the JSON once, collects every problem and adds suggestions. The
+generated code only writes JSON: resolved specs, reports and errors.
+
+A spec with mistakes in its keys is reported before its columns are checked, because the columns can't
+be known yet.
 
 ### The report
 
@@ -175,6 +179,9 @@ runs only on specs that pass.
  "guesses": [{"column": "species", "meaning": "category"}],
  "warnings": [{"code": "overplotting", "layer": 0, "share": 0.31, "suggest": "set opacity to 0.5"}]}
 ```
+
+Choices that change what the picture means, such as spreading points sideways around a name, are listed
+in `notes` with the way to turn them off.
 
 First warnings: overplotting, overlapping labels, too many colors to tell apart, dropped rows, and a
 line with several values at the same `x`. They are computed from the final geometry, so they describe
@@ -193,7 +200,8 @@ spec + data -> decode -> bind columns -> resolve defaults -> stats -> scales -> 
 - **Scale transforms run before stats,** so bins on a log scale are even on the page.
 - **Layout** measures titles, tick labels and legends first, then gives the rest to the panels. If tick
   labels don't fit, it uses fewer ticks, then rotates them.
-- **Jitter** uses a fixed seed.
+- **Jitter** isn't random. It steps by the golden ratio, which covers the space evenly and always gives
+  the same picture. It is on by default when many points share a name on an axis.
 
 ### Packages
 
@@ -228,7 +236,7 @@ I found no statistics library, so means, medians, bins and later smoothing are o
 |---|---|
 | Enums and exhaustive `match` | Adding a geom, scale or meaning fails to compile until every case is handled |
 | `@derive(cli.Command)` | Command-line parsing and help |
-| `@derive(std.Json)` | Spec and report encoding, with `deny_unknown_fields` for strict specs |
+| `@derive(std.Json)` | Writing specs, reports and errors |
 | Our own `@derive` | `schema` and the guide's tables come from the same types as the parser |
 | `needs` and `caps` | The compiler enforces that the library has no file or clock access |
 | Property tests | Rules that must hold for any data |
@@ -245,13 +253,13 @@ I found no statistics library, so means, medians, bins and later smoothing are o
 
 Text is the hardest part, because layout needs to know how wide it is.
 
-- **One bundled font.** We include one open-licensed font and read both character widths and glyph
-  outlines from it. PNG text is drawn as shapes, so it looks the same on every machine.
-- **SVG text stays text,** so it can be selected and edited. The SVG names our font with fallbacks, and
+- **One bundled font: Inter,** under the SIL Open Font License. `tools/bake_font.py` turns its regular
+  and semibold weights into tables of character widths and outlines in `lib/font_data.blood` (422
+  characters, about 150 KB). `bplot` never reads a font file, and PNG text looks the same everywhere.
+- **SVG text stays text,** so it can be selected and edited. The SVG names Inter with fallbacks, and
   layout leaves some slack in case the viewer uses another one.
-- **What we must write:** a reader for glyph outlines. Blood's `math.tex` package reads character widths
-  from font files but not outlines. We also cut dashed lines and clip shapes at the panel edge ourselves,
-  because the `svg` package does neither.
+- **PNG shapes** are drawn with the `svg` package's fill and stroke functions. We will cut dashed lines
+  and clip shapes at the panel edge ourselves, because it does neither.
 - **Not at first:** kerning, and scripts that need shaping, such as Arabic and Hindi. Characters missing
   from the font are reported as a warning.
 
@@ -271,8 +279,8 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 
 | Step | Result |
 |---|---|
-| 0. Risks | JSON layers: settled. Still to do: draw one line of text to PNG from a font file |
-| 1. One plot, end to end | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
+| 0. Risks (done) | JSON layers, and text drawn to PNG |
+| 1. One plot, end to end (done) | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
 | 2. First version | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
 | 3. Data | The `query` key, with one or more files |
 | 4. Agent tests | The 50 requests, with agents looking at their PNGs, fixes from what they show, then `edit` |

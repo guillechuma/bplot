@@ -1,0 +1,78 @@
+/// The bundled font, Inter: how wide text is, and its outlines as paths.
+namespace bplot.font
+
+@derive(Copy, Eq, Show)
+pub enum Weight { Regular, Semibold }
+
+/// Height of a capital letter, as a share of the text size.
+pub const CAP_HEIGHT: f64 = 0.727
+
+/// Stands in for characters the font doesn't have.
+priv const REPLACEMENT: u32 = 0xFFFD
+
+/// Where `c` is in the font's tables.
+pub fn find_glyph(c: u32) -> Option<u64> {
+    let lo: u64 = 0
+    let hi = CHARS.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if CHARS[mid] < c { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < CHARS.len() && CHARS[lo] == c { .Some(lo) } else { .None }
+}
+
+priv fn glyph_or_replacement(c: u32) -> u64 {
+    find_glyph(c) ?? (find_glyph(REPLACEMENT) ?? 0)
+}
+
+priv fn advance(glyph: u64, weight: Weight) -> f64 {
+    let units = match weight { .Regular => REGULAR_WIDTHS[glyph], .Semibold => SEMIBOLD_WIDTHS[glyph] }
+    units.to_f64()
+}
+
+/// How wide `text` is when drawn at `size`.
+pub fn text_width(text: str, size: f64, weight: Weight) -> f64 {
+    let units: f64 = 0.0
+    for c in text.chars() { units += advance(glyph_or_replacement(c), weight) }
+    units * size / UNITS_PER_EM
+}
+
+/// Adds the outline of `text` to `out`, starting at the origin and in font units with y up.
+/// Scale it by [[unit_scale]].
+pub fn push_outline(text: str, weight: Weight, mut out: svg.PathBuf) {
+    let pen: f64 = 0.0
+    for c in text.chars() {
+        let glyph = glyph_or_replacement(c)
+        match weight {
+            .Regular => push_glyph(REGULAR_OUTLINES[REGULAR_STARTS[glyph].to_u64()..REGULAR_STARTS[glyph + 1].to_u64()], pen, mut out)
+            .Semibold => push_glyph(SEMIBOLD_OUTLINES[SEMIBOLD_STARTS[glyph].to_u64()..SEMIBOLD_STARTS[glyph + 1].to_u64()], pen, mut out)
+        }
+        pen += advance(glyph, weight)
+    }
+}
+
+/// Pixels per font unit at `size`.
+pub fn unit_scale(size: f64) -> f64 { size / UNITS_PER_EM }
+
+priv fn coord(data: [u8], at: u64) -> f64 { std.bytes.load_u16_le(data, at).to_i16().to_f64() }
+
+/// Replays one baked outline. `tools/bake_font.py` documents the format.
+priv fn push_glyph(data: [u8], dx: f64, mut out: svg.PathBuf) {
+    let at: u64 = 0
+    while at < data.len() {
+        let op = data[at]
+        at += 1
+        if op == 0 {
+            out.move_to(dx + coord(data, at), coord(data, at + 2))
+            at += 4
+        } else if op == 1 {
+            out.line_to(dx + coord(data, at), coord(data, at + 2))
+            at += 4
+        } else if op == 2 {
+            out.quad_to(dx + coord(data, at), coord(data, at + 2), dx + coord(data, at + 4), coord(data, at + 6))
+            at += 8
+        } else {
+            out.close()
+        }
+    }
+}

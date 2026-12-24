@@ -1,0 +1,63 @@
+/// Drawing a scene as a PNG. Text is drawn from the bundled font, so it looks the same everywhere.
+namespace bplot
+
+/// Pixels per scene unit, so PNGs look sharp on dense screens and to models.
+pub const PNG_SCALE: f64 = 2.0
+
+pub fn Scene.to_png(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
+    let w = (scene.width * PNG_SCALE).round().to_u64()
+    let h = (scene.height * PNG_SCALE).round().to_u64()
+    let canvas = svg.canvas_try_new(w, h)?
+    svg.canvas_clear(mut canvas, WHITE)
+    let scratch = svg.raster_scratch_new(w, h)
+    let stroke = svg.stroke_scratch_new()
+    let path = svg.path_buf_new(512)
+    let line = svg.path_buf_new(4)
+    let outline = svg.path_buf_new(64)
+    let zoom = svg.tf_scale(PNG_SCALE, PNG_SCALE)
+    for shape in scene.shapes {
+        path.clear()
+        match shape {
+            .Rect { x, y, w, h, fill } => {
+                svg.build_rect_path(mut path, x, y, w, h, 0.0, 0.0)
+                svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(fill), mut scratch)
+            }
+            .Circle { x, y, r, fill, edge } => {
+                svg.build_ellipse_path(mut path, x, y, r, r)
+                svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(fill), mut scratch)
+                if edge > 0.0 {
+                    svg.expand_stroke(path, stroke_style(edge), 0.1, mut stroke, mut outline)
+                    svg.raster_fill_solid(mut canvas, outline, zoom, .NonZero, WHITE, mut scratch)
+                }
+            }
+            .Line { x1, y1, x2, y2, width, color } => {
+                line.clear()
+                line.move_to(x1, y1)
+                line.line_to(x2, y2)
+                svg.expand_stroke(line, stroke_style(width), 0.1, mut stroke, mut path)
+                svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(color), mut scratch)
+            }
+            .Text { x, y, text, size, weight, align, angle, color } => {
+                font.push_outline(text, weight, mut path)
+                let shift = match align { .Start => 0.0, .Middle => 0.5, .End => 1.0 } * font.text_width(text, size, weight)
+                let unit = font.unit_scale(size)
+                let place = svg.tf_mul(svg.tf_mul(zoom, svg.tf_translate(x, y)), svg.tf_rotate_deg(angle))
+                let glyphs = svg.tf_mul(svg.tf_mul(place, svg.tf_translate(0.0 - shift, 0.0)), svg.tf_scale(unit, 0.0 - unit))
+                svg.raster_fill_solid(mut canvas, path, glyphs, .NonZero, premultiplied(color), mut scratch)
+            }
+        }
+    }
+    let done = svg.canvas_into_surface(move canvas)
+    image.png_encode(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move done.pixels })?
+}
+
+priv fn stroke_style(width: f64) -> svg.StrokeStyle { svg.StrokeStyle { width, cap: .Butt, join: .Miter, miter_limit: 4.0 } }
+
+/// The rasterizer wants `0xAABBGGRR` with each color already multiplied by its alpha.
+priv fn premultiplied(color: u32) -> u32 {
+    let a = color & 255
+    let r = ((color >> 24) * a + 127) / 255
+    let g = (((color >> 16) & 255) * a + 127) / 255
+    let b = (((color >> 8) & 255) * a + 127) / 255
+    (a << 24) | (b << 16) | (g << 8) | r
+}

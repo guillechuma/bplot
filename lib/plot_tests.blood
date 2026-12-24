@@ -1,0 +1,80 @@
+namespace bplot
+
+priv const PEOPLE: str = "name,height_cm,age,team,score\nAna,170,31,red,0.5\nBo,182,,blue,-1\nCy,165,40,red,2\nDi,x,22,,1\n"
+
+priv fn plot_of(spec: str, data: str) -> Plot fails { Problems } {
+    let table = try { Table.parse(std.bytes.of_str(data))? } catch { p => fail Problems { list: [p] } }
+    draw(Spec.parse(spec)?, table)?
+}
+
+/// Each problem as `code at suggest`.
+priv fn problems_of(spec: str) -> Vec<str> {
+    try { let _ = plot_of(spec, PEOPLE)?; [] } catch { Problems { list } => ["${p.code} ${p.at} ${p.suggest}" for p in list] }
+}
+
+test "every mistake in a spec is reported at once, with a fix" {
+    assert problems_of(r#"{"data":"d","aes":{"x":"age","colour":"team"},"layers":[{"geom":"points"}],"legnd":"none"}"#) == [
+        "unknown_key legnd legend", "unknown_key aes.colour color", "unknown_name layers[0].geom point",
+    ]
+    assert problems_of(r#"{"data":"d","aes":{"x":"hieght","y":"Age","color":"tem"},"layers":[{"geom":"point"}]}"#) == [
+        "unknown_column aes.x height_cm", "unknown_column aes.y age", "unknown_column aes.color team",
+    ]
+    assert problems_of("{}").len() == 3
+    assert problems_of("{\"data\": ").len() == 1
+}
+
+test "constants and columns can't be mixed up" {
+    let blue = problems_of(r#"{"data":"d","aes":{"x":"age","y":"score","color":"blue"},"layers":[{"geom":"point"}]}"#)
+    assert blue.len() == 1 && blue[0].starts_with("unknown_column aes.color")
+    let team = problems_of(r#"{"data":"d","aes":{"x":"age","y":"score"},"layers":[{"geom":"point","set":{"color":"team"}}]}"#)
+    assert team.len() == 1 && team[0].starts_with("unknown_color layers[0].set.color")
+}
+
+test "dropped rows are counted with the reason" {
+    let p = plot_of(r#"{"data":"d","fields":{"height_cm":"number"},"aes":{"x":"height_cm","y":"age"},"layers":[{"geom":"point"}]}"#, PEOPLE)?
+    assert p.report.rows == Rows { read: 4, drawn: 2, dropped: [
+        Dropped { count: 1, why: "missing", column: "age" }, Dropped { count: 1, why: "missing or not a number", column: "height_cm" },
+    ] }
+    assert p.report.warnings[0].code == "dropped_rows"
+}
+
+test "the resolved spec draws the same plot" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"team","y":"age","color":"score"},"layers":[{"geom":"point"}]}"#, PEOPLE)?
+    let again = plot_of(std.json.encode_pretty(p.resolved), PEOPLE)?
+    assert again.scene.to_svg().view_of().eq(p.scene.to_svg().view_of())
+    assert again.report.guesses.len() == 0
+}
+
+test "a legend isn't drawn when the axis already names the colors" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"team","y":"age","color":"team"},"layers":[{"geom":"point"}]}"#, PEOPLE)?
+    let red: u64 = 0
+    for s in p.scene.shapes { if s is .Text { text, .. } { if text == "red" { red += 1 } } }
+    assert red == 1
+}
+
+test "rows add up and every point stays inside the picture" (seed: u64, mut random: std.Tape) {
+    let data = "a,b,c,d\n"
+    let rows = random.pick(60) + 1
+    for _ in 0..rows {
+        for column in 0..4 {
+            let cell = if random.pick(8) == 0 { "" } else if column == 2 { "name ${random.pick(12)}" } else { "${(random.pick(20001).to_f64() - 10000.0) / 100.0}" }
+            data.push(if column == 3 { "$cell\n" } else { "$cell," })
+        }
+    }
+    let x = if random.bool() { "a" } else { "c" }
+    let kind = if random.bool() && x == "a" { r#","scales":{"x":{"type":"log"}}"# } else { "" }
+    let spec = "{\"data\":\"d\",\"fields\":{\"a\":\"number\",\"b\":\"number\",\"c\":\"category\",\"d\":\"number\"},\"aes\":{\"x\":\"$x\",\"y\":\"b\",\"color\":\"c\",\"size\":\"d\"},\"layers\":[{\"geom\":\"point\"}],\"legend\":\"none\"$kind}"
+    // A column can come out empty, and that is a reported problem.
+    let p = plot_of(spec, data) ?? return
+    let dropped: u64 = 0
+    for d in p.report.rows.dropped { dropped += d.count }
+    assert p.report.rows.drawn + dropped == rows
+    let circles: u64 = 0
+    for s in p.scene.shapes {
+        if s is .Circle { x, y, .. } {
+            circles += 1
+            assert x > 0.0 && x < p.scene.width && y > 0.0 && y < p.scene.height
+        }
+    }
+    assert circles == p.report.rows.drawn
+}

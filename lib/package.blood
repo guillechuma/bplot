@@ -1,0 +1,11 @@
+Package {
+    name: "bplot"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "csv", source: .Blood, caps: [] }
+        Dep { name: "color", source: .Blood, caps: [] }
+        Dep { name: "svg", source: .Blood, caps: [] }
+        Dep { name: "image", source: .Blood, caps: [] }
+    ]
+}

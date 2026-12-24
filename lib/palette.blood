@@ -1,0 +1,47 @@
+/// Colors, packed as `0xRRGGBBAA`.
+namespace bplot
+
+/// Okabe-Ito, reordered so the first few stand apart on white. Safe for the common kinds of color blindness.
+pub const CATEGORY_COLORS: [u32; 8] = [
+    0x0072_B2FF, 0xE69F_00FF, 0x009E_73FF, 0xCC79_A7FF, 0xD55E_00FF, 0x56B4_E9FF, 0x4B55_63FF, 0xF0E4_42FF,
+]
+
+/// Viridis at nine even steps.
+priv const VIRIDIS: [u32; 9] = [
+    0x4401_54FF, 0x482D_7BFF, 0x3E4B_89FF, 0x3069_8EFF, 0x2184_8CFF, 0x24A0_84FF, 0x51BB_6BFF, 0x9FD4_3BFF, 0xFDE7_25FF,
+]
+
+/// Blue through a neutral middle to orange.
+priv const DIVERGING: [u32; 5] = [0x1F5F_A8FF, 0x8DB4_D6FF, 0xE9E7_E3FF, 0xF0A9_66FF, 0xB853_0BFF]
+
+/// The color `share` of the way along a smooth scale, from 0 to 1.
+pub fn smooth_color(share: f64, diverging: bool) -> u32 {
+    if diverging { blend(DIVERGING, share) } else { blend(VIRIDIS, share) }
+}
+
+priv fn blend(stops: [u32], share: f64) -> u32 {
+    let at = share.max(0.0).min(1.0) * (stops.len() - 1).to_f64()
+    let i = std.num.min(at.floor().to_u64(), stops.len() - 2)
+    let t = at - i.to_f64()
+    let out: u32 = 0
+    for shift in [24u32, 16, 8, 0] {
+        let a = ((stops[i] >> shift) & 255).to_f64()
+        let b = ((stops[i + 1] >> shift) & 255).to_f64()
+        out = out | ((a + (b - a) * t).round().to_u32() << shift)
+    }
+    out
+}
+
+/// `color` with its opacity multiplied by `opacity`.
+pub fn faded(color: u32, opacity: f64) -> u32 {
+    let alpha = ((color & 255).to_f64() * opacity.max(0.0).min(1.0)).round().to_u32()
+    (color & 0xFFFF_FF00) | alpha
+}
+
+/// Reads `#1f77b4`, `rgb(..)`, or a CSS name such as `steelblue`.
+pub fn read_color(text: str) -> Option<u32> {
+    let bytes: [u8] = text
+    if color.parse_hex(bytes) is .Some(c) { return .Some(c) }
+    if color.parse_rgb(bytes) is .Some(c) { return .Some(c) }
+    color.lookup_named(bytes)
+}

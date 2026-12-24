@@ -1,0 +1,169 @@
+/// Turning values into positions, and choosing round ticks with readable labels.
+namespace bplot
+
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum ScaleKind { Linear, Log, Category }
+
+pub struct Tick {
+    pub value: f64
+    pub label: str
+}
+
+pub struct Scale {
+    pub kind: ScaleKind
+    /// The values at the two ends. For a log scale these are the values themselves, not their logs.
+    pub lo: f64
+    pub hi: f64
+    pub ticks: Vec<Tick>
+}
+
+/// Where `x` falls between the ends: 0 at `lo` and 1 at `hi`.
+pub fn Scale.share(s: Scale, x: f64) -> f64 {
+    if s.kind is .Log { (x.log10() - s.lo.log10()) / (s.hi.log10() - s.lo.log10()) } else { (x - s.lo) / (s.hi - s.lo) }
+}
+
+pub fn Scale.contains(s: Scale, x: f64) -> bool { x >= s.lo && x <= s.hi }
+
+/// Room left between the data and the panel's edge.
+priv const PADDING: f64 = 0.04
+
+/// A scale for numbers from `data.0` to `data.1`, with some padding. `domain` fixes the ends instead.
+pub fn number_scale(data: (f64, f64), kind: ScaleKind, domain: Option<Vec<f64>>, meaning: Meaning, most_ticks: u64) -> Scale {
+    let log = kind is .Log
+    let (lo, hi) = match domain {
+        .Some(ends) => (ends[0], ends[1])
+        .None => padded(data, log)
+    }
+    let ticks = if log { log_ticks(lo, hi, meaning, most_ticks) } else { linear_ticks(lo, hi, meaning, most_ticks) }
+    Scale { kind, lo, hi, ticks: move ticks }
+}
+
+/// A scale with one evenly spaced place for each name.
+pub fn category_scale(levels: Vec<str>) -> Scale {
+    let ticks = [Tick { value: i.to_f64(), label: levels[i].clone() } for i in 0..levels.len()]
+    Scale { kind: .Category, lo: -0.6, hi: std.num.max(levels.len(), 1).to_f64() - 0.4, ticks: move ticks }
+}
+
+/// The smallest and largest numbers, or 0 to 1 when there are none.
+pub fn extent(values: [f64]) -> (f64, f64) {
+    let lo = std.f64.INFINITY
+    let hi = std.f64.NEG_INFINITY
+    for x in values {
+        if x.is_nan() { continue }
+        lo = lo.min(x)
+        hi = hi.max(x)
+    }
+    if lo > hi { (0.0, 1.0) } else { (lo, hi) }
+}
+
+priv fn padded(ends: (f64, f64), log: bool) -> (f64, f64) {
+    let (lo, hi) = ends
+    if log {
+        let room = std.f64.pow(10.0, if lo == hi { 0.5 } else { PADDING * (hi.log10() - lo.log10()) })
+        return (lo / room, hi * room)
+    }
+    let room = if lo == hi { if lo == 0.0 { 1.0 } else { lo.abs() * 0.1 } } else { PADDING * (hi - lo) }
+    (lo - room, hi + room)
+}
+
+/// The step from 1, 2, 2.5 and 5 times a power of ten that gives at most `most` ticks.
+priv fn tick_step(span: f64, most: u64, whole: bool) -> f64 {
+    let rough = span / std.num.max(most, 1).to_f64()
+    let power = std.f64.pow(10.0, rough.log10().floor())
+    for multiple in [1.0f64, 2.0, 2.5, 5.0, 10.0] {
+        let step = multiple * power
+        if step >= rough * 0.999999 && (!whole || step == step.floor()) { return step }
+    }
+    if whole { std.f64.max(1.0, (10.0 * power).ceil()) } else { 10.0 * power }
+}
+
+priv fn linear_ticks(lo: f64, hi: f64, meaning: Meaning, most: u64) -> Vec<Tick> {
+    let shown = if meaning is .Fraction { 100.0 } else { 1.0 }
+    let step = tick_step((hi - lo) * shown, most, meaning is .Year | .Count)
+    let first = (lo * shown / step - 0.000001).ceil()
+    let last = (hi * shown / step + 0.000001).floor()
+    let decimals = step_decimals(step)
+    let ticks: Vec<Tick> = []
+    for i in 0..(last - first + 1.0).max(0.0).to_u64() {
+        let at = (first + i.to_f64()) * step
+        ticks.push(Tick { value: at / shown, label: number_label(at, decimals, meaning) })
+    }
+    ticks
+}
+
+priv fn log_ticks(lo: f64, hi: f64, meaning: Meaning, most: u64) -> Vec<Tick> {
+    let first = lo.log10().floor().to_i64()
+    let last = hi.log10().ceil().to_i64()
+    let fine = log_values(lo, hi, first, last, 1, [1.0, 2.0, 5.0])
+    let values = if fine.len() <= most { fine } else {
+        let every: i64 = 1
+        let powers = log_values(lo, hi, first, last, every, [1.0])
+        while powers.len() > most && every < last - first {
+            every += 1
+            powers = log_values(lo, hi, first, last, every, [1.0])
+        }
+        powers
+    }
+    // A short stretch may hold no round power at all.
+    if values.len() < 2 { return linear_ticks(lo, hi, meaning, most) }
+    let extreme = values[0] < 0.00099 || values[values.len() - 1] > 999_999.0
+    let ticks: Vec<Tick> = []
+    for value in values {
+        let shown = if meaning is .Fraction { value * 100.0 } else { value }
+        let power = value.log10().round()
+        let round = (std.f64.pow(10.0, power) / value - 1.0).abs() < 0.000001
+        let label = if extreme && round && !(meaning is .Fraction | .Percent) { power_label(power.to_i64()) } else { number_label(shown, step_decimals(shown), meaning) }
+        ticks.push(Tick { value, label })
+    }
+    ticks
+}
+
+/// Multiples of powers of ten from `lo` to `hi`. Powers are divisible by `every`.
+priv fn log_values(lo: f64, hi: f64, first: i64, last: i64, every: i64, multiples: Vec<f64>) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for power in first..last + 1 {
+        if power % every != 0 { continue }
+        for m in multiples {
+            let value = m * std.f64.pow(10.0, power.to_f64())
+            if value >= lo * 0.999999 && value <= hi * 1.000001 { out.push(value) }
+        }
+    }
+    out
+}
+
+/// `10⁻⁶`
+priv fn power_label(power: i64) -> str {
+    let raised = ["⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹"]
+    let out = if power < 0 { "10⁻" } else { "10" }
+    let digits: [u8] = "${power.abs()}"
+    for d in digits { out.push(raised[(d - '0').to_u64()]) }
+    out
+}
+
+/// Decimals needed to write multiples of `step` exactly.
+priv fn step_decimals(step: f64) -> u8 {
+    let scaled = step
+    for decimals in 0..10 {
+        if (scaled - scaled.round()).abs() < 0.0001 * scaled.abs() { return decimals.to_u8() }
+        scaled *= 10.0
+    }
+    10
+}
+
+/// A number as people read it: `12,500`, `−0.5`, `40%`. Changes always show their sign.
+pub fn number_label(x: f64, decimals: u8, meaning: Meaning) -> str {
+    let text = std.text.fmt_f64_fixed(x.abs(), decimals.to_u64())
+    let zero = std.num.parse_f64(text) ?? 0.0
+    let out = if zero == 0.0 { "" } else if x < 0.0 { "−" } else if meaning is .Delta { "+" } else { "" }
+    let digits: [u8] = text
+    let whole = digits.len()
+    for i in 0..digits.len() { if digits[i] == '.' { whole = i; break } }
+    for i in 0..digits.len() {
+        let commas = whole > 4 && !(meaning is .Year)
+        if commas && i > 0 && i < whole && (whole - i) % 3 == 0 { out.push(",") }
+        std.text.push_char(mut out, std.text.Char(digits[i].to_u32()))
+    }
+    if meaning is .Fraction | .Percent { out.push("%") }
+    out
+}

@@ -1,0 +1,102 @@
+namespace bplot
+
+priv fn table_of(text: str) -> Table fails { Problem } { Table.parse(std.bytes.of_str(text))? }
+
+test "reads quoted fields, CRLF, a BOM and tabs" {
+    let t = table_of("\u{FEFF}name,mass\r\n\"Smith, \"\"J\"\"\",12\r\nLee, 7 \r\n")?
+    assert t.names == ["name", "mass"]
+    assert t.rows == 2
+    assert t.text(0, 0) == "Smith, \"J\""
+    assert t.raw(1, 1).eq("7")
+    assert table_of("a\tb\n1\t2\n")?.names == ["a", "b"]
+}
+
+priv fn code_of(text: str) -> str {
+    try { let _ = table_of(text)?; "ok" } catch { Problem { code, .. } => code }
+}
+
+test "bad files say what is wrong" {
+    assert code_of("") == "empty_data"
+    assert code_of("a,a\n1,2\n") == "duplicate_column"
+    assert code_of("a,b\n1,2,3\n") == "uneven_row"
+    assert code_of("a,b\n\"1,2\n") == "unreadable_data"
+}
+
+priv fn column_of(name: str, cells: Vec<str>) -> Column fails { Problem } {
+    table_of("$name,x\n${std.text.join(["$c,0" for c in cells], "\n")}\n")?.column(0, .None, "")
+}
+
+test "meanings are guessed from names and values" {
+    assert column_of("body_mass", ["1.5", "2"])?.meaning is .Number
+    assert column_of("year", ["1999", "2004"])?.meaning is .Year
+    assert column_of("year", ["1", "2"])?.meaning is .Number
+    assert column_of("SampleId", ["1", "2"])?.meaning is .Id
+    assert column_of("n", ["1", "2"])?.meaning is .Count
+    assert column_of("growth pct", ["1.5"])?.meaning is .Percent
+    assert column_of("species", ["a", "b"])?.meaning is .Category
+    assert column_of("empty", ["", "NA"])?.meaning is .Category
+}
+
+test "a stray word doesn't turn numbers into names" {
+    let cells = ["$i" for i in 0..20]
+    cells.push("n/d")
+    cells.push("")
+    let c = column_of("mass", cells)?
+    assert c.meaning is .Number
+    assert c.unreadable == 1 && c.missing == 1
+}
+
+test "levels keep the order they first appear in" {
+    let c = column_of("size", ["mid", "low", "", "mid", "high"])?
+    assert c.levels == ["mid", "low", "high"]
+    assert c.values[3] == 0.0 && c.values[4] == 2.0 && c.values[2].is_nan()
+}
+
+test "units come from the end of a name" {
+    assert column_of("body_mass_g", ["1.5"])?.unit == "g"
+    assert column_of("m", ["1.5"])?.unit == ""
+    assert column_of("plan_m", ["a"])?.unit == ""
+}
+
+test "names become titles" {
+    assert title_for("body_mass", "") == "Body mass"
+    assert title_for("flipperLength.mm", "mm") == "Flipper length (mm)"
+    assert title_for("GDP_per_capita", "") == "GDP per capita"
+}
+
+test "suggestions ignore case and separators, and give up when nothing is close" {
+    let columns = ["body_mass", "species", "flipper_length"]
+    assert closest("BodyMass", columns) == "body_mass"
+    assert closest("specis", columns) == "species"
+    assert closest("flipper", columns) == "flipper_length"
+    assert closest("logarithmic", ["linear", "log"]) == "log"
+    assert closest("temperature", columns) == ""
+}
+
+test "edit distance is symmetric, zero only for equal words, and swaps cost one" (seed: u64, mut random: std.Tape) {
+    let a = random.ascii(8)
+    let b = random.ascii(8)
+    assert edit_distance(a, b) == edit_distance(b, a)
+    assert (edit_distance(a, b) == 0) == (a == b)
+    assert edit_distance("hieght", "height") == 1
+}
+
+test "every cell written is read back" (seed: u64, mut random: std.Tape) {
+    let alphabet = ["a", ",", "\"", "\n", " ", "é", "7"]
+    let cells: Vec<str> = []
+    let out = std.bytes.Bytes.new()
+    out.push_str("first,second\n")
+    let rows = random.pick(12)
+    for _ in 0..rows {
+        for column in 0..2 {
+            let cell = "x"
+            for _ in 0..random.pick(6) { cell.push(alphabet[random.pick(alphabet.len())]) }
+            csv.write_field(mut out, cell, csv.Options.rfc4180())
+            out.push_byte(if column == 0 { ',' } else { '\n' })
+            cells.push(move cell)
+        }
+    }
+    let t = Table.parse(out.view_of().to_vec())?
+    assert t.rows == rows
+    for i in 0..cells.len() { assert t.text(i / 2, i % 2) == cells[i] }
+}

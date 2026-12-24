@@ -1,0 +1,25 @@
+/// The finished drawing: plain shapes with final positions. SVG, PNG and the checks all read it.
+namespace bplot
+
+@derive(Copy, Eq, Show)
+pub enum Align { Start, Middle, End }
+
+/// Colors are `0xRRGGBBAA`. Later shapes cover earlier ones.
+pub enum Shape {
+    Rect { x: f64, y: f64, w: f64, h: f64, fill: u32 }
+    /// `edge` is the width of a white outline that keeps touching circles apart.
+    Circle { x: f64, y: f64, r: f64, fill: u32, edge: f64 }
+    Line { x1: f64, y1: f64, x2: f64, y2: f64, width: f64, color: u32 }
+    /// `x`, `y` is on the baseline. `angle` is in degrees, clockwise.
+    Text { x: f64, y: f64, text: str, size: f64, weight: font.Weight, align: Align, angle: f64, color: u32 }
+}
+
+pub struct Scene {
+    pub width: f64
+    pub height: f64
+    /// Read aloud by screen readers.
+    pub title: str
+    pub shapes: Vec<Shape>
+}
+
+pub const WHITE: u32 = 0xFFFF_FFFF

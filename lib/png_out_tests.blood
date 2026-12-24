@@ -1,0 +1,24 @@
+namespace bplot
+
+/// The color at a point of the drawing, as `0xRRGGBB`.
+priv fn color_at(shapes: Vec<Shape>, x: u64, y: u64) -> u32 fails { svg.Error, image.Error } {
+    let png = Scene { width: 40.0, height: 40.0, title: "", shapes: shapes.clone() }.to_png()?
+    let picture = image.decode(png, image.Caps.default())?
+    let at = ((y * 2) * picture.w.to_u64() + x * 2) * 4
+    (picture.pixels[at].to_u32() << 16) | (picture.pixels[at + 1].to_u32() << 8) | picture.pixels[at + 2].to_u32()
+}
+
+test "a circle keeps its fill inside a white edge" {
+    let shapes: Vec<Shape> = [
+        .Rect { x: 0.0, y: 0.0, w: 40.0, h: 40.0, fill: 0x0000_00FF }
+        .Circle { x: 20.0, y: 20.0, r: 12.0, fill: 0x1122_33FF, edge: 4.0 }
+    ]
+    assert color_at(shapes, 20, 20)? == 0x11_2233
+    assert color_at(shapes, 32, 20)? == 0xFF_FFFF
+    assert color_at(shapes, 36, 20)? == 0
+}
+
+test "half-transparent fills mix with what is below" {
+    let c = color_at([.Rect { x: 0.0, y: 0.0, w: 40.0, h: 40.0, fill: 0xFF00_0080 }], 10, 10)?
+    assert c >> 16 == 255 && (c & 255) >= 126 && (c & 255) <= 128
+}

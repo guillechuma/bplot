@@ -1,0 +1,64 @@
+/// What is wrong, where, and what to write instead.
+namespace bplot
+
+/// One thing to fix or to know about. `code` is stable, so programs can match on it.
+@derive(std.Json, Eq, Show)
+pub struct Problem {
+    pub code: str
+    @std.Json(omit_empty) pub at: str = ""
+    pub message: str
+    @std.Json(omit_empty) pub suggest: str = ""
+}
+
+/// The option closest to `word`, or `""` when none is close. Case, spaces, `_`, `-` and `.` don't
+/// count, and the start of a longer option is close too: `hieght` finds `height_cm`.
+pub fn closest(word: str, options: [str]) -> str {
+    let want = squash(word)
+    let best = ""
+    let best_cost = want.len() / 3 + 2
+    for option in options {
+        let have = squash(option)
+        let cost = if have == want { 0 } else if have.len() >= 3 && want.starts_with(have) { 1 } else {
+            let whole = edit_distance(want, have) + 1
+            if have.len() > want.len() && want.len() >= 3 {
+                let bytes: [u8] = have
+                std.num.min(whole, edit_distance(want, bytes[0..want.len()]) + 1)
+            } else { whole }
+        }
+        if cost < best_cost {
+            best = option.clone()
+            best_cost = cost
+        }
+    }
+    best
+}
+
+priv fn squash(word: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let bytes: [u8] = word
+    for b in bytes {
+        if b != '_' && b != '-' && b != ' ' && b != '.' { out.push_byte(std.text.ascii_lower(b)) }
+    }
+    out.to_str() ?? ""
+}
+
+/// How many bytes to add, remove, change or swap with a neighbor to turn `a` into `b`.
+pub fn edit_distance(a: [u8], b: [u8]) -> u64 {
+    let before: Vec<u64> = [0 for _ in 0..b.len() + 1]
+    let above: Vec<u64> = [j for j in 0..b.len() + 1]
+    for i in 0..a.len() {
+        let row: Vec<u64> = [i + 1]
+        for j in 0..b.len() {
+            let change = if a[i] == b[j] { above[j] } else { above[j] + 1 }
+            let best = std.num.min(change, std.num.min(above[j + 1], row[j]) + 1)
+            let swapped = i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j]
+            row.push(if swapped { std.num.min(best, before[j - 1] + 1) } else { best })
+        }
+        before = move above
+        above = move row
+    }
+    above[b.len()]
+}
+
+/// `a, b, c` in backticks, for messages that list choices.
+pub fn listed(options: [str]) -> str { std.text.join(["`$o`" for o in options], ", ") }

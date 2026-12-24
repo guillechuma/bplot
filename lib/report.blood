@@ -1,0 +1,99 @@
+/// What a plot ended up showing, for readers that can't see it.
+namespace bplot
+
+@derive(Eq, Show, std.Json)
+pub struct Dropped {
+    pub count: u64
+    pub why: str
+    pub column: str
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Rows {
+    pub read: u64
+    pub drawn: u64
+    @std.Json(omit_empty) pub dropped: Vec<Dropped>
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ScaleReport {
+    pub channel: str
+    pub column: str
+    pub meaning: Meaning
+    @std.Json(rename: "type") pub kind: ScaleKind
+    @std.Json(omit_empty) pub domain: Option<Vec<f64>> = .None
+    @std.Json(omit_empty) pub levels: Vec<str>
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Guess {
+    pub column: str
+    pub meaning: Meaning
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Report {
+    pub ok: bool = true
+    @std.Json(omit_empty) pub output: str = ""
+    pub rows: Rows
+    pub scales: Vec<ScaleReport>
+    @std.Json(omit_empty) pub guesses: Vec<Guess>
+    /// Choices made for the reader that change what the picture means.
+    @std.Json(omit_empty) pub notes: Vec<Problem>
+    @std.Json(omit_empty) pub warnings: Vec<Problem>
+}
+
+/// A spec or data file that can't be drawn.
+@derive(Eq, Show, std.Json)
+pub struct Failure {
+    pub ok: bool = false
+    pub errors: Vec<Problem>
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ColumnReport {
+    pub name: str
+    pub meaning: Meaning
+    pub missing: u64
+    /// Cells that aren't numbers in a numeric column.
+    pub unreadable: u64
+    @std.Json(omit_empty) pub range: Option<Vec<f64>> = .None
+    /// How many different values there are.
+    @std.Json(omit_empty) pub distinct: Option<u64> = .None
+    /// The first few different values.
+    @std.Json(omit_empty) pub values: Vec<str>
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Description {
+    pub ok: bool = true
+    pub rows: u64
+    pub columns: Vec<ColumnReport>
+}
+
+/// Values listed for each category.
+priv const SAMPLE: u64 = 8
+
+/// Every column, what it seems to mean, and the values it holds.
+pub fn Table.describe(t: Table) -> Description {
+    let columns: Vec<ColumnReport> = []
+    for i in 0..t.names.len() {
+        let c = t.column(i, .None, "")
+        let empty = c.missing == t.rows
+        columns.push(ColumnReport {
+            name: c.name.clone(), meaning: c.meaning, missing: c.missing, unreadable: c.unreadable
+            range: if c.meaning.is_numeric() && !empty { let (lo, hi) = extent(c.values); .Some([lo, hi]) } else { .None }
+            distinct: if c.meaning.is_numeric() { .None } else { .Some(c.levels.len()) }
+            values: [c.levels[k].clone() for k in 0..std.num.min(SAMPLE, c.levels.len())]
+        })
+    }
+    Description { rows: t.rows, columns: move columns }
+}
+
+/// Two ends for a report, rounded to a ten-thousandth of their distance, which is finer than a plot shows.
+priv fn report_ends(lo: f64, hi: f64) -> Vec<f64> {
+    if hi <= lo { return [lo, hi] }
+    let digits = 4.0 - (hi - lo).log10().floor()
+    if digits < 0.0 { return [lo.round(), hi.round()] }
+    [std.num.parse_f64(std.text.fmt_f64_fixed(x, digits.min(17.0).to_u64())) ?? x for x in [lo, hi]]
+}

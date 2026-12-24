@@ -1,0 +1,52 @@
+namespace bplot
+
+priv fn labels(s: Scale) -> str { std.text.join([t.label.clone() for t in s.ticks], " ") }
+
+priv fn between(lo: f64, hi: f64, kind: ScaleKind, meaning: Meaning) -> str {
+    labels(number_scale((lo, hi), kind, .Some([lo, hi]), meaning, 6))
+}
+
+test "ticks are round and labels suit the meaning" {
+    assert between(0.0, 100.0, .Linear, .Number) == "0 20 40 60 80 100"
+    assert between(2700.0, 6300.0, .Linear, .Number) == "3000 4000 5000 6000"
+    assert between(0.0, 60000.0, .Linear, .Number) == "0 10,000 20,000 30,000 40,000 50,000 60,000"
+    assert between(-0.3, 0.3, .Linear, .Number) == "−0.3 −0.2 −0.1 0.0 0.1 0.2 0.3"
+    assert between(-10.0, 10.0, .Linear, .Delta) == "−10 −5 0 +5 +10"
+    assert between(0.0, 0.5, .Linear, .Fraction) == "0% 10% 20% 30% 40% 50%"
+    assert between(1998.0, 2003.0, .Linear, .Year) == "1998 1999 2000 2001 2002 2003"
+    assert between(0.0, 2.0, .Linear, .Count) == "0 1 2"
+    assert between(1.0, 100000.0, .Log, .Number) == "1 10 100 1000 10,000 100,000"
+    assert between(2.0, 100.0, .Log, .Number) == "2 5 10 20 50 100"
+    assert between(0.000000001, 1.0, .Log, .Number) == "10⁻⁸ 10⁻⁶ 10⁻⁴ 10⁻² 10⁰"
+    assert between(42.0, 48.0, .Log, .Number) == "42 43 44 45 46 47 48"
+}
+
+test "ticks stay inside the scale, in order, and aren't too many" (seed: u64, mut random: std.Tape) {
+    let lo = (random.pick(2_000_000).to_f64() - 1_000_000.0) / std.f64.pow(10.0, random.pick(8).to_f64())
+    let hi = lo + (random.pick(1_000_000) + 1).to_f64() / std.f64.pow(10.0, random.pick(8).to_f64())
+    let most = random.pick(10) + 2
+    let s = number_scale((lo, hi), .Linear, .None, .Number, most)
+    assert s.ticks.len() >= 1 && s.ticks.len() <= most + 1
+    for i in 0..s.ticks.len() {
+        let share = s.share(s.ticks[i].value)
+        assert share > -0.001 && share < 1.001
+        if i > 0 { assert s.ticks[i].value > s.ticks[i - 1].value && s.ticks[i].label != s.ticks[i - 1].label }
+    }
+}
+
+test "one value, or none, still makes a usable scale" {
+    for values in [[5.0f64], [0.0], [-3.0]] {
+        let s = number_scale(extent(values), .Linear, .None, .Number, 5)
+        assert s.lo < values[0] && s.hi > values[0] && s.ticks.len() > 0
+    }
+    assert number_scale(extent([std.f64.NAN]), .Linear, .None, .Number, 5).ticks.len() > 0
+    assert number_scale((7.0, 7.0), .Log, .None, .Number, 5).ticks.len() > 0
+}
+
+test "colors" {
+    assert read_color("#1f77b4") == .Some(0x1F77_B4FF)
+    assert read_color("steelblue") == .Some(0x4682_B4FF)
+    assert read_color("blurple") is .None
+    assert smooth_color(0.0, false) == 0x4401_54FF && smooth_color(1.0, false) == 0xFDE7_25FF
+    assert faded(0x0102_03FF, 0.5) == 0x0102_0380
+}

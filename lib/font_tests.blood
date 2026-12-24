@@ -1,0 +1,36 @@
+namespace bplot.font
+
+priv fn str_of(c: u32) -> str {
+    let s = ""
+    std.text.push_char(mut s, std.text.Char(c))
+    s
+}
+
+test "every glyph replays to a closed outline" {
+    let drawn: u64 = 0
+    for c in CHARS {
+        for w in [Weight.Regular, Weight.Semibold] {
+            let path = svg.path_buf_new(64)
+            push_outline(str_of(c), w, mut path)
+            if path.is_empty() { continue }
+            drawn += 1
+            assert path.cmds[path.cmds.len() - 1] is .Close
+        }
+    }
+    // Every character but the few kinds of space has a shape.
+    assert drawn >= 2 * (CHARS.len() - 4)
+}
+
+test "width adds up over characters and scales with size" (seed: u64, mut random: std.Tape) {
+    let text = ""
+    for _ in 0..random.pick(20) { text.push(str_of(CHARS[random.pick(CHARS.len())])) }
+    let sum: f64 = 0.0
+    for c in text.chars() { sum += text_width(str_of(c), 12.0, .Regular) }
+    assert (text_width(text, 12.0, .Regular) - sum).abs() < 0.0001
+    assert (text_width(text, 24.0, .Regular) - 2.0 * sum).abs() < 0.0001
+}
+
+test "unknown characters take the replacement's width" {
+    assert find_glyph(0x4E2D) is .None
+    assert text_width("中", 10.0, .Regular) == text_width("\u{FFFD}", 10.0, .Regular)
+}

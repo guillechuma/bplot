@@ -1,0 +1,193 @@
+/// What a column means, and its values as numbers.
+namespace bplot
+
+/// Decides how a column is read, ordered, labelled and colored.
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum Meaning {
+    /// Any number.
+    Number
+    /// A whole number of things.
+    Count
+    /// A share from 0 to 1, shown as a percentage.
+    Fraction
+    /// A percentage from 0 to 100.
+    Percent
+    /// A change, where the sign matters.
+    Delta
+    /// A calendar year.
+    Year
+    /// A name or group.
+    Category
+    /// An identifier: a name that is never added up or put in a legend.
+    Id
+}
+
+/// As written in a spec.
+pub fn Meaning.name(m: Meaning) -> str {
+    match m {
+        .Number => "number"
+        .Count => "count"
+        .Fraction => "fraction"
+        .Percent => "percent"
+        .Delta => "delta"
+        .Year => "year"
+        .Category => "category"
+        .Id => "id"
+    }
+}
+
+pub fn Meaning.is_numeric(m: Meaning) -> bool {
+    match m {
+        .Number | .Count | .Fraction | .Percent | .Delta | .Year => true
+        .Category | .Id => false
+    }
+}
+
+pub struct Column {
+    pub name: str
+    pub meaning: Meaning
+    /// Whether `meaning` was worked out from the data.
+    pub guessed: bool
+    /// Shown in the axis title.
+    pub unit: str
+    /// One per row. A category's value is its position in `levels`. NaN when there is no usable value.
+    pub values: Vec<f64>
+    /// A category's names, in order of first appearance.
+    pub levels: Vec<str>
+    /// Empty cells.
+    pub missing: u64
+    /// Cells that aren't numbers in a numeric column.
+    pub unreadable: u64
+}
+
+/// The smallest and largest values in `rows`.
+pub fn Column.extent(c: Column, rows: [u64]) -> (f64, f64) {
+    let picked: Vec<f64> = [c.values[r] for r in rows]
+    extent(picked)
+}
+
+priv const MISSING_WORDS: [str; 6] = ["NA", "N/A", "NaN", "nan", "null", "None"]
+
+priv fn is_missing(cell: [u8]) -> bool {
+    if cell.len() == 0 { return true }
+    if cell.len() > 4 { return false }
+    for word in MISSING_WORDS { if cell.eq(word) { return true } }
+    false
+}
+
+priv fn read_number(cell: [u8]) -> f64 {
+    let x = std.num.parse_f64_bytes(cell) ?? std.f64.NAN
+    if x.is_finite() { x } else { std.f64.NAN }
+}
+
+/// Reads column `at`. Without a `meaning`, guesses one from its name and values.
+pub fn Table.column(t: Table, at: u64, meaning: Option<Meaning>, unit: str) -> Column {
+    let numbers = Vec.with_capacity<f64>(t.rows)
+    let missing: u64 = 0
+    let unreadable: u64 = 0
+    for row in 0..t.rows {
+        let cell = t.raw(row, at)
+        let x = if is_missing(cell) { missing += 1; std.f64.NAN } else {
+            let read = read_number(cell)
+            if read.is_nan() { unreadable += 1 }
+            read
+        }
+        numbers.push(x)
+    }
+    let known = t.rows - missing
+    let chosen = meaning ?? guess_meaning(t.names[at], numbers, known, unreadable)
+    let column = Column {
+        name: t.names[at].clone(), meaning: chosen, guessed: meaning is .None
+        unit: if unit == "" && chosen is .Number { unit_in_name(t.names[at]) } else { unit.clone() }
+        values: move numbers, levels: [], missing, unreadable
+    }
+    if !chosen.is_numeric() {
+        column.unreadable = 0
+        let seen: Map<str, u64> = Map.new()
+        for row in 0..t.rows {
+            if is_missing(t.raw(row, at)) { continue }
+            let text = t.text(row, at).trim()
+            let level = match seen.lookup(text) {
+                .Some(level) => level
+                .None => {
+                    let next = column.levels.len()
+                    column.levels.push(text.clone())
+                    seen.insert(move text, next)
+                    next
+                }
+            }
+            column.values[row] = level.to_f64()
+        }
+    }
+    column
+}
+
+/// A column with a few stray words among its numbers is still numeric: the words are reported as
+/// unreadable instead of silently turning the axis into names.
+priv const MOST: f64 = 0.9
+
+priv fn guess_meaning(name: str, numbers: Vec<f64>, known: u64, unreadable: u64) -> Meaning {
+    if known == 0 || (known - unreadable).to_f64() < MOST * known.to_f64() { return .Category }
+    let words = [std.text.ascii_lower_str(w) for w in name_words(name)]
+    let whole = true
+    let lo = std.f64.INFINITY
+    let hi = std.f64.NEG_INFINITY
+    for x in numbers {
+        if x.is_nan() { continue }
+        if x != x.floor() { whole = false }
+        lo = lo.min(x)
+        hi = hi.max(x)
+    }
+    if whole && words.contains("year") && lo >= 1000.0 && hi < 3000.0 { return .Year }
+    if whole && words.contains("id") { return .Id }
+    if words.contains("pct") || words.contains("percent") || words.contains("percentage") { return .Percent }
+    if whole && lo >= 0.0 && (words.contains("count") || words.contains("n")) { return .Count }
+    .Number
+}
+
+/// Units people put at the end of a column name.
+priv const UNITS: [str; 26] = [
+    "mm", "cm", "m", "km", "in", "ft", "mi", "mg", "g", "kg", "lb", "lbs", "ml", "mL", "l", "L", "ms", "s", "min", "hz", "Hz", "usd", "eur", "kb", "bp", "kWh",
+]
+
+/// The unit a name ends with, as in `body_mass_g`, or `""`.
+priv fn unit_in_name(name: str) -> str {
+    let words = name_words(name)
+    if words.len() < 2 { return "" }
+    let last = words[words.len() - 1]
+    for unit in UNITS { if last == unit { return unit.clone() } }
+    ""
+}
+
+/// `bodyMass_g` is `body`, `Mass`, `g`.
+pub fn name_words(name: str) -> Vec<str> {
+    let words: Vec<str> = []
+    let word = ""
+    let after_lower = false
+    for c in name.chars() {
+        let gap = c == '_' || c == '-' || c == '.' || c == ' '
+        if (gap || (after_lower && c >= 'A' && c <= 'Z')) && word.len() > 0 { words.push(std.mem.take(mut word)) }
+        if !gap { std.text.push_char(mut word, std.text.Char(c)) }
+        after_lower = c >= 'a' && c <= 'z'
+    }
+    if word.len() > 0 { words.push(move word) }
+    words
+}
+
+/// A column as people write it: `body_mass_g` is `Body mass (g)`, and `GDP` stays `GDP`.
+pub fn title_for(name: str, unit: str) -> str {
+    let words = name_words(name)
+    if words.len() > 1 && words[words.len() - 1] == unit { words.truncate(words.len() - 1) }
+    for i in 0..words.len() {
+        let bytes: [u8] = words[i]
+        let acronym = bytes.len() > 1 && std.text.is_ascii_upper(bytes[1])
+        if !acronym { words[i] = std.text.ascii_lower_str(words[i]) }
+    }
+    let title = ""
+    for c in std.text.join(words, " ").chars() {
+        let first = title.len() == 0 && c >= 'a' && c <= 'z'
+        std.text.push_char(mut title, std.text.Char(if first { c - 32 } else { c }))
+    }
+    if unit.len() > 0 { "$title ($unit)" } else { title }
+}
