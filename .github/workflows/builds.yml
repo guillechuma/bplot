@@ -1,0 +1,37 @@
+name: builds
+
+# Slower and rarely broken by a change to the charts: the optimized program with the examples in its help, and
+# the viewer. Start it by hand before a release: gh workflow run builds
+on:
+  push:
+    paths: ["view/**", "tools/**", "**/package.blood", "package.lock", ".github/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: builds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bplot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: blood pkg fetch
+      - run: blood build --release bplot_cli.main -o target/bplot
+      - run: python3 tools/test_help.py
+  viewer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: tools/view.sh test

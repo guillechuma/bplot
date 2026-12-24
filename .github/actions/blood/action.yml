@@ -1,0 +1,16 @@
+name: Install Blood
+description: Puts a pinned version of Blood on the PATH
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        # To upgrade, copy the checksum of linux-x86_64 from SHA256SUMS.txt in Blood's release.
+        VERSION: 0.0.22
+        SHA256: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
+      run: |
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" "https://github.com/anomalyco/blood/releases/download/v$VERSION/blood-$VERSION-linux-x86_64.tar.gz"
+        echo "$SHA256  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c
+        mkdir "$RUNNER_TEMP/blood"
+        tar xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+        echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
