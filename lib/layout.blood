@@ -86,6 +86,8 @@ priv struct Placed {
     cut: Vec<u64>
     /// Which of `labels` didn't fit.
     cut_titles: Vec<str>
+    /// Names and titles in the legend that didn't fit.
+    cut_names: Vec<str>
     /// For each layer, the words in a chosen color that is hard to see, and whether they are in a bar or tile.
     faint: Vec<Vec<bool>>
 }
@@ -327,6 +329,7 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     let f = Frame { xs: [x_scales[if free_x { i } else { 0 }].clone() for i in 0..grid.count], ys: [y_scales[if free_y { i } else { 0 }].clone() for i in 0..grid.count], panels, width, height, look }
     let placed = draw_layers(spec, b, art, f, bars_up, bars_flat, mut shapes)
     placed.squeezed = every > 1 || (for s in f.xs { for t in s.ticks { if t.label == "" { break } } else { continue }; break true } else { false })
+    placed.cut_names = legend.cut.clone()
     let across_page = width - 2.0 * MARGIN
     for (name, words, size, weight, room) in [
         ("title", labels.title.clone(), TITLE, font.Weight.Semibold, across_page), ("subtitle", labels.subtitle.clone(), SUBTITLE, .Regular, across_page)

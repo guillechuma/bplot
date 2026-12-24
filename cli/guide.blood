@@ -23,7 +23,8 @@ priv const QUICK: str = """
 
 bplot turns a CSV or TSV file and a small JSON spec into a PNG, SVG or PDF.
 
-From the repository root, try this with the sample sales data, or substitute your file and columns:
+This page is also `bplot guide quick`. To try it, put your own file and columns in place of the sample
+sales data, which is in bplot's repository:
 
     bplot describe examples/sales.csv --rows 3
     bplot draw examples/sales.csv --geom bar --x product --y revenue --stat sum --save-spec plot.json -o plot.png
@@ -94,6 +95,7 @@ priv const CHARTS: str = """
 | A period or a stretch of an axis | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
 | A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}`, or a date such as `"x": "2025-09-15"`. `"dashed": true` works too |
 | A plan or a forecast beside real numbers | `line`, with `"scales": {"color": {"dashed": ["Plan"]}}` |
+| A forecast that continues a line | a second `line` with `"set": {"dashed": true}` and a column that is empty before it. See the recipe `forecast` |
 | Values on bars or tiles, or the medians of boxes | `text` after them, with nothing else |
 | Totals of stacked bars | `text` after `bar`, with `"stat": "sum", "set": {"color": "ink"}` |
 | Names on points | `text` after `point`, with `aes.label` |
@@ -114,7 +116,7 @@ priv const STATS: str = """
   sets a constant color ignores `aes.color`, so it isn't split.
 - **Bars** stack by default. `"position": "dodge"` puts them side by side. They always start at zero.
 - **Words** go past the end of a bar, or above a point. `aes.label` changes the words, not the place.
-  Rows with an empty label get none. Labels that are the same along a whole line go to its end. To choose the place, set `side` to `above`, `below`, `left`, `right` or `center`.
+  Rows with an empty label get none. Labels that are the same along a whole line go to its end. A missing value leaves a gap in a line. To choose the place, set `side` to `above`, `below`, `left`, `right` or `center`.
 - **Two sides**, as in a population pyramid: make one side negative in `query`, and add
   `"scales": {"x": {"signs": false}}` to hide the minus signs.
 - **Boxes** hold the middle half of the values, with a line at the median. The whiskers reach the last value
@@ -161,8 +163,10 @@ priv const STYLE: str = """
   the braces, as in Python: `{,}` adds commas, `{.2f}` keeps two decimals, `{.0%}` shows 0.15 as 15%, `{.1s}` shows
   1500000 as 1.5M, and `{+.1f}` adds plus signs. Without one, numbers get the decimals they need.
 - **Print:** `"size": "85mm"` is a width on paper with a height that fits, and `["85mm", "60mm"]` sets both. `cm` and
-  `in` work too. Axis text is then 7 points and titles are larger, so don't shrink the figure afterwards. Write it as
-  `.pdf`, or as `.png` with 300 pixels per inch. `"theme": "print"` suits most journals.
+  `in` work too. Axis text is then 7 points and titles are larger, so don't shrink the figure afterwards. The figure fills
+  the page, so for a page with margins, subtract them. Write it as `.pdf`, or as `.png` with 300 pixels per inch.
+  More than 5,000 marks become one picture inside a PDF, with the axes and text still sharp and editable.
+  `"theme": "print"` suits most journals.
 - **Dates** in a spec are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`. Files can also
   have `25/12/2024`, and semicolons with decimal commas. `describe` says how it read them, and a `query`
   gets the dates year first and the numbers with points.
@@ -295,7 +299,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 35] = [
+pub const RECIPES: [Recipe; 36] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -495,6 +499,18 @@ pub const RECIPES: [Recipe; 35] = [
   "scales": {"color": {"dashed": ["Even pace"], "values": {"Even pace": "#6b7280"}}},
   "labels": {"title": "Visits ran behind an even pace, and caught up in December", "x": "", "y": "Visits in all three cities"},
   "legend": "none"
+}"## }
+    Recipe { name: "forecast", about: "Real numbers that go on as a dashed forecast, with the last real one in both so that the lines join", spec: r##"{
+  "data": "visits.csv",
+  "query": "WITH m AS (SELECT substr(day, 1, 7) AS month, city, avg(visits) AS visits FROM data GROUP BY 1, 2) SELECT month, city, CASE WHEN month <= '2024-10' THEN visits END AS real, CASE WHEN month >= '2024-10' THEN visits END AS forecast FROM m",
+  "aes": {"x": "month", "color": "city"},
+  "layers": [
+    {"geom": "band", "set": {"x": ["2024-10-01", "2024-12-01"], "label": "Forecast"}},
+    {"geom": "line", "aes": {"y": "real"}},
+    {"geom": "line", "aes": {"y": "forecast"}, "set": {"dashed": true}},
+    {"geom": "text", "aes": {"y": "forecast", "label": "city"}}
+  ],
+  "labels": {"title": "Visits should keep growing in every city", "x": "", "y": "Mean visits"}
 }"## }
     Recipe { name: "own-scales", about: "Panels with a scale each, for numbers in different units", spec: r##"{
   "data": "penguins.csv",

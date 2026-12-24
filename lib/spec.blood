@@ -948,6 +948,12 @@ priv fn mm_of(text: str) -> Option<f64> {
     .None
 }
 
+/// `mm` in the unit that `other` uses.
+fn length_like(other: str, mm: f64) -> str {
+    for (unit, each) in LENGTHS { if other.ends_with(unit) { return "${short((mm / each * 100.0).round() / 100.0)}$unit" } }
+    "${short(mm)}mm"
+}
+
 fn pixels_of(w: f64, h: f64) -> std.json.Value { std.json.Value.parse("[$w,$h]") ?? .Null }
 
 /// How large a plot is in scene units, and what one is on paper. The height is missing if only a width was given.

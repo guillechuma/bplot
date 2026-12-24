@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="'OpenMono Nerd', 'OpenMono', monospace">
+<title>Visits should keep growing in every city</title>
+<rect width="720" height="480" fill="#ffffff"/>
+<text x="20" y="34.4" font-size="18" font-weight="700" fill="#1f2937">Visits should keep growing in every city</text>
+<line x1="74.6" y1="383.55" x2="674.76" y2="383.55" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="387.69" font-size="12" text-anchor="end" fill="#5b6573">120</text>
+<line x1="74.6" y1="314.3" x2="674.76" y2="314.3" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="318.44" font-size="12" text-anchor="end" fill="#5b6573">140</text>
+<line x1="74.6" y1="245.04" x2="674.76" y2="245.04" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="249.18" font-size="12" text-anchor="end" fill="#5b6573">160</text>
+<line x1="74.6" y1="175.79" x2="674.76" y2="175.79" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="179.93" font-size="12" text-anchor="end" fill="#5b6573">180</text>
+<line x1="74.6" y1="106.53" x2="674.76" y2="106.53" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="110.67" font-size="12" text-anchor="end" fill="#5b6573">200</text>
+<line x1="159.47" y1="54" x2="159.47" y2="444" stroke="#e8eaee" stroke-width="1"/>
+<text x="159.47" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Apr 2024</text>
+<line x1="343.36" y1="54" x2="343.36" y2="444" stroke="#e8eaee" stroke-width="1"/>
+<text x="343.36" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Jul</text>
+<line x1="529.27" y1="54" x2="529.27" y2="444" stroke="#e8eaee" stroke-width="1"/>
+<text x="529.27" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Oct</text>
+<line x1="74.6" y1="444" x2="674.76" y2="444" stroke="#9aa3af" stroke-width="1"/>
+<text x="374.68" y="458" font-size="13" text-anchor="middle" fill="#1f2937"></text>
+<text x="30.4" y="249" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 249)" fill="#1f2937">Mean visits</text>
+<rect x="529.27" y="54" width="123.27" height="390" fill="#4b5563" fill-opacity="0.15"/>
+<polyline points="96.83,249.49 159.47,235.23 220.09,298.14 282.74,299.29 343.36,206.38 406,183.29 468.65,249.08 529.27,272.74" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#0072b2" stroke-width="2"/>
+<polyline points="96.83,429.56 159.47,391.05 220.09,425.68 282.74,416.45 343.36,272.05 406,216.76 468.65,279.67 529.27,258.32" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#e69f00" stroke-width="2"/>
+<polyline points="96.83,326.66 159.47,297.56 220.09,374.32 282.74,344.88 343.36,245.62 406,205.8 468.65,241 529.27,256.01" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#009e73" stroke-width="2"/>
+<polyline points="529.27,272.74 591.91,191.37 652.53,141.16" fill="none" stroke-linejoin="round" stroke-dasharray="8 6" stroke="#0072b2" stroke-width="2"/>
+<polyline points="529.27,258.32 591.91,147.51 652.53,68.44" fill="none" stroke-linejoin="round" stroke-dasharray="8 6" stroke="#e69f00" stroke-width="2"/>
+<polyline points="529.27,256.01 591.91,166.55 652.53,90.61" fill="none" stroke-linejoin="round" stroke-dasharray="8 6" stroke="#009e73" stroke-width="2"/>
+<text x="660.53" y="72.58" font-size="12" fill="#956700">Lima</text>
+<text x="660.53" y="94.75" font-size="12" fill="#008661">Oslo</text>
+<text x="660.53" y="145.3" font-size="12" fill="#0072b2">Cairo</text>
+<rect x="559.1" y="54.72" width="63.6" height="14.28" fill="#ffffff" fill-opacity="0.8"/>
+<text x="562.1" y="66" font-size="12" fill="#4b5563">Forecast</text>
+</svg>

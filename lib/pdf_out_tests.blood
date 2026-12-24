@@ -55,7 +55,7 @@ test "sizes on paper set the size of every kind of file" {
 
 test "a width on paper gets a height that fits" {
     let p = plot_of(r#"{"data":"d","aes":{"x":"a","y":"b"},"layers":[{"geom":"point"}],"size":"9 cm"}"#, "a,b\n1,2\n2,3\n")?
-    assert std.json.encode(p.report.size) == r#"["9 cm","60mm"]"# && std.json.encode(p.resolved).contains(r#""size":["9 cm","60mm"]"#)
+    assert std.json.encode(p.report.size) == r#"["9 cm","6cm"]"# && std.json.encode(p.resolved).contains(r#""size":["9 cm","6cm"]"#)
 }
 
 test "sizes that can't be are refused" {

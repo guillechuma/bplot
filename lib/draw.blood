@@ -2,12 +2,14 @@
 namespace bplot
 
 priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bars_flat: bool, mut shapes: Vec<Shape>) -> Placed {
-    let out = Placed { xs: f.xs.clone(), ys: f.ys.clone(), hidden: [], squeezed: false, unsaid: [], cut: [], cut_titles: [], faint: [] }
+    let out = Placed { xs: f.xs.clone(), ys: f.ys.clone(), hidden: [], squeezed: false, unsaid: [], cut: [], cut_titles: [], cut_names: [], faint: [] }
     let boxes: Vec<Panel> = []
     // Where ranges are. Words avoid them if there is another place.
     let bars: Vec<Panel> = []
     // Names of rules go on top of everything, or a line could run through them.
     let labels: Vec<Shape> = []
+    let tags: Vec<Tag> = []
+    let under_all = shapes.len()
     let last_bar: Option<u64> = for i in 0..spec.layers.len() { let k = spec.layers.len() - 1 - i; if spec.layers[k].geom is .Bar { break .Some(k) } } else { .None }
     for i in 0..spec.layers.len() {
         let layer = spec.layers[i].clone()
@@ -40,8 +42,8 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 }
             }
             .Density | .Trend => cut = draw_curves(art.palette, art.marks[i], f, layer, constant, mut shapes)
-            .Band => cut = draw_band(b, layer, f, constant ?? f.look.rule, mut shapes, mut labels)
-            .Rule => cut = draw_rule(b, layer, f, faded(constant ?? f.look.rule, opacity), mut shapes, mut labels)
+            .Band => cut = draw_band(b, layer, f, constant ?? f.look.rule, mut shapes, mut tags)
+            .Rule => cut = draw_rule(b, layer, f, faded(constant ?? f.look.rule, opacity), mut shapes, mut tags)
             .Text => {
                 let own_color = if layer.aes is .Some(a) { a.color is .Some(_) } else { false }
                 let note = layer.set.x is .Some(_) && layer.set.y is .Some(_)
@@ -71,6 +73,14 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
         out.unsaid.push(move unsaid)
         out.cut.push(cut)
         out.faint.push(move faint)
+    }
+    // Names of rules and bands look for a free place, so everything else has to be there.
+    if tags.len() > 0 {
+        let marks = pieces(shapes[under_all..shapes.len()])
+        for t in tags {
+            let (x, y) = free_spot(t, labels, marks)
+            push_label(x, y, t.label, t.color, f.look.paper, mut labels)
+        }
     }
     for l in move labels { shapes.push(move l) }
     out
@@ -448,7 +458,7 @@ priv fn draw_curves(palette: Palette, m: Marks, f: Frame, layer: Layer, constant
 // ---- Rules and bands
 
 /// Shades a stretch of an axis in every panel. Returns 1 when all of it is outside the axis.
-priv fn draw_band(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<Shape>, mut labels: Vec<Shape>) -> u64 {
+priv fn draw_band(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<Shape>, mut tags: Vec<Tag>) -> u64 {
     let label = layer.set.label.clone() ?? ""
     let wide = font.text_width(label, TICK, .Regular)
     let fill = faded(color, layer.set.opacity ?? 0.15)
@@ -460,9 +470,9 @@ priv fn draw_band(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<
             let (a, z) = (p.x + p.w * s.share(from), p.x + p.w * s.share(to))
             let (left, right) = (a.min(z), a.max(z).max(a.min(z) + 1.0))
             shapes.push(.Rect { x: left, y: p.y, w: right - left, h: p.h, fill })
-            // The words go inside if they fit, and beside the band otherwise.
-            let at = if wide + 12.0 <= right - left { (left + right - wide) / 2.0 } else if right + 6.0 + wide <= p.x + p.w { right + 6.0 } else { left - 6.0 - wide }
-            if label != "" { push_label(at, p.y + TICK, label, f.look.legible(color), f.look.paper, mut labels) }
+            // The words go beside a band that is much narrower, and over its middle otherwise.
+            let at = if wide <= 2.0 * (right - left) && wide <= p.w { ((left + right - wide) / 2.0).max(p.x).min(p.x + p.w - wide) } else if right + 6.0 + wide <= p.x + p.w { right + 6.0 } else { left - 6.0 - wide }
+            if label != "" { tags.push(Tag { spots: [(at, p.y + TICK), (at, p.y + p.h - 8.0)], wide, label: label.clone(), color: f.look.legible(color) }) }
         }
     }
     if band_ends(layer.set.y, b.y, b.columns) is .Some(ends) {
@@ -473,14 +483,14 @@ priv fn draw_band(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<
             let (a, z) = (p.y + p.h * s.depth(from), p.y + p.h * s.depth(to))
             let (top, tall) = (a.min(z), (a - z).abs().max(1.0))
             shapes.push(.Rect { x: p.x, y: top, w: p.w, h: tall, fill })
-            if label != "" { push_label(p.x + p.w - 6.0 - wide, top + TICK + 2.0, label, f.look.legible(color), f.look.paper, mut labels) }
+            if label != "" { tags.push(Tag { spots: [(p.x + p.w - 6.0 - wide, top + TICK + 2.0), (p.x + 6.0, top + TICK + 2.0)], wide, label: label.clone(), color: f.look.legible(color) }) }
         }
     }
     0
 }
 
 /// Draws a straight line across every panel. Returns 1 when its place is outside the axis.
-priv fn draw_rule(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<Shape>, mut labels: Vec<Shape>) -> u64 {
+priv fn draw_rule(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<Shape>, mut tags: Vec<Tag>) -> u64 {
     let width = layer.set.size ?? 1.5
     let (x, y) = (constant_place(layer.set.x, b.x, b.columns), constant_place(layer.set.y, b.y, b.columns))
     let upright = y.is_nan()
@@ -499,8 +509,7 @@ priv fn draw_rule(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<
                 if at + 6.0 + wide <= p.x + p.w { spots.push((at + 6.0, y)) }
                 if at - 6.0 - wide >= p.x || spots.len() == 0 { spots.push((at - 6.0 - wide, y)) }
             }
-            let (x, y) = free_spot(spots, wide, labels)
-            if label != "" { push_label(x, y, label, color, f.look.paper, mut labels) }
+            if label != "" { tags.push(Tag { spots: move spots, wide, label: label.clone(), color }) }
         } else {
             let at = p.y + p.h * f.ys[i].depth(y)
             shapes.push(if layer.set.dashed ?? false { .Dashes { points: [(p.x, at), (p.x + p.w, at)], width, color } } else { .Line { x1: p.x, y1: at, x2: p.x + p.w, y2: at, width, color } })
@@ -513,25 +522,75 @@ priv fn draw_rule(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<
                 spots.push((x, if above { over } else { under }))
                 if above && under + 4.0 <= p.y + p.h { spots.push((x, under)) }
             }
-            let (x, y) = free_spot(spots, wide, labels)
-            if label != "" { push_label(x, y, label, color, f.look.paper, mut labels) }
+            if label != "" { tags.push(Tag { spots: move spots, wide, label: label.clone(), color }) }
         }
     }
     0
 }
 
-/// Places to try along a line, when labels of other lines are in the way.
+/// Places to try along a line, when marks or other labels are in the way.
 priv const LABEL_ROWS: u64 = 6
 
-/// The first spot where a label covers no other label, or the first of all.
-priv fn free_spot(spots: Vec<(f64, f64)>, wide: f64, labels: Vec<Shape>) -> (f64, f64) {
-    let tall = TICK * font.CAP_HEIGHT
-    for (x, y) in spots {
-        let mine = Panel { x: x - 3.0, y: y - tall - 3.0, w: wide + 6.0, h: tall + 6.0 }
-        let covers = for l in labels { if l is .Rect { x: a, y: b, w, h, .. } { if touching(mine, Panel { x: a, y: b, w, h }) { break true } } } else { false }
-        if !covers { return (x, y) }
+/// The name of a rule or a band, and the places it can go.
+priv struct Tag {
+    spots: Vec<(f64, f64)>
+    wide: f64
+    label: str
+    color: u32
+}
+
+/// A straight piece of a mark, and how bad it is to cover it.
+@derive(Copy)
+priv struct Piece { x1: f64, y1: f64, x2: f64, y2: f64, cost: f64 }
+
+/// Beyond this many pieces, looking at a part of them is enough.
+priv const MOST_PIECES: u64 = 20000
+
+/// The lines, points and words among `shapes`. Labels can go over bars and shaded areas.
+priv fn pieces(shapes: [Shape]) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for s in shapes {
+        match s {
+            .Line { x1, y1, x2, y2, .. } => out.push(Piece { x1, y1, x2, y2, cost: 1.0 })
+            .Path { points, .. } | .Dashes { points, .. } => for k in 1..points.len() { out.push(Piece { x1: points[k - 1].0, y1: points[k - 1].1, x2: points[k].0, y2: points[k].1, cost: 1.0 }) }
+            .Circle { x, y, r, .. } => out.push(Piece { x1: x - r, y1: y, x2: x + r, y2: y, cost: 1.0 })
+            .Text { x, y, text, size, weight, align, angle, .. } => if angle == 0.0 {
+                let wide = font.text_width(text, size, weight)
+                let from = match align { .Start => x, .Middle => x - wide / 2.0, .End => x - wide }
+                for up in [0.0f64, size * font.CAP_HEIGHT] { out.push(Piece { x1: from, y1: y - up, x2: from + wide, y2: y - up, cost: 10.0 }) }
+            }
+            _ => {}
+        }
     }
-    spots[0]
+    let step = out.len() / MOST_PIECES + 1
+    if step == 1 { out } else { [out[k] for k in 0..out.len() if k % step == 0] }
+}
+
+/// Whether a straight line runs through a box.
+priv fn crosses(l: Piece, p: Panel) -> bool {
+    let (from, to): (f64, f64) = (0.0, 1.0)
+    for (start, step, lo, hi) in [(l.x1, l.x2 - l.x1, p.x, p.x + p.w), (l.y1, l.y2 - l.y1, p.y, p.y + p.h)] {
+        if step == 0.0 { if start < lo || start > hi { return false }; continue }
+        let (a, z) = ((lo - start) / step, (hi - start) / step)
+        from = from.max(a.min(z))
+        to = to.min(a.max(z))
+    }
+    from <= to
+}
+
+/// The first of the spots that cover the least. Covering another label is worst.
+priv fn free_spot(t: Tag, labels: Vec<Shape>, marks: Vec<Piece>) -> (f64, f64) {
+    let tall = TICK * font.CAP_HEIGHT
+    let (best, least): ((f64, f64), f64) = (t.spots[0], std.f64.INFINITY)
+    for (x, y) in t.spots {
+        let mine = Panel { x: x - 3.0, y: y - tall - 3.0, w: t.wide + 6.0, h: tall + 6.0 }
+        let cost: f64 = 0.0
+        for l in labels { if l is .Rect { x: a, y: b, w, h, .. } { if touching(mine, Panel { x: a, y: b, w, h }) { cost += 1000000.0 } } }
+        for m in marks { if crosses(m, mine) { cost += m.cost } }
+        if cost == 0.0 { return (x, y) }
+        if cost < least { least = cost; best = (x, y) }
+    }
+    best
 }
 
 /// Words on a pale background, so they can be read on top of marks.

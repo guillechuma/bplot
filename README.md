@@ -6,7 +6,7 @@ Written in [Blood](https://github.com/anomalyco/blood).
 
 ![Visits in three cities over time, with a target at 200](examples/lines.png)
 
-[See the spec](examples/lines.json) · [Browse all 35 examples](examples/README.md) · [Build from source](#building)
+[See the spec](examples/lines.json) · [Browse all 36 examples](examples/README.md) · [Build from source](#building)
 
 ## Make your first chart
 

@@ -332,7 +332,8 @@ priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { b
 }
 
 priv fn save(path: str, bytes: Vec<u8>, at: str) needs { std.sys.Fs } fails { bplot.Problems } {
-    try { std.sys.Fs.write(path, bytes)? } catch {
+    // `write` keeps the permissions of a file that is there, but makes new ones that only their owner can read.
+    try { if std.sys.Fs.exists(path)? { std.sys.Fs.write(path, bytes)? } else { std.sys.Fs.write_atomic(path, bytes)? } } catch {
         _ => fail only(bplot.Problem { code: "cannot_write", at: at.clone(), message: "can't write `$path`", suggest: "check that the folder exists and is writable" })
     }
 }

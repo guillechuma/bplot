@@ -18,7 +18,7 @@ beside these specs: their paths are relative to the JSON file.
 
 ### Follow changes over time
 
-[lines](lines.png) ([spec](lines.json)) · [named-lines](named-lines.png) ([spec](named-lines.json)) · [highlight](highlight.png) ([spec](highlight.json)) · [dark](dark.png) ([spec](dark.json)) · [months](months.png) ([spec](months.json)) · [durations](durations.png) ([spec](durations.json)) · [schedule](schedule.png) ([spec](schedule.json))
+[lines](lines.png) ([spec](lines.json)) · [forecast](forecast.png) ([spec](forecast.json)) · [named-lines](named-lines.png) ([spec](named-lines.json)) · [highlight](highlight.png) ([spec](highlight.json)) · [dark](dark.png) ([spec](dark.json)) · [months](months.png) ([spec](months.json)) · [durations](durations.png) ([spec](durations.json)) · [schedule](schedule.png) ([spec](schedule.json))
 
 ### Combine or split data
 

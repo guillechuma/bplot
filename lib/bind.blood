@@ -149,19 +149,24 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
     }
 }
 
-/// Whether text layer `i` keeps the plot's own places and words, so it belongs to the layer before it.
-priv fn follows(layer: Layer) -> bool {
-    let moved = if layer.aes is .Some(a) { a.x is .Some(_) || a.y is .Some(_) } else { false }
-    layer.geom is .Text && layer.stat is .None && layer.position is .None && !moved && layer.set.x is .None && layer.set.y is .None
+/// Whether a layer has a place of its own, instead of the plot's.
+priv fn moved(layer: Layer) -> bool { if layer.aes is .Some(a) { a.x is .Some(_) || a.y is .Some(_) } else { false } }
+
+/// Whether a text layer could belong to the layer before it. One with places of its own has to say what
+/// its words are, or they are its values.
+priv fn follows(layer: Layer, words: bool) -> bool {
+    layer.geom is .Text && layer.stat is .None && layer.position is .None && layer.set.x is .None && layer.set.y is .None && (!moved(layer) || words && layer.set.side is .None)
 }
 
 /// The line that text names, if it has no words of its own or one label for each line. Bars and tiles
 /// come first, because their text shows values.
 priv fn Binder.named_line(k: Binder, spec: Spec, layers: Vec<Uses>, i: u64, grid: Grid) -> Option<u64> {
-    if !follows(spec.layers[i]) || spec.layers[i].set.label is .Some(_) { return .None }
+    let own = moved(spec.layers[i])
+    if !follows(spec.layers[i], layers[i].label is .Some(_)) || spec.layers[i].set.label is .Some(_) { return .None }
     let found: Option<u64> = .None
     for j in 0..i {
         if spec.layers[j].geom is .Bar | .Tile { return .None }
+        if own && (layers[j].x != layers[i].x || layers[j].y != layers[i].y) { continue }
         if spec.layers[j].geom is .Line | .Trend && (layers[j].color is .Some(_) || layers[j].group is .Some(_)) { found = .Some(j) }
     }
     if layers[i].label is .Some(c) { if found is .Some(j) { if !k.one_label_each(layers[j], c, grid) { return .None } } }
@@ -382,7 +387,7 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
     }
     let wordless = layer.geom is .Text && u.label is .None && layer.set.label is .None
     // Text after tiles goes in them. Without words of its own, it shows their values.
-    if (wordless && layer.stat is .None) || follows(layer) { for j in 0..i { if spec.layers[j].geom is .Tile { return false } } }
+    if (wordless && layer.stat is .None) || follows(layer, false) { for j in 0..i { if spec.layers[j].geom is .Tile { return false } } }
     if wordless && layer.stat is .Some(_) && layer.position is .None {
         // Values worked out for bars go where the bars end.
         for j in 0..i { if spec.layers[j].geom is .Bar { layer.position = spec.layers[j].position } }
@@ -415,7 +420,7 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
         layer.stat = .Some(.Median)
         layer.position = .Some(.Dodge)
     }
-    if !wordless && follows(layer) {
+    if !wordless && follows(layer, false) {
         // Words of its own go where the values of bars would go.
         for j in 0..i { if spec.layers[j].geom is .Bar && spec.layers[j].stat is .Some(.Identity) { layer.position = spec.layers[j].position } }
     }
