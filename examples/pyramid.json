@@ -1,0 +1,23 @@
+{
+  "data": "penguins.csv",
+  "query": "SELECT species, sex, CASE sex WHEN 'male' THEN -count(*) ELSE count(*) END AS penguins FROM data WHERE sex IS NOT NULL GROUP BY 1, 2",
+  "aes": {
+    "x": "penguins",
+    "y": "species",
+    "color": "sex"
+  },
+  "layers": [
+    {
+      "geom": "bar"
+    },
+    {
+      "geom": "text"
+    }
+  ],
+  "scales": {
+    "x": {
+      "signs": false
+    }
+  },
+  "legend": "top"
+}

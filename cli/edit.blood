@@ -12,6 +12,18 @@ priv enum Step {
 /// The text of `spec` after each change, such as `legend=top`. Everything else stays as it was. Fails
 /// when the result isn't a correct spec.
 priv fn edited(spec: str, changes: Vec<str>) -> str fails { bplot.Problems } {
+    let out = with_changes(spec, changes, [])?
+    let problems = try { let _ = bplot.Spec.parse(out)?; return out } catch { bplot.Problems { list } => list }
+    // `labels.x=2025` can only mean the text, because a title is never a number.
+    let texts: Vec<str> = [p.at.clone() for p in problems if p.message == "this must be text"]
+    if texts.len() == 0 { fail bplot.Problems { list: problems } }
+    let again = with_changes(spec, changes, texts)?
+    let _ = bplot.Spec.parse(again)?
+    again
+}
+
+/// Applies the changes without checking the result. Values at the paths in `texts` are text.
+priv fn with_changes(spec: str, changes: Vec<str>, texts: Vec<str>) -> str fails { bplot.Problems } {
     let now = try { std.json.Value.parse(spec)? } catch {
         b => fail only(bplot.Problem { code: "bad_json", message: b.format_in(spec) })
     }
@@ -20,13 +32,12 @@ priv fn edited(spec: str, changes: Vec<str>) -> str fails { bplot.Problems } {
         let path = change[0..split].clone()
         let text = change[split + 1..change.len()].clone()
         // Text doesn't need quotes. No value at all removes the key.
-        let written = std.json.Value.parse(text) ?? std.json.Value.Str { value: text.clone() }
+        let words = std.json.Value.Str { value: text.clone() }
+        let written = if texts.contains(path) { words } else { std.json.Value.parse(text) ?? words }
         let value: Option<str> = if text == "" { .None } else { .Some(std.json.encode(written)) }
         now = std.json.Value.parse(changed(.Some(now), steps_of(path)?, 0, value, path)?) ?? return spec.clone()
     }
-    let out = std.json.encode_pretty(now)
-    let _ = bplot.Spec.parse(out)?
-    out
+    std.json.encode_pretty(now)
 }
 
 priv fn steps_of(path: str) -> Vec<Step> fails { bplot.Problems } {
@@ -106,7 +117,7 @@ priv fn changed_item(node: Option<std.json.Value>, steps: Vec<Step>, from: u64, 
             let count = items.len()
             let want = at ?? count
             if want > count || (want == count && at is .Some(_)) {
-                fail only(bplot.Problem { code: "bad_path", at: path.clone(), message: "there are only $count here, counted from 0", suggest: "[+] adds one at the end" })
+                fail only(bplot.Problem { code: "bad_path", at: path.clone(), message: if count == 0 { "this list is empty" } else { "this list has $count ${if count == 1 { "item" } else { "items" }}, and the last one is [${count - 1}]" }, suggest: "[+] adds one at the end" })
             }
             for i in 0..count {
                 if i != want { parts.push(std.json.encode(items[i])); continue }

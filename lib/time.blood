@@ -147,6 +147,20 @@ priv fn time_ticks(lo: f64, hi: f64, most: u64) -> Vec<Tick> {
     ticks
 }
 
+priv fn chosen_time_ticks(places: Vec<f64>) -> Vec<Tick> {
+    let ticks: Vec<Tick> = []
+    let before = std.f64.NAN
+    let days = for x in places { if x % DAY != 0.0 { break false } } else { true }
+    let months = days && (for x in places { if date_at(x).day.to_u64() != 1 { break false } } else { true })
+    let years = months && places.len() > 1 && (for x in places { if month_of(x) % 12 != 0 { break false } } else { true })
+    for at in places {
+        let new_day = before.is_nan() || (at / DAY).floor() != (before / DAY).floor()
+        ticks.push(Tick { value: at, label: if years { "${date_at(at).year}" } else if months { month_label(at, before) } else if days { day_label(at, before) } else { clock_label(at, if new_day { std.f64.NAN } else { before }, HOUR) } })
+        before = at
+    }
+    ticks
+}
+
 /// Only the first label, and the first one in each year, say the year.
 priv fn month_label(at: f64, before: f64) -> str {
     let d = date_at(at)

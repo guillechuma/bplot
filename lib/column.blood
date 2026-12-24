@@ -255,6 +255,8 @@ priv fn mostly(t: Table, at: u64, read: |[u8]| -> f64) -> bool {
     known > 0 && good.to_f64() >= MOST * known.to_f64()
 }
 
+priv const YEAR_WORDS: [str; 6] = ["year", "jahr", "año", "ano", "année", "anno"]
+
 priv fn guess_meaning(t: Table, at: u64) -> Meaning {
     let words = [std.text.ascii_lower_str(w) for w in name_words(t.names[at])]
     let whole = true
@@ -281,7 +283,7 @@ priv fn guess_meaning(t: Table, at: u64) -> Meaning {
         if mostly(t, at, { cell => read_named(cell, WEEKDAY_NAMES.to_vec()) }) { return .Weekday }
         return .Category
     }
-    if whole && words.contains("year") && lo >= 1000.0 && hi < 3000.0 { return .Year }
+    if whole && (for w in words { if YEAR_WORDS.to_vec().contains(w) { break true } } else { false }) && lo >= 1000.0 && hi < 3000.0 { return .Year }
     if whole && words.contains("month") && lo >= 1.0 && hi <= 12.0 { return .Month }
     if whole && words.contains("id") { return .Id }
     if whole && words.contains("rank") && lo >= 1.0 { return .Rank }

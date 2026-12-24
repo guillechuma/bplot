@@ -31,7 +31,7 @@ bplot turns a CSV or TSV file and a small JSON spec into a PNG or SVG.
 
 To change a spec, edit the file, or use `bplot edit plot.json labels.title="New title" legend=top -w`.
 The paths are the ones errors use, such as `layers[0].set.size=3`. `layers[+]={"geom": "text"}` adds a
-layer, and `legend=` removes a key.
+layer, and `legend=` removes a key. For an empty title, quote it twice: `'labels.x=""'`.
 
 If something is wrong, nothing is drawn. Every error has `at` (where), `message` and often `suggest`
 (what to write instead). Fix them all, then run it again.
@@ -52,11 +52,14 @@ Add `--spec` to print the JSON those flags stand for.
 |---|---|
 | How two numbers relate | `point` |
 | Change over time or in order | `line` |
+| The name of each line at its end, instead of a legend | `text` after `line`, with nothing else |
 | An amount for each name | `bar`, with long names on `y` |
 | How many rows each name has | `bar` with only `x` or only `y` |
 | Parts of a whole | `bar` with `color` and `"position": "fill"` |
 | How one number is spread | `histogram` with only `x` |
 | A number for each name, every row | `point` with the names on `x` or `y` |
+| The median or mean of each name, over its rows | `dash` after `point`, with `"stat": "median"` |
+| A period or a range | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
 | A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}` |
 | Values on bars or tiles | `text` after them, with nothing else |
 | Totals of stacked bars | `text` after `bar`, with `"stat": "sum", "set": {"color": "#1f2937"}` |
@@ -72,19 +75,27 @@ Add `--spec` to print the JSON those flags stand for.
 - **Colors split bars and lines.** Use `group` to split lines without coloring them. A layer that
   sets a constant color ignores `aes.color`, so it isn't split.
 - **Bars** stack by default. `"position": "dodge"` puts them side by side. They always start at zero.
+- **Words** go past the end of a bar, or above a point. `aes.label` changes the words, not the place.
+  Rows with an empty label get none. To choose the place, set `side` to `above`, `below`, `left`, `right` or `center`.
+- **Two sides**, as in a population pyramid: make one side negative in `query`, and add
+  `"scales": {"x": {"signs": false}}` to hide the minus signs.
 - **Tiles** count rows unless `color` has a number column. With several rows for a tile, set `stat`.
   A tile without rows stays empty.
 - **Points beside names** are spread out a little so they don't cover each other, unless the plot has a
   `line`. `"position": "identity"` keeps them in line.
 - **Order of names:** first appearance, which also decides their colors. `"scales": {"y": {"sort": "descending"}}` puts the largest
   first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
+  On `y`, the first name is at the top.
 - **Meanings** are guessed from names and values, and listed under `guesses`. Correct them in `fields`:
   `{"zip": "category", "load": "fraction"}`. `delta` centers colors on zero. `rank` puts 1 at the top.
   A date column marked `month` or `weekday` is grouped by it, with all years together.
 - **Units:** `{"mass": {"type": "number", "unit": "kg"}}` adds the unit to the axis title. A title you
   write in `labels` is used as it is.
-- **Dates** are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`.
-- **Long titles, sizes, margins and ticks** are handled for you. Leave out `size` unless asked.
+- **Dates** in a spec are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`. Files can also
+  have `25/12/2024`, and semicolons with decimal commas. `describe` says how it read them, and a `query`
+  gets the dates year first and the numbers with points.
+- **Long titles, sizes, margins and ticks** are handled for you. Leave out `size` unless asked. For labels at
+  chosen places, use `"scales": {"x": {"ticks": [0, 2, 4, 8, 12]}}`. An empty title, `"x": ""`, leaves no space.
 - bplot plots tidy data: one row for each thing, one column for each kind of value. Join, filter and
   reshape with your own tools or with `query`.
 
@@ -99,10 +110,11 @@ the table `data`. To use several, name them:
     "layers": [{"geom": "line"}]}
 
 - `bplot describe plot.json` lists what the query returns. For one file, so does
-  `bplot describe data.csv --query "SELECT ..."`. `draw` takes `--query` too.
+  `bplot describe data.csv --query "SELECT ..."`. `--rows 10` shows the first rows as well.
 - The report's `tables` has the rows in each file, and `rows.read` has the rows returned. Compare them
   to notice a join that lost or repeated rows.
 - Empty cells and words such as `NA` are `NULL`. Dates are text, so `strftime('%Y-%m', day)` works.
+  Compare them with text that is written the same way: `2024-03-01 14:00` and `2024-03-01T14:00` differ.
 - Dividing whole numbers drops the rest: `7/2` is 3. Write `7.0/2` or `1.0 * a / b`.
 - To turn columns into rows, stack them: `SELECT gene, 'before' AS stage, before AS level FROM data
   UNION ALL SELECT gene, 'after', after FROM data`.
@@ -121,7 +133,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 15] = [
+pub const RECIPES: [Recipe; 18] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -174,6 +186,32 @@ pub const RECIPES: [Recipe; 15] = [
   "layers": [{"geom": "point"}, {"geom": "text"}],
   "scales": {"x": {"type": "log"}},
   "legend": "bottom"
+}"## }
+    Recipe { name: "named-lines", about: "Lines with their names instead of a legend, and a shaded period", spec: r##"{
+  "data": "visits.csv",
+  "aes": {"x": "day", "y": "visits", "color": "city"},
+  "layers": [
+    {"geom": "band", "set": {"x": ["2024-10-01", "2024-11-01"], "label": "Campaign"}},
+    {"geom": "line"},
+    {"geom": "text"}
+  ],
+  "labels": {"x": ""}
+}"## }
+    Recipe { name: "medians", about: "Every row, with a line at the median of each name", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "species", "y": "body_mass_g", "color": "species"},
+  "layers": [
+    {"geom": "point", "set": {"opacity": 0.5}},
+    {"geom": "dash", "stat": "median", "set": {"color": "#1f2937"}}
+  ]
+}"## }
+    Recipe { name: "pyramid", about: "Two sides, without minus signs", spec: r##"{
+  "data": "penguins.csv",
+  "query": "SELECT species, sex, CASE sex WHEN 'male' THEN -count(*) ELSE count(*) END AS penguins FROM data WHERE sex IS NOT NULL GROUP BY 1, 2",
+  "aes": {"x": "penguins", "y": "species", "color": "sex"},
+  "layers": [{"geom": "bar"}, {"geom": "text"}],
+  "scales": {"x": {"signs": false}},
+  "legend": "top"
 }"## }
     Recipe { name: "means", about: "Every row, with the mean on top", spec: r##"{
   "data": "penguins.csv",
@@ -263,7 +301,7 @@ priv fn keys_text() -> str {
     }
     parts.push("## What goes with what\n\n| Geom | `aes` | `set` | `stat` | `position` |\n|---|---|---|---|---|")
     let rows: Vec<str> = []
-    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile)] {
+    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile), ("dash", .Dash), ("band", .Band)] {
         let stats: Vec<str> = [bplot.name_of(s) for s in geom.stats()]
         let positions: Vec<str> = [bplot.name_of(p) for p in geom.positions()]
         rows.push("| `$name` | ${bplot.listed(geom.channels())} | ${bplot.listed(geom.settings())} | ${bplot.listed(stats)} | ${bplot.listed(positions)} |")

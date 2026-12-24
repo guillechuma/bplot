@@ -36,20 +36,20 @@
 <circle cx="401.59" cy="76.94" r="2.42" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
 <circle cx="112.27" cy="266.9" r="2.76" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
 <circle cx="559.3" cy="56.34" r="3.54" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<text x="676.59" y="43.33" font-size="12" text-anchor="middle" fill="#1f2937">Norway</text>
-<text x="272.62" y="105.46" font-size="12" text-anchor="middle" fill="#1f2937">Peru</text>
-<text x="203.35" y="168.09" font-size="12" text-anchor="middle" fill="#1f2937">Egypt</text>
-<text x="547.73" y="25.95" font-size="12" text-anchor="middle" fill="#1f2937">Japan</text>
-<text x="105.63" y="177.8" font-size="12" text-anchor="middle" fill="#1f2937">India</text>
-<text x="316.97" y="123.17" font-size="12" text-anchor="middle" fill="#1f2937">Brazil</text>
-<text x="91.42" y="230.9" font-size="12" text-anchor="middle" fill="#1f2937">Kenya</text>
-<text x="507.27" y="41.08" font-size="12" text-anchor="middle" fill="#1f2937">Spain</text>
-<text x="372.5" y="88.55" font-size="12" text-anchor="middle" fill="#1f2937">China</text>
-<text x="91.42" y="361.19" font-size="12" text-anchor="middle" fill="#1f2937">Nigeria</text>
-<text x="651.93" y="119.6" font-size="12" text-anchor="middle" fill="#1f2937">USA</text>
-<text x="401.59" y="71.52" font-size="12" text-anchor="middle" fill="#1f2937">Chile</text>
-<text x="112.27" y="261.13" font-size="12" text-anchor="middle" fill="#1f2937">Ghana</text>
-<text x="559.3" y="49.8" font-size="12" text-anchor="middle" fill="#1f2937">France</text>
+<text x="676.59" y="42.33" font-size="12" text-anchor="middle" fill="#1f2937">Norway</text>
+<text x="272.62" y="104.46" font-size="12" text-anchor="middle" fill="#1f2937">Peru</text>
+<text x="203.35" y="167.09" font-size="12" text-anchor="middle" fill="#1f2937">Egypt</text>
+<text x="547.73" y="24.95" font-size="12" text-anchor="middle" fill="#1f2937">Japan</text>
+<text x="105.63" y="176.8" font-size="12" text-anchor="middle" fill="#1f2937">India</text>
+<text x="316.97" y="122.17" font-size="12" text-anchor="middle" fill="#1f2937">Brazil</text>
+<text x="91.42" y="229.9" font-size="12" text-anchor="middle" fill="#1f2937">Kenya</text>
+<text x="507.27" y="40.08" font-size="12" text-anchor="middle" fill="#1f2937">Spain</text>
+<text x="372.5" y="87.55" font-size="12" text-anchor="middle" fill="#1f2937">China</text>
+<text x="91.42" y="360.19" font-size="12" text-anchor="middle" fill="#1f2937">Nigeria</text>
+<text x="651.93" y="118.6" font-size="12" text-anchor="middle" fill="#1f2937">USA</text>
+<text x="401.59" y="70.52" font-size="12" text-anchor="middle" fill="#1f2937">Chile</text>
+<text x="112.27" y="260.13" font-size="12" text-anchor="middle" fill="#1f2937">Ghana</text>
+<text x="559.3" y="48.8" font-size="12" text-anchor="middle" fill="#1f2937">France</text>
 <text x="20" y="450.9" font-size="13" font-weight="600" fill="#1f2937">Region</text>
 <circle cx="84.57" cy="446.17" r="5" fill="#0072b2"/>
 <text x="97.57" y="450.53" font-size="12" fill="#1f2937">Europe</text>

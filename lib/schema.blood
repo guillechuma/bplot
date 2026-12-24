@@ -15,6 +15,8 @@ pub enum KeyType {
     Names { names: Vec<str> }
     /// A constant place on an axis.
     Place
+    /// Constant places on an axis.
+    Places
     /// The two ends of a scale.
     Ends
     Size
@@ -77,9 +79,10 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("color", .Color, "A color, such as `#0072b2` or `steelblue`")
             key("size", .Number { lo: 0.5, hi: 100.0 }, "Pixels: a point's diameter, a line's width or a text's height")
             key("opacity", .Number { lo: 0.0, hi: 1.0 }, "From 0 to 1")
-            key("x", .Place, "A place on the x axis, for `rule` and `text`")
-            key("y", .Place, "A place on the y axis, for `rule` and `text`")
-            key("label", .Text, "Words, for `rule` and `text`")
+            key("x", .Place, "A place on the x axis, for `rule` and `text`. For `band`, both ends: `[10, 20]`")
+            key("y", .Place, "The same for the y axis")
+            key("label", .Text, "Words, for `rule`, `band` and `text`")
+            key("side", .Names { names: cli.Value.choices<WordSide>() }, "Where `text` goes, seen from what it labels. Chosen to fit if left out")
         ]
         "field" => [
             key("type", .Names { names: cli.Value.choices<Meaning>() }, "What the column means")
@@ -96,6 +99,8 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("domain", .Ends, "The two ends, smaller first. Dates are text: `[\"2024-01-01\", \"2024-12-31\"]`")
             key("reverse", .Bool, "Swap the two ends")
             key("sort", .Names { names: cli.Value.choices<Sort>() }, "Order names by their value on the other axis")
+            key("ticks", .Places, "Where the labels go, such as `[0, 2, 4, 8]` or `[\"2024-01-01\", \"2024-07-01\"]`. Round numbers if left out")
+            key("signs", .Bool, "`false` hides minus and plus signs, for plots with two sides such as a population pyramid")
         ]
         "color_scale" => [
             key("type", .Names { names: ["linear", "log"] }, "For a number column")
@@ -146,7 +151,8 @@ priv fn key_schema(k: Key) -> str {
         .Number { lo, hi } => "{\"type\":\"number\",\"minimum\":$lo${if hi.is_finite() { ",\"maximum\":$hi" } else { "" }},$about}"
         .Whole { lo, hi } => "{\"type\":\"integer\",\"minimum\":$lo,\"maximum\":$hi,$about}"
         .Names { names } => "{\"enum\":${std.json.encode(names)},$about}"
-        .Place => "{\"type\":[\"number\",\"string\"],$about}"
+        .Place => "{\"anyOf\":[$place,{\"type\":\"array\",\"items\":$place,\"minItems\":2,\"maxItems\":2}],$about}"
+        .Places => "{\"type\":\"array\",\"items\":$place,\"minItems\":1,$about}"
         .Ends => "{\"type\":\"array\",\"items\":$place,\"minItems\":2,\"maxItems\":2,$about}"
         .Size => "{\"anyOf\":[{\"enum\":[\"small\",\"medium\",\"wide\"]},{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}],$about}"
         .Part { part } => object_schema(part, "$about,")

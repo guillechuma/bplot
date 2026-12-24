@@ -130,3 +130,42 @@ test "names that are numbers go in order, and given levels win" {
     let given = t.column(0, Field { meaning: .Some(.Ordered), levels: ["10", "8"] })
     assert given.levels == ["10", "8"] && given.strays == ["9"]
 }
+
+test "semicolons bring decimal commas" {
+    let t = table_of("Jahr;Kohle;Ort;Code\n2000;1.151,5;Ulm, Nord;1,2,3\n2001;-2,25;Bonn;4\n")?
+    assert t.names == ["Jahr", "Kohle", "Ort", "Code"]
+    assert t.text(0, 1) == "1151.5" && t.text(1, 1) == "-2.25"
+    assert t.text(0, 2) == "Ulm, Nord" && t.text(0, 3) == "1,2,3"
+    assert t.notes.len() == 1 && t.notes[0].message.contains("`Kohle`") && !t.notes[0].message.contains("`Ort`")
+    assert t.column(0, Field.new(.None)).meaning is .Year
+    // In a file with commas between fields, a comma inside one stays.
+    assert table_of("a,b\n\"1,5\",2\n")?.text(0, 0) == "1,5"
+}
+
+test "numbers with points and commas" {
+    for (cell, want) in [("1,5", "1.5"), ("-1.234.567,8", "-1234567.8"), ("12", "12"), ("1.234", "1234")] { assert point_number(std.bytes.of_str(cell)) == .Some(want.clone()) }
+    for cell in ["", ",", "1,", "1,2,3", "12.34,5", "1234.567,8", "a", "1.2", "-", "1,2.3"] { assert point_number(std.bytes.of_str(cell)) is .None }
+}
+
+priv fn dates_of(cells: Vec<str>) -> (Vec<str>, str) fails { Problem } {
+    let t = table_of("d,x\n${std.text.join(["$c,0" for c in cells], "\n")}\n")?
+    ([t.text(r, 0) for r in 0..t.rows], if t.notes.len() > 0 { t.notes[0].code.clone() } else { "" })
+}
+
+test "dates with the day or month first are read when the column shows which" {
+    assert dates_of(["03/09/2024", "25/12/2024 14:30", ""])? == (["2024-09-03", "2024-12-25 14:30", ""], "read_dates")
+    assert dates_of(["3/9/2024", "12/25/2024"])? == (["2024-03-09", "2024-12-25"], "read_dates")
+    assert dates_of(["3.9.2024", "4.9.2024"])? == (["2024-09-03", "2024-09-04"], "read_dates")
+    assert dates_of(["03/09/2024", "04/09/2024"])? == (["03/09/2024", "04/09/2024"], "unclear_dates")
+    // Both can't be right, so nothing changes.
+    assert dates_of(["25/12/2024", "12/25/2024"])? == (["25/12/2024", "12/25/2024"], "")
+    assert dates_of(["25/12/2024", "soon"])? == (["25/12/2024", "soon"], "")
+}
+
+test "short cells are never mistaken for dates" (seed: u64, mut random: std.Tape) {
+    let cell = ""
+    let parts = ["1", "12", "2024", "/", ".", "-", " ", "x", "31"]
+    for _ in 0..random.pick(9) { cell.push(parts[random.pick(parts.len())]) }
+    let t = table_of("d;x\n$cell;0\n")?
+    if t.rows == 1 && t.text(0, 0) != cell { assert t.notes.len() == 1 }
+}

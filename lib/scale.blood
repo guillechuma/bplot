@@ -68,6 +68,20 @@ pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
     Scale { kind: r.kind, lo, hi, reversed: r.reversed, ticks: move ticks }
 }
 
+/// Ticks at chosen places.
+pub fn chosen_ticks(places: Vec<f64>, meaning: Meaning, times: bool) -> Vec<Tick> {
+    let at = places.clone()
+    std.slice.sort_f64(mut at)
+    at.dedup()
+    if times { return chosen_time_ticks(at) }
+    let shown = if meaning is .Fraction { 100.0 } else { 1.0 }
+    let decimals: u8 = 0
+    for x in at { decimals = std.num.max(decimals, step_decimals(x * shown)) }
+    let labels = [number_label(x * shown, decimals, meaning) for x in at]
+    match_commas(mut labels)
+    [Tick { value: at[i], label: labels[i].clone() } for i in 0..at.len()]
+}
+
 /// Writes `5000` as `5,000` when another number in the list has a comma. On its own, a number with
 /// four digits has none, because it could be a year.
 priv fn match_commas(mut labels: Vec<str>) {
@@ -204,6 +218,7 @@ priv fn power_label(power: i64) -> str {
 
 /// Decimals needed to write multiples of `step` exactly.
 priv fn step_decimals(step: f64) -> u8 {
+    if step == 0.0 { return 0 }
     let scaled = step
     for decimals in 0..10 {
         if (scaled - scaled.round()).abs() < 0.0001 * scaled.abs() { return decimals.to_u8() }

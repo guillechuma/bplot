@@ -96,6 +96,8 @@ pub struct ColumnReport {
     @std.Json(omit_empty) pub distinct: Option<u64> = .None
     /// The first few different values.
     @std.Json(omit_empty) pub values: Vec<str>
+    /// How many more different values there are.
+    @std.Json(omit_empty) pub more: Option<u64> = .None
 }
 
 @derive(Eq, Show, std.Json)
@@ -103,6 +105,10 @@ pub struct Description {
     pub ok: bool = true
     pub rows: u64
     pub columns: Vec<ColumnReport>
+    /// How numbers or dates were read, when they are written in more than one way.
+    @std.Json(omit_empty) pub notes: Vec<Problem>
+    /// The first rows, when asked for.
+    @std.Json(omit_empty) pub first: Vec<Map<str, Option<str>>>
 }
 
 /// Values listed for each category.
@@ -116,12 +122,25 @@ pub fn Table.describe(t: Table) -> Description {
         let empty = c.missing == t.rows
         columns.push(ColumnReport {
             name: c.name.clone(), meaning: c.meaning, missing: c.missing, unreadable: c.unreadable
-            range: if !c.meaning.is_names() && !empty { let (lo, hi) = extent(c.values); .Some(ends_of(c.meaning, lo, hi)) } else { .None }
+            range: if !c.meaning.is_names() && !empty { .Some(t.ends_as_written(i, c)) } else { .None }
             distinct: if !c.meaning.is_names() { .None } else { .Some(c.levels.len()) }
             values: [c.levels[k].clone() for k in 0..std.num.min(SAMPLE, c.levels.len())]
+            more: if c.levels.len() > SAMPLE { .Some(c.levels.len() - SAMPLE) } else { .None }
         })
     }
-    Description { rows: t.rows, columns: move columns }
+    Description { rows: t.rows, columns: move columns, notes: t.notes.clone(), first: [] }
+}
+
+/// The ends of a column. Times look like they do in the file, because a query compares them as text.
+priv fn Table.ends_as_written(t: Table, at: u64, c: Column) -> Vec<std.json.Value> {
+    let (lo, hi) = extent(c.values)
+    if !c.meaning.is_time() { return ends_of(c.meaning, lo, hi) }
+    let (first, last): (u64, u64) = (0, 0)
+    for row in 0..t.rows {
+        if c.values[row] == lo { first = row }
+        if c.values[row] == hi { last = row }
+    }
+    [.Str { value: t.text(first, at).trim() }, .Str { value: t.text(last, at).trim() }]
 }
 
 /// Two ends as they are written in a spec: numbers, or dates as text.

@@ -23,6 +23,7 @@ pub enum Bplot {
     Describe {
         @cli.Command(positional: true, value_name: "FILE", help: "CSV or TSV file, - for standard input, or a JSON spec to see what its query returns") file: str
         @cli.Command(value_name: "SQL", help: "Describe what this SELECT returns. The file is the table `data`") query: Option<str>
+        @cli.Command(value_name: "N", help: "Also show the first N rows", default: "0") rows: u64
         @cli.Command(help: "Print JSON") json: bool
     }
     /// Check a spec against its data without drawing it.
@@ -98,10 +99,12 @@ pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
 
 priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     match args {
-        .Describe { file, query, .. } => {
+        .Describe { file, query, rows, .. } => {
             let (spec, base) = if file.ends_with(".json") { load_spec(file)? } else { (bplot.Spec.new(file), "") }
             if query is .Some(sql) { spec.query = checked(sql)? }
-            let found = load_data(spec, base)?.table.describe()
+            let table = load_data(spec, base)?.table
+            let found = table.describe()
+            found.first = table.head(rows)
             if json { std.json.encode(found) } else { describe_text(found) }
         }
         .Check { spec, resolved, .. } => {
@@ -267,6 +270,16 @@ priv fn describe_text(d: bplot.Description) -> str {
         std.text.push_pad_end(mut line, c.name, wide + 2, std.text.Char(32))
         std.text.push_pad_end(mut line, c.meaning.name(), 10, std.text.Char(32))
         lines.push("$line$what$gaps$bad")
+    }
+    for n in d.notes { lines.push(problem_text("note", n)) }
+    if d.first.len() > 0 {
+        lines.push("")
+        let names: Vec<str> = [c.name.clone() for c in d.columns]
+        lines.push(std.text.join(names, "  "))
+        for row in d.first {
+            let cells: Vec<str> = [(row.lookup(name) ?? .None) ?? "–" for name in names]
+            lines.push(std.text.join(cells, "  "))
+        }
     }
     std.text.join(lines, "\n")
 }

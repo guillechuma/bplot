@@ -1,0 +1,23 @@
+{
+  "data": "penguins.csv",
+  "aes": {
+    "x": "species",
+    "y": "body_mass_g",
+    "color": "species"
+  },
+  "layers": [
+    {
+      "geom": "point",
+      "set": {
+        "opacity": 0.5
+      }
+    },
+    {
+      "geom": "dash",
+      "stat": "median",
+      "set": {
+        "color": "#1f2937"
+      }
+    }
+  ]
+}

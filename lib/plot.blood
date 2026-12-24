@@ -12,6 +12,7 @@ pub struct Plot {
 pub fn draw(asked: Spec, move table: Table) -> Plot fails { Problems } {
     let spec = asked.clone()
     let read = table.rows
+    let read_as = table.notes.clone()
     let b = bind(mut spec, move table)?
     check_constants(spec, b)?
     let usable: Vec<UsableRows> = [usable_rows(b, i, spec.layers[i], read) for i in 0..spec.layers.len()]
@@ -39,10 +40,10 @@ pub fn draw(asked: Spec, move table: Table) -> Plot fails { Problems } {
     resolve(mut spec, b, marks)
     let art = Art { x: axis_plan(spec, b, marks, true), y: axis_plan(spec, b, marks, false), palette: palette_for(b, spec, any), sizes: sizes_for(b, any), marks: move marks }
     let (scene, placed) = compose(spec, b, art)?
-    let report = report_on(asked, spec, b, art, placed, usable, read)
+    let report = report_on(asked, spec, b, art, placed, usable, read, read_as)
     let unknown = missing_characters(scene)
     if unknown != "" {
-        report.warnings.push(Problem { code: "missing_characters", message: "the font has no $unknown, so a PNG shows a placeholder", suggest: "write it another way, or draw an SVG" })
+        report.warnings.push(Problem { code: "missing_characters", message: "the font has no $unknown, so a PNG shows an empty box or nothing there", suggest: "write it another way, or draw an SVG" })
     }
     Plot { scene: move scene, report: move report, resolved: move spec }
 }
@@ -69,6 +70,7 @@ priv fn check_constants(spec: Spec, b: Bound) fails { Problems } {
     for i in 0..spec.layers.len() {
         for (channel, value, side) in [("x", spec.layers[i].set.x.clone(), b.x), ("y", spec.layers[i].set.y.clone(), b.y)] {
             let v = value ?? continue
+            if spec.layers[i].geom is .Band && band_ends(.Some(v.clone()), side, b.columns) is .Some(_) { continue }
             if !constant_place(.Some(v.clone()), side, b.columns).is_nan() { continue }
             let levels: Vec<str> = if side.names is .Some(c) { b.columns[c].levels.clone() } else { [] }
             let want = match side.holds {
@@ -94,10 +96,10 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
     let u = b.layers[i]
     let drawn = Vec.with_capacity<u64>(rows)
     let out: Vec<Dropped> = []
-    if layer.geom is .Rule || (u.x is .None && u.y is .None) { return UsableRows { drawn: move drawn, dropped: move out } }
+    if layer.geom is .Rule | .Band || (u.x is .None && u.y is .None) { return UsableRows { drawn: move drawn, dropped: move out } }
     // The ends of a value axis don't remove rows from a sum or a line: that would change the result.
     let computed = layer.geom is .Bar || !(layer.stat is .Some(.Identity)) || layer.position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill)
-    let line = layer.geom is .Line
+    let line = layer.geom is .Line || u.ends
     for row in 0..rows {
         let (why, column) = ("", "")
         if b.grid.of(row) == b.grid.count { why = "missing"; column = b.grid.by.clone() }
@@ -105,7 +107,8 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
         if why == "" { if u.y is .Some(c) { why = reject(b.columns[c], b.y, row, line || (computed && !u.flat)); column = b.columns[c].name.clone() } }
         if why == "" { if u.size is .Some(c) { if b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
         if why == "" { if u.color is .Some(c) { if !b.columns[c].meaning.is_names() && b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
-        if why == "" { if u.label is .Some(c) { if b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
+        // An empty label is how a layer leaves out words on purpose. Bars still have to know the row.
+        if why == "" { if u.label is .Some(c) { if b.columns[c].values[row].is_nan() && !computed { continue } } }
         // A missing y leaves a gap in a line, so the line has to know about it.
         if why == "" || (line && layer.stat is .Some(.Identity) && !b.columns[u.x ?? 0].values[row].is_nan() && why.starts_with("missing")) { drawn.push(row) }
         if why == "" { continue }
@@ -147,18 +150,22 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
             if along { [marks[i].from.clone(), marks[i].to.clone()] } else { [marks[i].lo.clone(), marks[i].hi.clone()] }
         } else if is_x { [marks[i].x.clone()] } else { [marks[i].y.clone()] }
         for list in lists { for v in list { if !v.is_nan() { lo = lo.min(v); hi = hi.max(v) } } }
-        if marks[i].to.len() > 0 && along {
+        if marks[i].to.len() > 0 && along && !(spec.layers[i].geom is .Dash) {
             bars = true
             if spec.layers[i].geom is .Text && !(spec.layers[i].position is .Some(.Fill)) { words_past_bars = true }
         }
         let v = constant_place(if is_x { spec.layers[i].set.x.clone() } else { spec.layers[i].set.y.clone() }, side, b.columns)
         if !v.is_nan() { lo = lo.min(v); hi = hi.max(v) }
+        if spec.layers[i].geom is .Band && band_ends(if is_x { spec.layers[i].set.x.clone() } else { spec.layers[i].set.y.clone() }, side, b.columns) is .Some(ends) { lo = lo.min(ends.0); hi = hi.max(ends.1) }
     }
+    let axis = if is_x { spec.scales.x.clone() } else { spec.scales.y.clone() }
+    let ticks: Vec<f64> = [place_of(t, side.holds is .Times) for t in axis.ticks ?? []]
+    for t in ticks { lo = lo.min(t); hi = hi.max(t) }
     if lo > hi { lo = 0.0; hi = 1.0 }
     let fixed = false
     if side.domain is .Some(ends) { lo = ends.0; hi = ends.1; fixed = true } else if fills(spec) && bars { lo = 0.0; hi = 1.0; fixed = true }
     AxisPlan {
-        names, is_names: side.names is .Some(_)
+        names, is_names: side.names is .Some(_), ticks, signs: axis.signs ?? true
         range: Range {
             lo, hi, kind: side.kind, meaning: axis_meaning(spec, b, is_x), fixed, from_zero: bars
             headroom: if words_past_bars { if is_x { 0.07 } else { 0.03 } } else { 0.0 }, reversed: side.reversed
@@ -254,9 +261,13 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(if each <= 12 { 2.0 } else { 1.0 }) }
                 if spec.layers[i].set.opacity is .None { spec.layers[i].set.opacity = .Some(if each <= 12 { 1.0 } else if each <= 60 { 0.6 } else { 0.3 }) }
             }
-            .Bar | .Histogram | .Rule | .Text | .Tile => {}
+            .Dash => {
+                if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(3.0) }
+                if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("#1f2937") }
+            }
+            .Bar | .Histogram | .Rule | .Text | .Tile | .Band => {}
         }
-        if spec.layers[i].set.color is .None && b.layers[i].color is .None && !(spec.layers[i].geom is .Rule | .Text) { spec.layers[i].set.color = .Some("#0072b2") }
+        if spec.layers[i].set.color is .None && b.layers[i].color is .None && !(spec.layers[i].geom is .Rule | .Text | .Band) { spec.layers[i].set.color = .Some("#0072b2") }
     }
 }
 
@@ -282,7 +293,7 @@ priv fn natural_size(b: Bound) -> Vec<f64> {
 /// Worked-out values listed for each layer.
 priv const MOST_VALUES: u64 = 30
 
-priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, usable: Vec<UsableRows>, read: u64) -> Report {
+priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, usable: Vec<UsableRows>, read: u64, read_as: Vec<Problem>) -> Report {
     let scales: Vec<ScaleReport> = [axis_report("x", spec, b, placed.x, true), axis_report("y", spec, b, placed.y, false)]
     let warnings: Vec<Problem> = []
     if b.color() is .Some(at) {
@@ -319,7 +330,10 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         layer_warnings(spec, b, art.marks[i], placed, i, mut warnings)
     }
     if placed.squeezed {
-        warnings.push(Problem { code: "crowded_labels", at: "aes.x", message: "some names on the x axis were left out because they don't fit", suggest: "swap `x` and `y`, or use a wider `size`" })
+        warnings.push(Problem { code: "crowded_labels", at: "aes.x", message: "some labels on the x axis were left out because they don't fit", suggest: "swap `x` and `y`, or use a wider `size`" })
+    }
+    for name in placed.cut_titles {
+        warnings.push(Problem { code: "cut_title", at: "labels.$name", message: "this is too long for the plot, so its end was cut off", suggest: "shorten it, or use a larger `size`" })
     }
     let notes: Vec<Problem> = []
     for i in 0..spec.layers.len() {
@@ -336,6 +350,10 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
             let width = if time { "${value_label(w.width / DAY, .Number)} days wide" } else if log { "ending at ${value_label(std.f64.pow(10.0, w.width), .Number)} times its start" } else { "${value_label(w.width, .Number)} wide" }
             notes.push(Problem { code: "chose_bins", at: "layers[$i].bins", message: "${w.count} bins, each $width", suggest: "set `bins` or `bin_width` to change them" })
         }
+    }
+    for n in read_as {
+        // Notes about columns the plot doesn't use would only distract.
+        if (for c in b.columns { if n.at == "" || c.name == n.at { break true } } else { false }) { notes.push(n.clone()) }
     }
     let guesses: Vec<Guess> = [Guess { column: c.name.clone(), meaning: c.meaning } for c in b.columns if c.guessed]
     Report {
@@ -383,7 +401,7 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64) -> LayerReport {
     let layer = spec.layers[i].clone()
     let u = b.layers[i]
     let stat = layer.stat ?? .Identity
-    let out = LayerReport { geom: layer.geom, stat, marks: if layer.geom is .Rule { 1 } else { m.len() }, values: [] }
+    let out = LayerReport { geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else { m.len() }, values: [] }
     if stat is .Identity || layer.geom is .Text { return out }
     if u.tile {
         for k in 0..std.num.min(m.value.len(), MOST_VALUES) { out.values.push(Worked { panel: panel_name(b.grid, m.panel[k]), at: place_name(b, u, m, k), value: significant(m.value[k]) }) }
@@ -456,7 +474,7 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         }
     }
     if placed.cut[i] > 0 {
-        let what = match layer.geom { .Rule => "the rule is", .Bar | .Histogram => "${placed.cut[i]} bars reach", _ => "${placed.cut[i]} places on the line are" }
+        let what = match layer.geom { .Rule | .Band => "the ${name_of(layer.geom)} is", .Dash => "${placed.cut[i]} dashes are", .Bar | .Histogram => "${placed.cut[i]} bars reach", _ => "${placed.cut[i]} places on the line are" }
         warnings.push(Problem { code: "outside_domain", at: at.clone(), message: "$what outside the axes, so ${if layer.geom is .Line { "the line is cut there" } else { "not drawn" }}", suggest: "widen or remove `domain`" })
     }
     let unsaid = placed.unsaid[i].clone()

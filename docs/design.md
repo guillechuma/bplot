@@ -113,8 +113,10 @@ runs standard SQL inside `bplot`, using Blood's own SQLite engine, `bsqlite`:
 | `line` | One line per color or `group` |
 | `bar` | Always starts at zero. `position`: `stack`, `dodge` or `fill` |
 | `rule` | A reference line at a constant `x` or `y` |
-| `text` | Labels from a column, or one note from `set`. After a `bar` or `tile` with nothing else, it shows their values |
+| `text` | Labels from a column, or one note from `set`. After a `bar` or `tile` with nothing else, it shows their values. After a `line`, it names each line at its end |
 | `tile` | A heatmap: a colored cell for each pair of names. Counts rows without a `color` column |
+| `dash` | A short line at a value beside a name, for medians and targets |
+| `band` | A shaded stretch of an axis, such as a period |
 
 `set.color` on a layer means the color column doesn't apply to it, so the layer isn't split either. All
 layers share one x, y, color and size scale.
@@ -306,7 +308,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 1. One plot, end to end (done) | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
 | 2. First version (done) | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
 | 3. Data (done) | The `query` key, with one or more files |
-| 4. Agent tests | `edit` (done), and the 50 requests (10 so far), with agents looking at their PNGs, and fixes from what they show |
+| 4. Agent tests | `edit` (done), and the 50 requests (20 so far), with agents looking at their PNGs, and fixes from what they show |
 | 5. More | Boxplot, density, smoothing, Parquet, dark theme, MCP server, WebAssembly |
 
 ## Risks

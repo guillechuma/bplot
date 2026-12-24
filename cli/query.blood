@@ -20,6 +20,7 @@ priv fn run_query(sql: str, sources: Vec<Source>) -> bplot.Table needs { std.sys
     try { bplot.check_names(out.names)? } catch {
         p => fail only(bplot.Problem { code: p.code.clone(), at: "query", message: p.message.clone(), suggest: "name each column with `AS`" })
     }
+    for s in sources { for n in s.table.notes { out.notes.push(n.clone()) } }
     if out.rows == 0 { fail only(bplot.Problem { code: "no_rows", at: "query", message: "the query returned no rows", suggest: "check its `WHERE` and `JOIN` against the values `bplot describe` lists" }) }
     out
 }

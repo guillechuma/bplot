@@ -265,3 +265,75 @@ test "a label that is left out is named" {
     let p = plot_of(r#"{"data":"d","fields":{"v":"number"},"aes":{"y":"k","x":"v","color":"c"},"layers":[{"geom":"bar"},{"geom":"text"}]}"#, "k,c,v\nAda,p,1\nAda,q,900\n")?
     assert p.report.warnings.len() == 1 && p.report.warnings[0].message.contains("`1` at Ada")
 }
+
+test "text after lines names each line once, instead of a legend" {
+    let p = sales(r#""fields":{"item":"category"},"aes":{"x":"quarter","y":"n","color":"item"},"layers":[{"geom":"line","stat":"sum"},{"geom":"text"}]"#)?
+    let words = words_of(p)
+    for name in ["Pen", "Cup", "Bag"] { assert [w.clone() for w in words if w == name].len() == 1 }
+    assert p.report.warnings.len() == 0
+    let again = plot_of(std.json.encode_pretty(p.resolved), SALES)?
+    assert again.report.layers.len() == 2
+}
+
+test "names of lines never touch and stay in the picture" (seed: u64, mut random: std.Tape) {
+    let data = "x,y,who\n"
+    let n = random.pick(12) + 2
+    for i in 0..n { for x in 0..3 { data.push("$x,${random.pick(20)},name$i\n") } }
+    let p = plot_of(r#"{"data":"d","fields":{"x":"number","y":"number"},"aes":{"x":"x","y":"y","color":"who"},"layers":[{"geom":"line"},{"geom":"text"}]}"#, data)?
+    let ys: Vec<f64> = []
+    for s in p.scene.shapes { if s is .Text { text, x, y, .. } { if text.starts_with("name") { ys.push(y); assert x > 0.0 && x + 30.0 < p.scene.width } } }
+    assert ys.len() == n
+    std.slice.sort_f64(mut ys)
+    for i in 1..n { assert ys[i] - ys[i - 1] > 11.0 }
+}
+
+test "dashes show a value without starting at zero" {
+    let p = sales(r#""fields":{"n":"number"},"aes":{"x":"quarter","y":"n"},"layers":[{"geom":"point"},{"geom":"dash","stat":"median"}]"#)?
+    assert worked(p, 1) == ["Q1  5.5", "Q2  2"]
+    let flat: u64 = 0
+    for s in p.scene.shapes { if s is .Line { width, y1, y2, .. } { if width == 3.0 && y1 == y2 { flat += 1 } } }
+    assert flat == 2
+}
+
+test "bands shade a stretch of an axis" {
+    let p = sales(r##""aes":{"x":"day","y":"n"},"layers":[{"geom":"band","set":{"x":["2024-01-10","2024-02-01"],"label":"Sale"}},{"geom":"point"}]"##)?
+    assert words_of(p).contains("Sale") && p.report.warnings.len() == 0
+    assert codes(r#""aes":{"x":"day","y":"n"},"layers":[{"geom":"band","set":{"x":"2024-01-10"}},{"geom":"point"}]"#) == "wrong_type"
+    assert codes(r#""aes":{"x":"day","y":"n"},"layers":[{"geom":"band","set":{"x":[1,2]}},{"geom":"point"}]"#) == "wrong_type"
+    assert codes(r#""aes":{"x":"day","y":"n"},"layers":[{"geom":"rule","set":{"x":["2024-01-10","2024-02-01"]}},{"geom":"point"}]"#) == "wrong_type"
+    assert codes(r#""aes":{"x":"day","y":"n"},"layers":[{"geom":"band"},{"geom":"point"}]"#) == "missing_key"
+}
+
+test "ticks go where they are asked for" {
+    let p = sales(r#""fields":{"n":"number"},"aes":{"x":"n","y":"n"},"layers":[{"geom":"point"}],"scales":{"x":{"ticks":[0,2.5,7]}},"labels":{"x":"","y":""}"#)?
+    let words = words_of(p)
+    assert words.contains("0.0") || words.contains("0")
+    assert words.contains("2.5") && words.contains("7.0")
+    let dates = sales(r#""aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}],"scales":{"x":{"ticks":["2024-02-01","2024-03-01"]}}"#)?
+    assert words_of(dates).contains("Feb 2024") && words_of(dates).contains("Mar")
+    assert codes(r#""fields":{"n":"number"},"aes":{"x":"n","y":"n"},"layers":[{"geom":"point"}],"scales":{"x":{"domain":[0,5],"ticks":[9]}}"#) == "out_of_range"
+    assert codes(r#""aes":{"x":"quarter","y":"n"},"layers":[{"geom":"point"}],"scales":{"x":{"ticks":[1]}}"#) == "wrong_scale"
+}
+
+test "signs can be hidden on both axes and bars" {
+    let p = sales(r#""fields":{"n":"number"},"aes":{"x":"n","y":"note"},"layers":[{"geom":"bar"},{"geom":"text"}],"scales":{"x":{"signs":false}}"#)?
+    for w in words_of(p) { assert !w.contains("−") }
+    let signed = sales(r#""fields":{"n":"number"},"aes":{"x":"n","y":"note"},"layers":[{"geom":"bar"},{"geom":"text"}]"#)?
+    assert words_of(signed).contains("−1")
+}
+
+test "words of their own go past the end of a bar" {
+    let p = sales(r#""fields":{"n":"number"},"aes":{"x":"n","y":"note","label":"item"},"layers":[{"geom":"bar"},{"geom":"text"}]"#)?
+    let ends: Vec<f64> = []
+    for s in p.scene.shapes { if s is .Rect { x, w, .. } { ends.push(x + w) } }
+    let longest = ends[0]
+    for e in ends { longest = longest.max(e) }
+    // Cup has the largest value, so its word starts after the longest bar.
+    let after = for s in p.scene.shapes { if s is .Text { text, x, .. } { if text == "Cup" && x > longest { break true } } } else { false }
+    assert after
+}
+
+test "titles that don't fit are reported" {
+    let p = sales("\"fields\":{\"n\":\"number\"},\"aes\":{\"x\":\"n\",\"y\":\"n\"},\"layers\":[{\"geom\":\"point\"}],\"labels\":{\"y\":\"${"far too long ".repeat(12)}\"}")?
+    assert p.report.warnings.len() == 1 && p.report.warnings[0].code == "cut_title" && p.report.warnings[0].at == "labels.y"
+}

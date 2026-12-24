@@ -173,3 +173,19 @@ test "edit only writes with -w, and only a correct spec" {
         assert wrote == 0 && std.text.from_utf8_lossy(std.sys.Fs.read("s.json")?).contains(r#""legend": "none""#)
     }
 }
+
+test "edit reads a number as text where only text fits" {
+    assert after(["labels.x=2025"]).contains(r#""labels":{"x":"2025"}"#)
+    assert after([r#"labels.x="""#]).contains(r#""labels":{"x":""}"#)
+    assert after(["layers[0].set.size=big"]) == "wrong_type"
+}
+
+test "describe shows rows, and times as the file has them" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        std.sys.Fs.write("t.tsv", std.bytes.of_str("time\tms\n2025-06-02 00:05\t7\n2025-06-01 10:00\tNA\n"))?
+        let (code, out) = bplot_with(["describe", "t.tsv", "--rows", "5", "--json"])?
+        assert code == 0
+        assert out.contains(r#""range":["2025-06-01 10:00","2025-06-02 00:05"]"#)
+        assert out.contains(r#""first":[{"time":"2025-06-02 00:05","ms":"7"},{"time":"2025-06-01 10:00","ms":null}]"#)
+    }
+}

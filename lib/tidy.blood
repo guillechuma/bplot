@@ -1,0 +1,115 @@
+/// Rewrites numbers and dates that some countries write differently, so that plots and queries both
+/// understand them. Every column that changes gets a note.
+namespace bplot
+
+/// Which part of `03/09/2024` comes first.
+@derive(Copy)
+priv enum DayPlace { First, Second }
+
+pub fn Table.tidy(mut t: Table, semicolons: bool) {
+    let (commas, example): (Vec<str>, str) = ([], "")
+    for at in 0..t.names.len() {
+        let first: Option<u64> = for row in 0..t.rows { if !t.is_missing(row, at) { break .Some(row) } } else { .None }
+        let row = first ?? continue
+        if split_date(t.raw(row, at)) is .Some(_) { t.tidy_dates(at) } else if semicolons {
+            let found = t.tidy_numbers(at) ?? continue
+            commas.push(t.names[at].clone())
+            if example == "" { example = move found }
+        }
+    }
+    if commas.len() > 0 { t.notes.push(Problem { code: "decimal_commas", message: "commas in ${listed(commas)} are read as decimal points, so $example" }) }
+}
+
+/// Replaces the text of a cell.
+priv fn Table.put(mut t: Table, row: u64, at: u64, text: str) {
+    let start = t.data.len()
+    t.data.push_bytes(text)
+    t.fields[row * t.names.len() + at] = csv.FieldSpan { start, end: t.data.len(), quoting: .Plain }
+}
+
+/// Files with semicolons between fields usually have decimal commas, as in `1.234,5`. Returns an
+/// example of what changed.
+priv fn Table.tidy_numbers(mut t: Table, at: u64) -> Option<str> {
+    let known: u64 = 0
+    let good: u64 = 0
+    let example = ""
+    for row in 0..t.rows {
+        if t.is_missing(row, at) { continue }
+        known += 1
+        if point_number(t.raw(row, at)) is .Some(text) {
+            good += 1
+            if example == "" && t.text(row, at).contains(",") { example = "`${t.text(row, at).trim()}` is $text" }
+        }
+    }
+    if example == "" || good.to_f64() < MOST * known.to_f64() { return .None }
+    for row in 0..t.rows {
+        if t.is_missing(row, at) { continue }
+        let text = point_number(t.raw(row, at)) ?? continue
+        t.put(row, at, text)
+    }
+    .Some(example)
+}
+
+/// `1.234,5` as `1234.5`. Points have to split the digits in threes.
+priv fn point_number(cell: [u8]) -> Option<str> {
+    let out: Vec<u8> = []
+    let digits: u64 = 0
+    let grouped = false
+    let after = false
+    for i in 0..cell.len() {
+        let b = cell[i]
+        if b >= '0' && b <= '9' { digits += 1; out.push(b); continue }
+        if i == 0 && (b == '-' || b == '+') { if b == '-' { out.push(b) }; continue }
+        if digits == 0 || after || (grouped && digits != 3) || (b == '.' && digits > 3) { return .None }
+        if b == ',' { after = true; out.push('.') } else if b == '.' { grouped = true } else { return .None }
+        digits = 0
+    }
+    if digits == 0 || (grouped && !after && digits != 3) { .None } else { .Some(std.text.from_utf8_lossy(out)) }
+}
+
+/// The three numbers of a date that ends with its year, and where they end.
+priv fn split_date(cell: [u8]) -> Option<(u64, u64, u64, u64)> {
+    if cell.len() < 8 { return .None }
+    let i: u64 = if cell[1] >= '0' && cell[1] <= '9' { 2 } else { 1 }
+    let mark = cell[i]
+    if mark != '/' && mark != '.' && mark != '-' { return .None }
+    let j = if cell[i + 2] == mark { i + 2 } else { i + 3 }
+    if cell.len() < j + 5 || cell[j] != mark { return .None }
+    let (a, b, year) = (digits_in(cell, 0, i)?, digits_in(cell, i + 1, j)?, digits_in(cell, j + 1, j + 5)?)
+    if cell.len() > j + 5 && cell[j + 5] != ' ' && cell[j + 5] != 'T' { return .None }
+    .Some((a, b, year, j + 5))
+}
+
+/// Writes dates such as `25/12/2024` as `2024-12-25`, if some date in the column shows whether the
+/// day or the month comes first.
+priv fn Table.tidy_dates(mut t: Table, at: u64) {
+    let (first_most, second_most): (u64, u64) = (0, 0)
+    let example: u64 = 0
+    for row in 0..t.rows {
+        if t.is_missing(row, at) { continue }
+        let (a, b, _, _) = split_date(t.raw(row, at)) ?? return
+        if (a > 12 || b > 12) && first_most <= 12 && second_most <= 12 { example = row }
+        first_most = std.num.max(first_most, a)
+        second_most = std.num.max(second_most, b)
+    }
+    let name = t.names[at].clone()
+    let cell = t.text(example, at).trim()
+    if first_most > 31 || second_most > 31 || (first_most > 12 && second_most > 12) { return }
+    // With points between the parts, the day always comes first.
+    let day_at: DayPlace = if first_most > 12 || cell.contains(".") { .First } else if second_most > 12 { .Second } else {
+        t.notes.push(Problem {
+            code: "unclear_dates", at: name.clone(), message: "`$name` has dates such as `$cell`, and nothing shows whether the day or the month comes first, so they are read as names"
+            suggest: "write them as year-month-day in a `query`: `substr(d, 7, 4) || '-' || substr(d, 4, 2) || '-' || substr(d, 1, 2)` when the day comes first"
+        })
+        return
+    }
+    for row in 0..t.rows {
+        if t.is_missing(row, at) { continue }
+        let (a, b, year, end) = split_date(t.raw(row, at)) ?? continue
+        let (day, month) = if day_at is .First { (a, b) } else { (b, a) }
+        let rest = std.text.from_utf8_lossy(t.raw(row, at)[end..t.raw(row, at).len()])
+        t.put(row, at, "${two(year / 100)}${two(year % 100)}-${two(month)}-${two(day)}$rest")
+    }
+    t.notes.push(Problem { code: "read_dates", at: name.clone(), message: "dates in `$name` are read with the ${if day_at is .First { "day" } else { "month" }} first, so `$cell` is ${t.text(example, at)}" })
+}
+

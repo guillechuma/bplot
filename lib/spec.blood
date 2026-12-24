@@ -15,6 +15,10 @@ pub enum Geom {
     Text
     /// A colored cell for each pair of names, as in a heatmap.
     Tile
+    /// A short line at a value, across the place of a name. Good for medians and targets.
+    Dash
+    /// A shaded stretch of an axis, such as a period.
+    Band
 }
 
 /// What is worked out from the rows before drawing.
@@ -42,6 +46,11 @@ pub enum Position {
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
 pub enum Sort { Ascending, Descending }
+
+/// Where words go, seen from what they label.
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum WordSide { Above, Below, Left, Right, Center }
 
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
@@ -75,10 +84,11 @@ pub struct Settings {
     /// Pixels: a point's diameter, a line's width or a text's height.
     @std.Json(omit_empty) pub size: Option<f64> = .None
     @std.Json(omit_empty) pub opacity: Option<f64> = .None
-    /// Places on the axes: a number, a date or a name.
+    /// Places on the axes: a number, a date or a name. A band has a list with two.
     @std.Json(omit_empty) pub x: Option<std.json.Value> = .None
     @std.Json(omit_empty) pub y: Option<std.json.Value> = .None
     @std.Json(omit_empty) pub label: Option<str> = .None
+    @std.Json(omit_empty) pub side: Option<WordSide> = .None
 }
 
 @derive(Eq, Show, std.Json)
@@ -104,6 +114,10 @@ pub struct Axis {
     @std.Json(omit_empty) pub domain: Option<Vec<std.json.Value>> = .None
     @std.Json(omit_empty) pub reverse: Option<bool> = .None
     @std.Json(omit_empty) pub sort: Option<Sort> = .None
+    /// Where the labels go, instead of at round numbers.
+    @std.Json(omit_empty) pub ticks: Option<Vec<std.json.Value>> = .None
+    /// Whether numbers show their minus sign, which they do unless this is false.
+    @std.Json(omit_empty) pub signs: Option<bool> = .None
 }
 
 @derive(Eq, Show, std.Json)
@@ -185,8 +199,8 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
     match g {
         .Point => ["x", "y", "color", "size"]
         .Line => ["x", "y", "color", "group"]
-        .Bar | .Histogram => ["x", "y", "color"]
-        .Rule => []
+        .Bar | .Histogram | .Dash => ["x", "y", "color"]
+        .Rule | .Band => []
         .Text => ["x", "y", "color", "label"]
         .Tile => ["x", "y", "color"]
     }
@@ -194,25 +208,28 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
 
 pub fn Geom.settings(g: Geom) -> Vec<str> {
     match g {
-        .Point | .Line => ["color", "size", "opacity"]
+        .Point | .Line | .Dash => ["color", "size", "opacity"]
         .Bar | .Histogram => ["color", "opacity"]
-        .Rule | .Text => ["color", "size", "opacity", "x", "y", "label"]
+        .Rule => ["color", "size", "opacity", "x", "y", "label"]
+        .Text => ["color", "size", "opacity", "x", "y", "label", "side"]
+        .Band => ["color", "opacity", "x", "y", "label"]
         .Tile => ["opacity"]
     }
 }
 
 pub fn Geom.stats(g: Geom) -> Vec<Stat> {
     match g {
-        .Point | .Line | .Text | .Tile => [.Identity, .Count, .Sum, .Mean, .Median]
+        .Point | .Line | .Text | .Tile | .Dash => [.Identity, .Count, .Sum, .Mean, .Median]
         .Bar | .Histogram => [.Identity, .Count, .Sum, .Mean, .Median, .Bin]
-        .Rule => [.Identity]
+        .Rule | .Band => [.Identity]
     }
 }
 
 pub fn Geom.positions(g: Geom) -> Vec<Position> {
     match g {
         .Point => [.Identity, .Jitter]
-        .Line | .Rule | .Tile => [.Identity]
+        .Line | .Rule | .Tile | .Band => [.Identity]
+        .Dash => [.Identity, .Dodge]
         .Bar | .Histogram => [.Stack, .Dodge, .Fill]
         .Text => [.Identity, .Stack, .Dodge, .Fill]
     }
@@ -295,7 +312,9 @@ priv fn instead_of(geom: str) -> str {
         "col" | "column" => "bar"
         "scatter" | "circle" | "dot" => "point"
         "pie" | "donut" | "arc" => "`bar` with `\"position\": \"fill\"` shows parts of a whole"
-        "box" | "boxplot" | "violin" => "`point` with names on one axis shows every row. Add a `point` layer with `\"stat\": \"median\"`"
+        "box" | "boxplot" | "violin" => "`point` with names on one axis shows every row, and `dash` with `\"stat\": \"median\"` adds the medians"
+        "crossbar" => "dash"
+        "span" | "ribbon" | "hspan" | "vspan" | "region" => "band"
         "density" | "hist" => "histogram"
         "area" | "path" | "step" => "line"
         "smooth" | "trend" => "`line` with `\"stat\": \"mean\"`"
@@ -355,8 +374,20 @@ priv fn Reader.whole(mut r: Reader, node: std.json.DocNode, at: str, key: str, h
 /// Reads a number, a date or a name. What it stands for depends on the column.
 priv fn Reader.place(mut r: Reader, node: std.json.DocNode, at: str, key: str) -> Option<std.json.Value> {
     let value = node.get(key)?
-    if value.is_number() || value.is_str() { return .Some(value.to_value()) }
+    if value.is_number() || value.is_str() || value.is_array() { return .Some(value.to_value()) }
     r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be a number, a date or a name" })
+    .None
+}
+
+priv fn Reader.ticks(mut r: Reader, node: std.json.DocNode, at: str) -> Option<Vec<std.json.Value>> {
+    let value = node.get("ticks")?
+    let out: Vec<std.json.Value> = []
+    if value.is_array() {
+        let items = value.elems()
+        while items.next(value) is .Some(item) { if item.is_number() || item.is_str() { out.push(item.to_value()) } }
+        if out.len() > 0 && out.len() == value.len() { return .Some(out) }
+    }
+    r.problems.push(Problem { code: "wrong_type", at: "$at.ticks", message: "this must be a list of numbers or dates", suggest: "[0, 50, 100]" })
     .None
 }
 
@@ -555,10 +586,21 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         } else if layer.bins is .Some(_) && layer.bin_width is .Some(_) {
             r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "give `bins` or `bin_width`, not both" })
         }
-        if geom is .Rule && (layer.set.x is .Some(_)) == (layer.set.y is .Some(_)) {
-            r.problems.push(Problem { code: "missing_key", at: "$at.set", message: "a rule needs either `x` or `y`", suggest: "{\"y\": 0}" })
+        r.places(layer, at)
+        if geom is .Rule | .Band && (layer.set.x is .Some(_)) == (layer.set.y is .Some(_)) {
+            r.problems.push(Problem { code: "missing_key", at: "$at.set", message: "a ${name_of(geom)} needs either `x` or `y`", suggest: if geom is .Band { "{\"x\": [10, 20]}" } else { "{\"y\": 0}" } })
         }
         spec.layers.push(move layer)
+    }
+}
+
+/// Checks that a band has two ends, and that nothing else has.
+priv fn Reader.places(mut r: Reader, layer: Layer, at: str) {
+    for (key, value) in [("x", layer.set.x.clone()), ("y", layer.set.y.clone())] {
+        let v = value ?? continue
+        let two = if v is .List { items } { items.len() == 2 && (items[0].as_str() is .Some(_)) == (items[1].as_str() is .Some(_)) } else { false }
+        if layer.geom is .Band && !two { r.problems.push(Problem { code: "wrong_type", at: "$at.set.$key", message: "a band needs both of its ends", suggest: "[10, 20]" }) }
+        if !(layer.geom is .Band) && v is .List { .. } { r.problems.push(Problem { code: "wrong_type", at: "$at.set.$key", message: "this must be one place. For a stretch of the axis, use `band`" }) }
     }
 }
 
@@ -585,13 +627,14 @@ priv fn Reader.settings(mut r: Reader, node: std.json.DocNode, at: str) -> Setti
     out.x = r.place(node, at, "x")
     out.y = r.place(node, at, "y")
     out.label = r.text(node, at, "label")
+    out.side = r.choice<WordSide>(node, at, "side")
     if out.color is .Some(name) { r.color(name, "$at.color") }
     out
 }
 
 priv fn Reader.axis(mut r: Reader, node: std.json.DocNode, at: str) -> Axis {
     if !r.object(node, at, "axis") { return Axis {} }
-    Axis { kind: r.choice<ScaleKind>(node, at, "type"), domain: r.ends(node, at), reverse: r.bool(node, at, "reverse"), sort: r.choice<Sort>(node, at, "sort") }
+    Axis { kind: r.choice<ScaleKind>(node, at, "type"), domain: r.ends(node, at), reverse: r.bool(node, at, "reverse"), sort: r.choice<Sort>(node, at, "sort"), ticks: r.ticks(node, at), signs: r.bool(node, at, "signs") }
 }
 
 priv fn Reader.color_scale(mut r: Reader, node: std.json.DocNode) -> ColorScale {

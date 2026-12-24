@@ -5,14 +5,17 @@ namespace bplot
 pub struct Table {
     pub names: Vec<str>
     pub rows: u64
+    /// What was rewritten to make sense of it. See [[Table.tidy]].
+    pub notes: Vec<Problem>
     priv data: Vec<u8>
     /// Row by row, `names.len()` fields each.
     priv fields: Vec<csv.FieldSpan>
 }
 
-/// Reads CSV, or TSV when the first line has more tabs than commas.
+/// Reads fields split by commas, tabs or semicolons, whichever the first line has most of.
 pub fn Table.parse(move data: Vec<u8>) -> Table fails { Problem } {
-    let options = if looks_tabbed(data) { csv.Options.tsv() } else { csv.Options.rfc4180() }
+    let delimiter = delimiter_of(data)
+    let options = csv.Options { delimiter }
     let cursor = csv.Cursor.new(csv.bom_len(data), 1)
     let spans: Vec<csv.FieldSpan> = []
     let names: Vec<str> = []
@@ -29,19 +32,21 @@ pub fn Table.parse(move data: Vec<u8>) -> Table fails { Problem } {
         if spans.len() != names.len() {
             fail Problem {
                 code: "uneven_row"
-                message: "line ${row.line} has ${spans.len()} fields, but the header has ${names.len()}"
-                suggest: "quote fields that contain the separator"
+                message: "line ${row.line} has ${spans.len()} fields, but the header has ${names.len()}. Fields are split by ${if delimiter == '\t' { "tabs" } else if delimiter == ';' { "semicolons" } else { "commas" }}, which the header has most of"
+                suggest: "use the same separator everywhere, and quote fields that contain it"
             }
         }
         fields.append_copy(spans)
         rows += 1
     }
-    Table { names: move names, rows, data: move data, fields: move fields }
+    let table = Table { names: move names, rows, notes: [], data: move data, fields: move fields }
+    table.tidy(delimiter == ';')
+    table
 }
 
 /// A table without rows, to fill with [[Table.push]]. Columns need different names, which
 /// [[check_names]] tells.
-pub fn Table.new(move names: Vec<str>) -> Table { Table { names: move names, rows: 0, data: [], fields: [] } }
+pub fn Table.new(move names: Vec<str>) -> Table { Table { names: move names, rows: 0, notes: [], data: [], fields: [] } }
 
 /// Adds the next cell, row by row. An empty cell is a missing value.
 pub fn Table.push(mut t: Table, cell: [u8]) {
@@ -76,14 +81,16 @@ priv fn unreadable(line: u64, why: str) -> Problem {
     Problem { code: "unreadable_data", message: "line $line: $why" }
 }
 
-priv fn looks_tabbed(data: [u8]) -> bool {
-    let tabs: u64 = 0
-    let commas: u64 = 0
+priv fn delimiter_of(data: [u8]) -> u8 {
+    let (tabs, commas, semicolons): (u64, u64, u64) = (0, 0, 0)
+    let quoted = false
     for b in data {
+        if b == '"' { quoted = !quoted }
+        if quoted { continue }
         if b == '\n' { break }
-        if b == '\t' { tabs += 1 } else if b == ',' { commas += 1 }
+        if b == '\t' { tabs += 1 } else if b == ',' { commas += 1 } else if b == ';' { semicolons += 1 }
     }
-    tabs > commas
+    if tabs > commas && tabs >= semicolons { '\t' } else if semicolons > commas { ';' } else { ',' }
 }
 
 priv fn field_text(data: [u8], span: csv.FieldSpan) -> str {
@@ -104,6 +111,17 @@ pub fn Table.find(t: Table, name: str) -> Option<u64> {
 /// The text of one cell.
 pub fn Table.text(t: Table, row: u64, column: u64) -> str {
     field_text(t.data, t.fields[row * t.names.len() + column])
+}
+
+/// The first `count` rows, each with its cells by column name.
+pub fn Table.head(t: Table, count: u64) -> Vec<Map<str, Option<str>>> {
+    let out: Vec<Map<str, Option<str>>> = []
+    for row in 0..std.num.min(count, t.rows) {
+        let cells: Map<str, Option<str>> = Map.new()
+        for c in 0..t.names.len() { cells.insert(t.names[c].clone(), if t.is_missing(row, c) { .None } else { .Some(t.text(row, c)) }) }
+        out.push(move cells)
+    }
+    out
 }
 
 /// Whether a cell is empty or a word for a missing value, such as `NA`.

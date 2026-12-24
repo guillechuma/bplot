@@ -89,7 +89,14 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     let stat = layer.stat ?? .Identity
     let position = layer.position ?? .Identity
     if u.tile { return tile_marks(b, layer, u, rows, i)? }
-    if stat is .Identity && !(layer.geom is .Bar) && !(position is .Stack | .Dodge | .Fill) { return plain_marks(b, layer, u, rows) }
+    if u.ends {
+        // Worked out like the line, and then only its last point is kept.
+        let line = spec.clone()
+        line.layers[i].geom = .Line
+        layer = line.layers[i].clone()
+    }
+    if stat is .Identity && u.ends { return last_points(b, u, plain_marks(b, layer, u, rows)) }
+    if stat is .Identity && !(layer.geom is .Bar | .Dash) && !(position is .Stack | .Dodge | .Fill) { return plain_marks(b, layer, u, rows) }
 
     let along = if u.flat { b.y.kind } else { b.x.kind }
     let place = if u.flat { u.y ?? 0 } else { u.x ?? 0 }
@@ -129,25 +136,60 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         if stat is .Identity { m.row.push(c.row) }
     }
     let at: Vec<f64> = [c.at for c in cells]
-    if layer.geom is .Bar || !(position is .Identity) || bins is .Some(_) {
+    if layer.geom is .Bar | .Dash || !(position is .Identity) || bins is .Some(_) {
         place_bars(mut m, at, along, position, u.flat, color_repeats_axis(b), i)?
     } else {
         m.x = if u.flat { m.value.clone() } else { [along.uneven(x) for x in at] }
         m.y = if u.flat { [along.uneven(x) for x in at] } else { m.value.clone() }
     }
+    if layer.geom is .Dash { m.from = m.to.clone() }
+    if u.ends { return last_points(b, u, m) }
     if layer.geom is .Text {
+        let signs = (if u.flat { spec.scales.x.signs } else { spec.scales.y.signs }) ?? true
+        let percent = if measure is .Some(c) { b.columns[c].unit == "%" && !(position is .Fill) } else { false }
         let meaning = measured_meaning(b, u, stat, position)
         let words: Vec<str> = []
         for k in 0..m.value.len() {
-            let own = if u.label is .Some(c) { if m.row.len() > 0 { label_of(b.columns[c], b.columns[c].values[m.row[k]]) } else { "" } } else { "" }
             let shown = if position is .Fill { m.to[k] - m.from[k] } else { m.value[k] }
-            words.push(if own != "" { own } else if layer.set.label is .Some(text) { text.clone() } else { value_label(shown, meaning) })
+            words.push(if u.label is .Some(c) && m.row.len() > 0 { label_of(b.columns[c], b.columns[c].values[m.row[k]]) } else if layer.set.label is .Some(text) { text.clone() } else {
+                let word = value_label(if percent { tenth(shown) } else { shown }, meaning)
+                "${if signs { word } else { unsigned(word) }}${if percent { "%" } else { "" }}"
+            })
         }
         if u.label is .None { match_commas(mut words) }
         m.words = move words
     }
     m
 }
+
+/// Keeps the last point of each line, with the line's name as its words.
+priv fn last_points(b: Bound, u: Uses, m: Marks) -> Marks {
+    let out = Marks.new()
+    let last: Option<u64> = .None
+    let named = u.group ?? u.color ?? 0
+    let groups: u64 = if u.group is .Some(g) { b.columns[g].levels.len() + 1 } else { 1 }
+    for k in 0..m.x.len() {
+        if !m.x[k].is_nan() && !m.y[k].is_nan() { last = .Some(k) }
+        let ends = k + 1 == m.x.len() || m.panel_of(k + 1) != m.panel_of(k) || m.split[k + 1] != m.split[k]
+        if !ends { continue }
+        if last is .Some(p) {
+            let level = if u.group is .Some(_) { m.split[p] % groups } else { m.split[p] }
+            out.x.push(m.x[p])
+            out.y.push(m.y[p])
+            out.panel.push(m.panel_of(p))
+            out.color.push(if m.color.len() > 0 { m.color[p] } else { std.f64.NAN })
+            out.words.push(if level < b.columns[named].levels.len() { b.columns[named].levels[level].clone() } else { "" })
+        }
+        last = .None
+    }
+    out
+}
+
+/// Percentages need no more than one decimal.
+priv fn tenth(x: f64) -> f64 { std.num.parse_f64(std.text.fmt_f64_fixed(x, 1)) ?? x }
+
+/// `−5` as `5`.
+priv fn unsigned(label: str) -> str { label.replace("−", "").replace("+", "") }
 
 /// What the numbers a layer works out stand for.
 priv fn measured_meaning(b: Bound, u: Uses, stat: Stat, position: Position) -> Meaning {
@@ -161,7 +203,7 @@ priv fn measured_meaning(b: Bound, u: Uses, stat: Stat, position: Position) -> M
 /// A value as words: a name, a date or a number.
 priv fn label_of(c: Column, x: f64) -> str {
     if x.is_nan() { return "" }
-    if c.meaning.is_names() { c.levels[x.to_u64()].clone() } else if c.meaning.is_time() { iso(x) } else { value_label(x, c.meaning) }
+    if c.meaning.is_names() { c.levels[x.to_u64()].clone() } else if c.meaning.is_time() { iso(x) } else if c.unit == "%" && !(c.meaning is .Percent | .Fraction) { "${value_label(tenth(x), c.meaning)}%" } else { value_label(x, c.meaning) }
 }
 
 /// One mark per row.
@@ -289,6 +331,19 @@ priv fn constant_place(place: Option<std.json.Value>, side: Side, columns: Vec<C
         return std.f64.NAN
     }
     place_of(v, side.holds is .Times)
+}
+
+/// Where a band starts and ends on an axis.
+priv fn band_ends(place: Option<std.json.Value>, side: Side, columns: Vec<Column>) -> Option<(f64, f64)> {
+    let v = place?
+    if v is .List { items } {
+        if items.len() != 2 { return .None }
+        let (a, b) = (constant_place(.Some(items[0].clone()), side, columns), constant_place(.Some(items[1].clone()), side, columns))
+        // A band over names covers the whole place of each.
+        let more = if side.holds is .Names { 0.5 } else { 0.0 }
+        return if a.is_nan() || b.is_nan() { .None } else { .Some((a.min(b) - more, a.max(b) + more)) }
+    }
+    .None
 }
 
 /// Numbers each combination of color and group. Rows without a color or group come last.

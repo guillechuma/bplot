@@ -2,7 +2,7 @@
 namespace bplot
 
 priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bars_flat: bool, mut shapes: Vec<Shape>) -> Placed {
-    let out = Placed { x: f.x.clone(), y: f.y.clone(), hidden: [], squeezed: false, unsaid: [], cut: [] }
+    let out = Placed { x: f.x.clone(), y: f.y.clone(), hidden: [], squeezed: false, unsaid: [], cut: [], cut_titles: [] }
     let boxes: Vec<Panel> = []
     // Names of rules go on top of everything, or a line could run through them.
     let labels: Vec<Shape> = []
@@ -21,11 +21,23 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 if last_bar == .Some(i) { draw_zero(f, bars_up, bars_flat, mut shapes) }
             }
             .Tile => draw_tiles(art.palette, art.marks[i], f, opacity, mut shapes)
+            .Dash => cut = draw_dashes(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
+            .Band => cut = draw_band(b, layer, f, constant ?? RULE, mut shapes, mut labels)
             .Rule => cut = draw_rule(b, layer, f, faded(constant ?? RULE, opacity), mut shapes, mut labels)
             .Text => {
                 let own_color = if layer.aes is .Some(a) { a.color is .Some(_) } else { false }
-                let over_points = for l in spec.layers { if l.geom is .Point { break true } } else { false }
-                unsaid = draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, over_points, b.layers[i].tile, mut boxes, mut shapes)
+                let note = layer.set.x is .Some(_) && layer.set.y is .Some(_)
+                // How far marks reach around their place, so that words can stay clear of them.
+                let reach: Option<(f64, f64)> = .None
+                let along = b.layers[i].flat || b.y.holds is .Names
+                for l in spec.layers {
+                    let own: f64 = match l.geom { .Point => (l.set.size ?? 8.0) / 2.0, .Line => 2.0, .Dash => dash_width(f, along) / 2.0, _ => continue }
+                    let (x, y) = reach ?? (0.0, 0.0)
+                    // Dashes are long one way and thin the other.
+                    let thin = if l.geom is .Dash { 2.0 } else { own }
+                    if !note { reach = .Some(if along { (x.max(thin), y.max(own)) } else { (x.max(own), y.max(thin)) }) }
+                }
+                unsaid = if b.layers[i].ends { draw_names(art.palette, art.marks[i], f, layer, constant, mut boxes, mut shapes) } else { draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, reach, b.layers[i].tile, mut boxes, mut shapes) }
             }
         }
         out.hidden.push(hidden)
@@ -232,7 +244,61 @@ priv fn draw_tiles(palette: Palette, m: Marks, f: Frame, opacity: f64, mut shape
     }
 }
 
-// ---- Rules
+// ---- Dashes
+
+/// How long dashes are at a name. Elsewhere they're as wide as bars, which is not known here.
+priv fn dash_width(f: Frame, flat: bool) -> f64 {
+    let (s, room) = if flat { (f.y.clone(), f.panels[0].h) } else { (f.x.clone(), f.panels[0].w) }
+    if s.kind is .Category { (0.7 * room / (s.hi - s.lo)).min(100.0) } else { 4.0 }
+}
+
+priv fn draw_dashes(palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool, constant: Option<u32>, mut shapes: Vec<Shape>) -> u64 {
+    // About as wide as points that are spread out around a name.
+    let s = if flat { f.y.clone() } else { f.x.clone() }
+    let slot = (if flat { f.panels[0].h } else { f.panels[0].w }) / (s.hi - s.lo)
+    let tight = if s.kind is .Category { dash_width(f, flat) / (BAR_SHARE * slot) } else { 1.0 }
+    let value = if flat { f.x.clone() } else { f.y.clone() }
+    let cut: u64 = 0
+    for i in 0..m.to.len() {
+        if !value.contains(m.to[i]) { cut += 1; continue }
+        let (x0, y0, x1, y1) = bar_box(m, i, f, flat, tight)
+        let color = constant ?? palette.of(m.color[i])
+        shapes.push(.Line { x1: x0, y1: y0, x2: x1, y2: y1, width: layer.set.size ?? 3.0, color: faded(color, layer.set.opacity ?? 1.0) })
+    }
+    cut
+}
+
+// ---- Rules and bands
+
+/// Shades a stretch of an axis in every panel. Returns 1 when all of it is outside the axis.
+priv fn draw_band(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<Shape>, mut labels: Vec<Shape>) -> u64 {
+    let label = layer.set.label.clone() ?? ""
+    let wide = font.text_width(label, TICK, .Regular)
+    let fill = faded(color, layer.set.opacity ?? 0.15)
+    if band_ends(layer.set.x, b.x, b.columns) is .Some(ends) {
+        let (from, to) = (ends.0.max(f.x.lo), ends.1.min(f.x.hi))
+        if from > to { return 1 }
+        for p in f.panels {
+            let (a, z) = (p.x + p.w * f.x.share(from), p.x + p.w * f.x.share(to))
+            let (left, right) = (a.min(z), a.max(z).max(a.min(z) + 1.0))
+            shapes.push(.Rect { x: left, y: p.y, w: right - left, h: p.h, fill })
+            // The words go inside if they fit, and beside the band otherwise.
+            let at = if wide + 12.0 <= right - left { (left + right - wide) / 2.0 } else if right + 6.0 + wide <= p.x + p.w { right + 6.0 } else { left - 6.0 - wide }
+            if label != "" { push_label(at, p.y + TICK, label, darker(color), mut labels) }
+        }
+    }
+    if band_ends(layer.set.y, b.y, b.columns) is .Some(ends) {
+        let (from, to) = (ends.0.max(f.y.lo), ends.1.min(f.y.hi))
+        if from > to { return 1 }
+        for p in f.panels {
+            let (a, z) = (p.y + p.h * f.y.depth(from), p.y + p.h * f.y.depth(to))
+            let (top, tall) = (a.min(z), (a - z).abs().max(1.0))
+            shapes.push(.Rect { x: p.x, y: top, w: p.w, h: tall, fill })
+            if label != "" { push_label(p.x + p.w - 6.0 - wide, top + TICK + 2.0, label, darker(color), mut labels) }
+        }
+    }
+    0
+}
 
 /// Draws a straight line across every panel. Returns 1 when its place is outside the axis.
 priv fn draw_rule(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<Shape>, mut labels: Vec<Shape>) -> u64 {
@@ -273,9 +339,64 @@ priv fn ink_on(fill: u32) -> u32 {
     if 0.299 * r + 0.587 * g + 0.114 * b > 150.0 { INK } else { WHITE }
 }
 
+/// The same hue, dark enough to read as words on white.
+priv fn darker(color: u32) -> u32 {
+    let (r, g, b) = ((color >> 24).to_f64(), ((color >> 16) & 255).to_f64(), ((color >> 8) & 255).to_f64())
+    let light = 0.299 * r + 0.587 * g + 0.114 * b
+    let share = if light > 115.0 { 115.0 / light } else { 1.0 }
+    ((r * share).to_u32() << 24) | ((g * share).to_u32() << 16) | ((b * share).to_u32() << 8) | (color & 255)
+}
+
+/// The center of words on one side of a box.
+priv fn beside(side: WordSide, x0: f64, y0: f64, x1: f64, y1: f64, wide: f64, tall: f64) -> (f64, f64) {
+    let (x, y) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+    match side {
+        .Above => (x, y0 - 4.0 - tall / 2.0)
+        .Below => (x, y1 + 4.0 + tall / 2.0)
+        .Left => (x0 - 5.0 - wide / 2.0, y)
+        .Right => (x1 + 5.0 + wide / 2.0, y)
+        .Center => (x, y)
+    }
+}
+
+/// Writes each line's name after its last point. Names that would touch move apart, because a line
+/// without its name can't be read. Returns the marks whose names have no place.
+priv fn draw_names(palette: Palette, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut boxes: Vec<Panel>, mut shapes: Vec<Shape>) -> Vec<u64> {
+    let size = layer.set.size ?? TICK
+    let tall = size * font.CAP_HEIGHT
+    let step = size * 1.2
+    let unsaid: Vec<u64> = []
+    for panel in 0..f.panels.len() {
+        let p = f.panels[panel]
+        let spots: Vec<(f64, f64, u64)> = []
+        for i in 0..m.words.len() {
+            if m.panel_of(i) != panel || m.words[i] == "" { continue }
+            if !f.x.contains(m.x[i]) || !f.y.contains(m.y[i]) { unsaid.push(i); continue }
+            let (x, y) = f.at(panel, m.x[i], m.y[i])
+            spots.push((x, y, i))
+        }
+        spots.sort_by({ (a: (f64, f64, u64), b: (f64, f64, u64)) -> std.Ordering => a.1.cmp(b.1) })
+        let n = spots.len()
+        for k in 1..n { if spots[k].1 < spots[k - 1].1 + step { spots[k].1 = spots[k - 1].1 + step } }
+        // What was pushed out at the bottom moves back up, and pushes the others.
+        for j in 0..n {
+            let k = n - 1 - j
+            let most = if j == 0 { p.y + p.h } else { spots[k + 1].1 - step }
+            if spots[k].1 > most { spots[k].1 = most }
+        }
+        for (x, y, i) in spots {
+            let wide = font.text_width(m.words[i], size, .Regular)
+            let color = constant ?? if palette.column is .Some(_) && !m.color[i].is_nan() { darker(palette.of(m.color[i])) } else { INK }
+            boxes.push(Panel { x: x + NAME_GAP, y: y - tall / 2.0, w: wide, h: tall })
+            shapes.push(.Text { x: x + NAME_GAP, y: y + tall / 2.0, text: m.words[i].clone(), size, weight: .Regular, align: .Start, angle: 0.0, color: faded(color, layer.set.opacity ?? 1.0) })
+        }
+    }
+    unsaid
+}
+
 /// Draws words where they don't cover other words. Returns the marks whose words were left out.
 priv fn draw_words(
-    palette: Palette, m: Marks, f: Frame, sizes: Sizes, layer: Layer, flat: bool, constant: Option<u32>, own_color: bool, over_points: bool, on_tiles: bool
+    palette: Palette, m: Marks, f: Frame, sizes: Sizes, layer: Layer, flat: bool, constant: Option<u32>, own_color: bool, reach: Option<(f64, f64)>, on_tiles: bool
     mut boxes: Vec<Panel>, mut shapes: Vec<Shape>
 ) -> Vec<u64> {
     let size = layer.set.size ?? TICK
@@ -286,26 +407,26 @@ priv fn draw_words(
     for i in 0..m.words.len() {
         if m.words[i] == "" { continue }
         let wide = font.text_width(m.words[i], size, .Regular)
-        let color = constant ?? if own_color { palette.of(m.color[i]) } else { INK }
+        let color = constant ?? if own_color { darker(palette.of(m.color[i])) } else { INK }
         // Centers to try, best first.
         let spots: Vec<(f64, f64)> = []
         if m.to.len() > 0 {
             let (x0, y0, x1, y1) = bar_box(m, i, f, flat, tight)
-            let within = layer.position is .Some(.Fill) || (layer.position is .Some(.Stack) && m.split_bars)
+            let within = layer.set.side is .None && (layer.position is .Some(.Fill) || (layer.position is .Some(.Stack) && m.split_bars))
             if within {
                 if x1 - x0 < wide + 4.0 || y1 - y0 < tall + 4.0 { unsaid.push(i); continue }
                 spots.push(((x0 + x1) / 2.0, (y0 + y1) / 2.0))
                 if constant is .None && !own_color { color = ink_on(palette.of(m.color[i])) }
-            } else if flat { spots.push((if m.to[i] >= 0.0 { x1 + 6.0 + wide / 2.0 } else { x0 - 6.0 - wide / 2.0 }, (y0 + y1) / 2.0)) }
+            } else if layer.set.side is .Some(side) { spots.push(beside(side, x0, y0, x1, y1, wide, tall)) }
+            else if flat { spots.push((if m.to[i] >= 0.0 { x1 + 6.0 + wide / 2.0 } else { x0 - 6.0 - wide / 2.0 }, (y0 + y1) / 2.0)) }
             else { spots.push(((x0 + x1) / 2.0, if m.to[i] >= 0.0 { y0 - 5.0 - tall / 2.0 } else { y1 + 5.0 + tall / 2.0 })) }
         } else {
             if m.x[i].is_nan() || m.y[i].is_nan() || !f.x.contains(m.x[i]) || !f.y.contains(m.y[i]) { unsaid.push(i); continue }
             let (x, y) = f.at(m.panel_of(i), m.x[i], m.y[i])
-            let r = if m.size.len() > 0 && !m.size[i].is_nan() { sizes.radius(m.size[i]) } else { 4.0 }
+            let (across, down) = if m.size.len() > 0 && !m.size[i].is_nan() { let r = sizes.radius(m.size[i]); (r, r) } else { reach ?? (0.0, 0.0) }
             if on_tiles && constant is .None { color = ink_on(palette.of(m.color[i])) }
-            let gap = if over_points { r + 3.0 + tall / 2.0 } else { 0.0 }
-            spots.push((x, y - gap))
-            if over_points { spots.push((x, y + gap)); spots.push((x + r + 4.0 + wide / 2.0, y)); spots.push((x - r - 4.0 - wide / 2.0, y)) }
+            let sides: Vec<WordSide> = if layer.set.side is .Some(side) { [side] } else if reach is .None { [.Center] } else if across > down { [.Right, .Left, .Above, .Below] } else { [.Above, .Below, .Right, .Left] }
+            for side in sides { spots.push(beside(side, x - across, y - down, x + across, y + down, wide, tall)) }
         }
         let found: Option<Panel> = for (x, y) in spots {
             let spot = Panel { x: x - wide / 2.0, y: y - tall / 2.0, w: wide, h: tall }

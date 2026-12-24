@@ -122,13 +122,13 @@ priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, s
         size_title: "", sizes: [], spots: [], lower: 0.0
     }
     if spec.legend is .None { return out }
-    if palette.column is .Some(c) && !color_repeats_axis(b) {
+    if palette.column is .Some(c) && !color_repeats_axis(b) && !lines_are_named(b) {
         out.title = fitted(spec.labels.color ?? "", AXIS_TITLE, .Semibold, most_width)
         let dashes = true
         for i in 0..b.layers.len() {
             if b.layers[i].color is .None { continue }
             if spec.layers[i].geom is .Bar | .Tile { out.swatch = .Box }
-            if !(spec.layers[i].geom is .Line) { dashes = false }
+            if !(spec.layers[i].geom is .Line | .Dash) && !b.layers[i].ends { dashes = false }
         }
         if dashes { out.swatch = .Dash }
         if palette.names {

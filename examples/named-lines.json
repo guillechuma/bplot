@@ -1,0 +1,29 @@
+{
+  "data": "visits.csv",
+  "aes": {
+    "x": "day",
+    "y": "visits",
+    "color": "city"
+  },
+  "layers": [
+    {
+      "geom": "band",
+      "set": {
+        "x": [
+          "2024-10-01",
+          "2024-11-01"
+        ],
+        "label": "Campaign"
+      }
+    },
+    {
+      "geom": "line"
+    },
+    {
+      "geom": "text"
+    }
+  ],
+  "labels": {
+    "x": ""
+  }
+}

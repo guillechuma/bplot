@@ -13,6 +13,8 @@ struct Uses {
     flat: bool = false
     /// Whether this is a tile, or text that shows the values of tiles.
     tile: bool = false
+    /// Whether this is text that names lines where they end.
+    ends: bool = false
 }
 
 /// Whether an axis holds names, numbers or times. All layers have to agree.
@@ -95,13 +97,22 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
     // What follows needs every column.
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
     for i in 0..layers.len() {
+        if named_line(spec, layers, i) is .Some(j) {
+            let line = layers[j]
+            layers[i] = Uses { ends: true, ..line }
+            spec.layers[i].stat = spec.layers[j].stat
+            spec.layers[i].position = .Some(.Identity)
+            continue
+        }
+        let own_stat = spec.layers[i].stat is .Some(_)
         layers[i].flat = k.settle(i, layers[i], mut spec)
         layers[i].tile = spec.layers[i].geom is .Tile
         if spec.layers[i].geom is .Text && spec.layers[i].stat is .None {
             for j in 0..i { if layers[j].tile { layers[i].tile = true; layers[i].color = layers[j].color } }
         }
-        // Text placed like bars has to be split like them, or it would label the wrong places.
-        if spec.layers[i].geom is .Text && spec.layers[i].position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill) && layers[i].color is .None && spec.layers[i].set.color is .None {
+        // Text placed like bars has to be split like them, or it would label the wrong places. With its
+        // own stat and a color of its own, it shows totals.
+        if spec.layers[i].geom is .Text && spec.layers[i].position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill) && layers[i].color is .None && (!own_stat || spec.layers[i].set.color is .None) {
             for j in 0..i { if spec.layers[j].geom is .Bar { layers[i].color = layers[j].color } }
         }
     }
@@ -116,6 +127,29 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
         (.Some(x), .Some(y)) => Bound { columns: move k.columns, layers: move layers, x, y, grid: move grid, worked: .None }
         _ => fail Problems { list: [Problem { code: "no_axes", at: "layers", message: "nothing here shows data, so the axes have no range", suggest: "add a `point`, `line` or `bar` layer" }] }
     }
+}
+
+/// Whether text layer `i` keeps the plot's own places and words, so it belongs to the layer before it.
+priv fn follows(layer: Layer) -> bool {
+    let moved = if layer.aes is .Some(a) { a.x is .Some(_) || a.y is .Some(_) } else { false }
+    layer.geom is .Text && layer.stat is .None && layer.position is .None && !moved && layer.set.x is .None && layer.set.y is .None
+}
+
+/// The line that text without words of its own names. Bars and tiles come first, because their text
+/// shows values.
+priv fn named_line(spec: Spec, layers: Vec<Uses>, i: u64) -> Option<u64> {
+    if !follows(spec.layers[i]) || layers[i].label is .Some(_) || spec.layers[i].set.label is .Some(_) { return .None }
+    let found: Option<u64> = .None
+    for j in 0..i {
+        if spec.layers[j].geom is .Bar | .Tile { return .None }
+        if spec.layers[j].geom is .Line && (layers[j].color is .Some(_) || layers[j].group is .Some(_)) { found = .Some(j) }
+    }
+    found
+}
+
+/// Whether line names already say what each color is.
+priv fn lines_are_named(b: Bound) -> bool {
+    for u in b.layers { if u.ends && u.color is .Some(_) && u.group is .None { break true } } else { false }
 }
 
 // ---- Columns
@@ -223,7 +257,7 @@ priv fn Binder.unused_channels(mut k: Binder, layers: Vec<Uses>) {
 priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
     let layer = spec.layers[i].clone()
     let at = "layers[$i]"
-    if layer.geom is .Rule {
+    if layer.geom is .Rule | .Band {
         spec.layers[i].stat = .Some(.Identity)
         spec.layers[i].position = .Some(.Identity)
         return false
@@ -247,6 +281,10 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
                 layer.bin_width = bar.bin_width
             }
         }
+    }
+    if !wordless && follows(layer) {
+        // Words of its own go where the values of bars would go.
+        for j in 0..i { if spec.layers[j].geom is .Bar && spec.layers[j].stat is .Some(.Identity) { layer.position = spec.layers[j].position } }
     }
     let both = u.x is .Some(_) && u.y is .Some(_)
     let stat = layer.stat ?? if layer.geom is .Bar && !both { .Count } else { .Identity }
@@ -417,10 +455,20 @@ priv fn Binder.side(mut k: Binder, layers: Vec<Uses>, spec: Spec, is_x: bool) ->
         if !(holds is .Names) { k.add(Problem { code: "wrong_scale", at: "$at.sort", message: "only names can be sorted, and $first holds ${holds.name()}" }) }
         else if meaning.is_ordered() { k.add(Problem { code: "wrong_scale", at: "$at.sort", message: "$first already has an order", suggest: "set its `fields` entry to `category`" }) }
     }
+    if axis.signs is .Some(_) && !(holds is .Numbers) { k.add(Problem { code: "wrong_scale", at: "$at.signs", message: "only numbers have signs, and $first holds ${holds.name()}" }) }
     let domain: Option<(f64, f64)> = .None
     if axis.domain is .Some(ends) {
         if !(holds is .Names) { domain = k.domain(ends, holds is .Times, kind, "$at.domain") }
         if domain is .Some(d) { if bars && (d.0 > 0.0 || d.1 < 0.0) { k.add(Problem { code: "out_of_range", at: "$at.domain", message: "bars start at zero, so the range has to include it", suggest: "use `point` instead of `bar`" }) } }
+    }
+    if axis.ticks is .Some(ticks) {
+        for t in ticks {
+            if holds is .Names { k.add(Problem { code: "wrong_scale", at: "$at.ticks", message: "$first holds names, and each one already has a label" }); break }
+            let x = place_of(t, holds is .Times)
+            if x.is_nan() { k.add(Problem { code: "wrong_type", at: "$at.ticks", message: "${t.encode()} isn't a ${if holds is .Times { "date" } else { "number" }}" }); break }
+            if kind is .Log && x <= 0.0 { k.add(Problem { code: "out_of_range", at: "$at.ticks", message: "a log scale only has numbers above zero" }); break }
+            if domain is .Some(d) { if x < d.0 || x > d.1 { k.add(Problem { code: "out_of_range", at: "$at.ticks", message: "${t.encode()} is outside `domain`" }); break } }
+        }
     }
     .Some(Side { holds, kind, names, domain, reversed: axis.reverse ?? (meaning is .Rank && !is_x) })
 }
