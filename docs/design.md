@@ -122,7 +122,8 @@ confirm 107. So the data can write them:
 - The report has the finished titles and the facts before rounding. `check --resolved` keeps the braces, so a spec can
   be drawn again with new data.
 - A fact that no title uses is a warning, and so are braces without `facts`. In a spec with `facts`, `{{` is a brace.
-- SQL takes a column with a few words among its numbers for text, so its `max` would be wrong. That is a warning too.
+- SQL takes a column with a few words among its numbers for text, so its `max` would be wrong. That is a warning, also
+  for a `query` that calculates with, compares or sorts by such a column.
 - Facts don't go in the label of a rule or note. Their place on the axis is a constant, so the words would move on
   with new data and the mark wouldn't.
 - The library only fills in words. The caller runs the SQL, as with `query`.

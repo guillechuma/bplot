@@ -226,6 +226,23 @@ test "a fact is one row of the files or of the query" {
     }
 }
 
+test "a query that works with a column of numbers and words is a warning" {
+    for (sql, works) in [
+        ("SELECT max(v) FROM data", true), ("SELECT avg( d.V ) FROM data d", true), ("SELECT k FROM data ORDER BY k, v DESC", true), ("SELECT v * 2 AS w FROM data", true)
+        ("SELECT * FROM data WHERE v > 5", true), ("SELECT * FROM data WHERE 5 <= v", true), ("SELECT * FROM data WHERE v BETWEEN 1 AND 5", true)
+        ("WITH t AS (SELECT v AS w FROM data) SELECT sum(w) FROM t", true), ("SELECT max(\"v\") FROM data", true)
+        ("SELECT * FROM data", false), ("SELECT k, v FROM data ORDER BY k", false), ("SELECT count(v) FROM data", false), ("SELECT v FROM data WHERE v <> '<5' AND v IS NOT NULL", false)
+        ("SELECT max(CAST(v AS REAL)) FROM data WHERE v NOT LIKE '<%'", false), ("SELECT k, max(w) FROM data GROUP BY v", false), ("SELECT 'max(v)' AS a FROM data", false)
+    ] { assert works_with(sql, "v") == works }
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str("k,v\na,9\na,10\nb,<5\nb,22\n"))?
+        for (sql, warned) in [("SELECT k, max(v) AS top FROM data GROUP BY k", true), ("SELECT k, max(CAST(v AS REAL)) AS top FROM data WHERE v <> '<5' GROUP BY k", false)] {
+            let (code, out) = bplot_with(["draw", "d.csv", "--query", sql.clone(), "--x", "k", "--y", "top", "--geom", "point"])?
+            assert code == 0 && out.contains(r#""code":"text_in_numbers","at":"query""#) == warned
+        }
+    }
+}
+
 test "facts reach the title, the report and a saved spec" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("d.csv", std.bytes.of_str("k,v,w\na,9,1\nb,10,2\nc,<5,3\n"))?
