@@ -29,15 +29,11 @@ test "with many lines, the last value of each is listed" {
     assert l.values.len() == 12 && listed_in(l)[0] == "k0 5 900" && l.more == .Some(48) && l.listed.contains("last value of each")
 }
 
-test "gaps, dates on y and lines without a color aren't listed" {
+test "gaps and dates on y aren't listed" {
     let gap = report_of(r#""aes":{"x":"t","y":"v"},"layers":[{"geom":"line"}]"#, "t,v\n1,5\n2,\n3,7\n")?
     assert listed_in(gap.layers[0]) == ["1 5", "3 7"]
     let dates = report_of(r#""aes":{"x":"t","y":"v"},"layers":[{"geom":"line"}]"#, "t,v\n1,2024-01-01\n2,2024-01-05\n")?
     assert dates.layers[0].values.len() == 0
-    let split = report_of(r#""aes":{"x":"t","y":"v","group":"k"},"layers":[{"geom":"line"}]"#, "t,k,v\n${steps(3, "a")}${steps(3, "b")}")?
-    assert split.layers[0].values.len() == 0
-    let points = report_of(r#""aes":{"x":"t","y":"v"},"layers":[{"geom":"point"}]"#, "t,v\n1,5\n2,6\n")?
-    assert points.layers[0].values.len() == 0
 }
 
 test "the same means are listed once" {
@@ -74,4 +70,60 @@ test "words outside titles stay on one line, and points with shapes aren't told 
     let same = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y","shape":"k"},"layers":[{"geom":"point"}]}"#, "x,y,k\n1,1,a\n1,1,b\n1,1,a\n2,2,b\n")?
     let advice = [w.suggest.clone() for w in same.report.warnings if w.code == "overplotting"]
     assert advice.len() == 1 && !advice[0].contains("size")
+}
+
+/// Everything about the points of a layer, in short.
+priv fn points_in(l: LayerReport) -> Vec<str> { [std.text.join([w.clone() for w in [v.panel.clone(), v.name.clone(), v.color.clone(), v.group.clone(), v.shape.clone(), v.at.clone(), value_label(v.value, .Number)] if w != ""], " ") for v in l.values] }
+
+test "lines split without a color say which one each value is from" {
+    let split = report_of(r#""aes":{"x":"t","y":"v","group":"k"},"layers":[{"geom":"line"},{"geom":"trend"}]"#, "t,k,v\n${steps(4, "a")}${steps(4, "b")}")?
+    assert points_in(split.layers[0]) == ["a 1 101", "a 2 102", "a 3 1", "a 4 104", "b 1 101", "b 2 102", "b 3 1", "b 4 104"]
+    assert split.layers[1].fits[0].group == "a" && split.layers[1].fits[1].group == "b"
+}
+
+test "a few points are listed with their names, colors, shapes and sizes" {
+    let data = "x,y,who,kind,site,n\n1,5,Ann,p,s1,10\n2,7,Bob,q,s2,20\n"
+    let r = report_of(r#""aes":{"x":"x","y":"y","color":"kind","shape":"site","size":"n","label":"who"},"layers":[{"geom":"point"},{"geom":"text"}]"#, data)?
+    assert points_in(r.layers[0]) == ["Ann p s1 1 5", "Bob q s2 2 7"] && r.layers[0].values[1].size == .Some(20.0)
+    // With names on the y axis, the value is on the other one.
+    let flat = report_of(r#""aes":{"x":"x","y":"who","color":"who"},"layers":[{"geom":"point"}]"#, data)?
+    assert points_in(flat.layers[0]) == ["Ann 1", "Bob 2"]
+}
+
+test "points on a line are listed once" {
+    let r = report_of(r#""aes":{"x":"t","y":"v","color":"k"},"layers":[{"geom":"point"},{"geom":"line"}]"#, "t,k,v\n${steps(4, "a")}")?
+    assert r.layers[0].same_values_as == .Some(1) && r.layers[0].values.len() == 0 && r.layers[1].values.len() == 4
+    // The line knows the groups, so its list says more.
+    let split = report_of(r#""aes":{"x":"t","y":"v","group":"k"},"layers":[{"geom":"line"},{"geom":"point"}]"#, "t,k,v\n${steps(4, "a")}${steps(4, "b")}")?
+    assert split.layers[1].same_values_as == .Some(0) && split.layers[0].values.len() == 8
+    let sized = report_of(r#""aes":{"x":"t","y":"v"},"layers":[{"geom":"line"},{"geom":"point","aes":{"size":"v"}}]"#, "t,k,v\n${steps(4, "a")}")?
+    assert sized.layers[1].same_values_as is .None && sized.layers[1].values.len() == 4
+}
+
+/// Forty rows where y falls as x rises for `a`, and rises for `b`.
+priv fn forty() -> str { "x,y,k\n${std.text.join(["$i,${if i % 2 == 0 { 100 - i } else { i }},${if i % 2 == 0 { "a" } else { "b" }}\n" for i in 0..40], "")}" }
+
+test "many points have a summary for each color, with their correlation" {
+    let l = report_of(r#""aes":{"x":"x","y":"y","color":"k"},"layers":[{"geom":"point"}]"#, forty())?.layers[0].clone()
+    assert l.values.len() == 0 && l.clouds.len() == 2 && l.more is .None
+    assert l.clouds[0].color == "a" && l.clouds[0].rows == 20 && l.clouds[0].r == .Some(-1.0) && l.clouds[1].r == .Some(1.0)
+    assert std.json.encode(l.clouds[0].x) == "[0.0,19.0,38.0]" && std.json.encode(l.clouds[0].y) == "[62.0,81.0,100.0]"
+    let flat = report_of(r#""aes":{"x":"x","y":"y"},"layers":[{"geom":"point"}]"#, "x,y\n${std.text.join(["$i,5\n" for i in 0..40], "")}")?.layers[0].clone()
+    assert flat.clouds.len() == 1 && flat.clouds[0].r is .None
+}
+
+test "many points beside names have quarters, once if a box shows them too" {
+    let strip = report_of(r#""aes":{"x":"k","y":"y"},"layers":[{"geom":"point"}]"#, forty())?.layers[0].clone()
+    assert strip.spreads.len() == 2 && strip.spreads[0].at == "a" && strip.spreads[0].median == 81.0 && strip.spreads[0].low == 62.0 && strip.spreads[0].high == 100.0
+    let both = report_of(r#""aes":{"x":"k","y":"y"},"layers":[{"geom":"box"},{"geom":"point"}]"#, forty())?
+    assert both.layers[1].same_values_as == .Some(0) && both.layers[1].spreads.len() == 0 && both.layers[0].spreads.len() == 2
+}
+
+test "tiles list their numbers, and many tiles the lowest and highest" {
+    let few = report_of(r#""aes":{"x":"a","y":"b","color":"v"},"layers":[{"geom":"tile"}]"#, "a,b,v\np,s,1.5\nq,s,3\np,t,\n")?
+    assert points_in(few.layers[0]) == ["p, s 1.5", "q, s 3"]
+    let rows = "a,b,v\n"
+    for i in 0..7 { for j in 0..6 { rows = "${rows}a$i,b$j,${i * 6 + j}\n" } }
+    let many = report_of(r#""aes":{"x":"a","y":"b","color":"v"},"layers":[{"geom":"tile"}]"#, rows)?.layers[0].clone()
+    assert many.values.len() == 10 && many.more == .Some(32) && many.values[0].value == 0.0 && many.values[9].value == 41.0 && many.listed.contains("lowest")
 }

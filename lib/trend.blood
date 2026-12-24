@@ -220,7 +220,7 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
             let off = t * fit.error / fit.spread.sqrt()
             m.fits.push(Fit {
                 slope_range: [significant((fit.slope - off) * steep), significant((fit.slope + off) * steep)]
-                panel: panel_name(b.grid, c.panel), color, rows: n, slope: significant(fit.slope * steep), slope_unit: unit
+                panel: panel_name(b.grid, c.panel), color, group: group_name(b, u, c.split), rows: n, slope: significant(fit.slope * steep), slope_unit: unit
                 intercept: if time { .None } else { .Some(significant(fit.y - fit.slope * fit.x)) }, r2: significant(fit.r2)
             })
         }

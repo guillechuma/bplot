@@ -1,0 +1,134 @@
+/// The numbers behind points and tiles, for the report: each one while they are few, and a summary of many.
+namespace bplot
+
+/// The first text layer that names the points of layer `i`, as the column with the names.
+priv fn names_of_points(b: Bound, spec: Spec, i: u64) -> Option<u64> {
+    let u = b.layers[i]
+    for j in 0..spec.layers.len() {
+        let v = b.layers[j]
+        if spec.layers[j].geom is .Text && v.x == u.x && v.y == u.y && v.label is .Some(c) { if v.label != u.x && v.label != u.y && v.label != u.color { return .Some(c) } }
+    }
+    .None
+}
+
+/// The points of layer `i`, which stand for `rows`.
+priv fn list_points(spec: Spec, b: Bound, i: u64, rows: Vec<u64>, mut out: LayerReport) {
+    let u = b.layers[i]
+    if b.x.holds is .Names && b.y.holds is .Names { return }
+    let flat = b.y.holds is .Names
+    let (along, measure) = if flat { (u.y ?? return, u.x ?? return) } else { (u.x ?? return, u.y ?? return) }
+    if rows.len() > MOST_VALUES {
+        if b.x.holds is .Names || flat { spreads_of_points(b, u, rows, along, measure, mut out) } else { clouds_of_points(b, u, rows, along, measure, mut out) }
+        return
+    }
+    if !b.columns[measure].meaning.is_numeric() { return }
+    let names = names_of_points(b, spec, i)
+    for r in rows {
+        let at = label_of(b.columns[along], b.columns[along].values[r])
+        let color = if u.color is .Some(c) { color_name(b, u, b.columns[c].values[r]) } else { "" }
+        out.values.push(Worked {
+            panel: panel_name(b.grid, b.grid.of(r)), at: at.clone(), name: if names is .Some(c) { label_words(b.columns[c], r) } else { "" }
+            color: if color == at { "" } else { color }, shape: shape_name(b, u, r)
+            size: if u.size is .Some(c) { .Some(significant(b.columns[c].values[r])) } else { .None }, value: significant(b.columns[measure].values[r])
+        })
+    }
+}
+
+/// What a point's shape stands for, when that isn't its color.
+priv fn shape_name(b: Bound, u: Uses, row: u64) -> str {
+    let c = u.shape ?? return ""
+    if u.shape == u.color { "" } else { label_of(b.columns[c], b.columns[c].values[row]) }
+}
+
+/// The line that a mark belongs to, when lines are split without a color.
+priv fn group_name(b: Bound, u: Uses, split: u64) -> str {
+    let c = u.group ?? return ""
+    if u.group == u.color || u.group == u.shape || !b.columns[c].meaning.is_names() { return "" }
+    let n = b.columns[c].levels.len()
+    if split % (n + 1) == n { "No value" } else { b.columns[c].levels[split % (n + 1)].clone() }
+}
+
+/// The name of a cell's color. Points with a number as their color are in one cell, so it has none.
+priv fn cell_color(b: Bound, u: Uses, c: Cell) -> str {
+    let at = u.color ?? return ""
+    if b.columns[at].meaning.is_names() { color_name(b, u, c.color) } else { "" }
+}
+
+/// Many points beside names have the same numbers as a box plot.
+priv fn spreads_of_points(b: Bound, u: Uses, rows: Vec<u64>, along: u64, measure: u64, mut out: LayerReport) {
+    if !b.columns[measure].meaning.is_numeric() { return }
+    // Shapes would need an entry each, and a box plot has none.
+    let uses = Uses { group: .None, ..u }
+    let cells = gather(b, uses, rows, [b.columns[along].values[r] for r in rows], .Some(measure), false)
+    for c in cells[0..std.num.min(cells.len(), MOST_VALUES)] {
+        let sorted = c.values.clone()
+        std.slice.sort_f64(mut sorted)
+        let at = label_of(b.columns[along], c.at)
+        let color = cell_color(b, u, c)
+        let one = spread_of(b, u, c, at, sorted, sorted[0], sorted[sorted.len() - 1], .None)
+        one.color = if color == at { "" } else { color }
+        out.spreads.push(one)
+    }
+    if cells.len() > MOST_VALUES { out.more = .Some(cells.len() - MOST_VALUES) }
+}
+
+/// Clouds listed for each layer. Each says as much as several values.
+priv const MOST_CLOUDS: u64 = 12
+
+/// One summary of many points for each panel, color and shape.
+priv fn clouds_of_points(b: Bound, u: Uses, rows: Vec<u64>, x: u64, y: u64, mut out: LayerReport) {
+    let same = Vec.filled<f64>(rows.len(), 0.0)
+    let (across, up) = (gather(b, u, rows, same, .Some(x), false), gather(b, u, rows, same, .Some(y), false))
+    for k in 0..std.num.min(across.len(), MOST_CLOUDS) {
+        let c = across[k].clone()
+        out.clouds.push(Cloud {
+            panel: panel_name(b.grid, c.panel), color: cell_color(b, u, c), shape: shape_name(b, u, c.row), rows: c.values.len()
+            x: ends_and_middle(b.columns[x], c.values), y: ends_and_middle(b.columns[y], up[k].values)
+            r: together([b.x.kind.even(v) for v in c.values], [b.y.kind.even(v) for v in up[k].values])
+        })
+    }
+    if across.len() > MOST_CLOUDS { out.more = .Some(across.len() - MOST_CLOUDS) }
+}
+
+/// The lowest value, the median and the highest one, written as in a spec.
+priv fn ends_and_middle(c: Column, values: Vec<f64>) -> Vec<std.json.Value> {
+    let sorted = values.clone()
+    std.slice.sort_f64(mut sorted)
+    let three: Vec<f64> = [if c.meaning.is_time() { v } else { significant(v) } for v in [sorted[0], quantile(sorted, 0.5), sorted[sorted.len() - 1]]]
+    [ends_of(c.meaning, v, v)[0].clone() for v in three]
+}
+
+/// The correlation (Pearson's r) of two lists, as they look on the page. None for fewer than three
+/// points, or when one side is always the same.
+priv fn together(xs: Vec<f64>, ys: Vec<f64>) -> Option<f64> {
+    let n = xs.len()
+    if n < 3 { return .None }
+    let (x_mean, y_mean) = (sum_of(xs) / n.to_f64(), sum_of(ys) / n.to_f64())
+    let (xx, yy, xy): (f64, f64, f64) = (0.0, 0.0, 0.0)
+    for i in 0..n {
+        let (dx, dy) = (xs[i] - x_mean, ys[i] - y_mean)
+        xx += dx * dx
+        yy += dy * dy
+        xy += dx * dy
+    }
+    let r = xy / xx.sqrt() / yy.sqrt()
+    if r.is_finite() { .Some((r * 1000.0).round() / 1000.0) } else { .None }
+}
+
+/// Tiles from each end of the scale, when there are too many to list.
+priv const EXTREMES: u64 = 5
+
+/// The numbers of tiles: all of a few, or else the lowest and highest.
+priv fn list_tiles(b: Bound, u: Uses, m: Marks, mut out: LayerReport) {
+    let c = u.color ?? return
+    if !b.columns[c].meaning.is_numeric() { return }
+    let order: Vec<u64> = [k for k in 0..m.value.len() if !m.value[k].is_nan()]
+    let n = order.len()
+    if n > MOST_VALUES {
+        order.sort_by({ (p: u64, q: u64) -> std.Ordering => m.value[p].cmp(m.value[q]) })
+        order = [order[k] for k in 0..n if k < EXTREMES || k >= n - EXTREMES]
+        out.listed = "the $EXTREMES lowest and the $EXTREMES highest values"
+        out.more = .Some(n - order.len())
+    }
+    for k in order { out.values.push(Worked { panel: panel_name(b.grid, m.panel_of(k)), at: place_name(b, u, m, k), value: significant(m.value[k]) }) }
+}

@@ -45,9 +45,15 @@ pub struct Worked {
     @std.Json(omit_empty) pub panel: str = ""
     /// The name, date or number it belongs to. A bin is `from – to`.
     pub at: str
+    /// What a text layer calls this point.
+    @std.Json(omit_empty) pub name: str = ""
     @std.Json(omit_empty) pub color: str = ""
+    /// The line it belongs to, when lines are split without a color.
+    @std.Json(omit_empty) pub group: str = ""
     /// When it stands for something else than the color.
     @std.Json(omit_empty) pub shape: str = ""
+    /// What the area of a point stands for.
+    @std.Json(omit_empty) pub size: Option<f64> = .None
     pub value: f64
     /// How many rows a mean or median stands for.
     @std.Json(omit_empty) pub rows: Option<u64> = .None
@@ -84,11 +90,26 @@ pub struct MeanRange {
     pub high: f64
 }
 
+/// Many points of one color, shape and panel.
+@derive(Eq, Show, std.Json)
+pub struct Cloud {
+    @std.Json(omit_empty) pub panel: str = ""
+    @std.Json(omit_empty) pub color: str = ""
+    @std.Json(omit_empty) pub shape: str = ""
+    pub rows: u64
+    /// The lowest value, the median and the highest.
+    pub x: Vec<std.json.Value>
+    pub y: Vec<std.json.Value>
+    /// The correlation from -1 to 1, of the logs on a log axis.
+    @std.Json(omit_empty) pub r: Option<f64> = .None
+}
+
 /// A straight trend.
 @derive(Eq, Show, std.Json)
 pub struct Fit {
     @std.Json(omit_empty) pub panel: str = ""
     @std.Json(omit_empty) pub color: str = ""
+    @std.Json(omit_empty) pub group: str = ""
     pub rows: u64
     pub slope: f64
     /// Where the true slope probably is, with 95% confidence.
@@ -106,10 +127,12 @@ pub struct LayerReport {
     pub stat: Stat
     /// Points, bars or words drawn, or places joined by lines.
     pub marks: u64
-    /// What bars, lines and worked-out marks show. Points of rows aren't listed.
+    /// What bars, lines, tiles and points show.
     @std.Json(omit_empty) pub values: Vec<Worked>
     /// An earlier or later layer that lists the same values.
     @std.Json(omit_empty) pub same_values_as: Option<u64> = .None
+    /// What points show when there are too many to list.
+    @std.Json(omit_empty) pub clouds: Vec<Cloud>
     @std.Json(omit_empty) pub spreads: Vec<Spread>
     @std.Json(omit_empty) pub fits: Vec<Fit>
     @std.Json(omit_empty) pub ranges: Vec<MeanRange>
