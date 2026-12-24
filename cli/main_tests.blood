@@ -32,6 +32,20 @@ test "the spec printed for flags draws, and finds data beside itself" {
     }
 }
 
+test "saved specs find their data from a different folder" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.create_dir("plots")?
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        let (code, _) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--save-spec", "plots/p.json"])?
+        assert code == 0 && std.sys.Fs.exists("plot.png")?
+        assert std.sys.Fs.read_text("plots/p.json")?.contains("../d.csv")
+        let (checked, out) = bplot_with(["check", "plots/p.json"])?
+        assert checked == 0 && out.contains(r#""drawn":3"#)
+        let (bad, _) = bplot_with(["draw", "d.csv", "--spec", "--save-spec", "other.json"])?
+        assert bad == 1 && !std.sys.Fs.exists("other.json")?
+    }
+}
+
 test "problems exit with 1 and say what to do" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
@@ -103,6 +117,10 @@ test "named files and --query reach the plot, and the report counts their rows" 
         std.sys.Fs.write("s.json", std.bytes.of_str(r#"{"data":{"visits":"v.csv","cities":"c.csv"},"query":"SELECT v.day, v.n, c.zip FROM visits v JOIN cities c ON c.city = v.city","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}]}"#))?
         let (code, out) = bplot_with(["check", "s.json"])?
         assert code == 0 && out.contains(r#""tables":{"visits":4,"cities":2},"rows":{"read":4,"drawn":3"#)
+        std.sys.Fs.create_dir("plots")?
+        let (saved, _) = bplot_with(["draw", "s.json", "--save-spec", "plots/join.json"])?
+        let (again, _) = bplot_with(["check", "plots/join.json"])?
+        assert saved == 0 && again == 0
         let (_, columns) = bplot_with(["describe", "s.json"])?
         assert columns.contains(r#""name":"zip""#)
         let (_, one) = bplot_with(["draw", "v.csv", "--query", "SELECT * FROM data WHERE city = 'Lima'", "--x", "day", "--y", "n"])?

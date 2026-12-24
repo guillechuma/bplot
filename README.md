@@ -12,6 +12,10 @@ bplot draw examples/lines.json -o lines.svg
 
 ![Lines with a target](examples/lines.png)
 
+Add `--save-spec plot.json` to a draw command to save an editable spec alongside the image.
+Data paths are relative to the spec, even if you save it in another folder. Use `--spec` instead
+to print the spec without drawing.
+
 `bplot view plot.json` opens a window that redraws when the spec or its data changes, so you can watch while an
 agent works on a plot.
 

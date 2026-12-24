@@ -77,6 +77,7 @@ pub struct DrawArgs {
     @cli.Command(help: "Where the legend goes", default: "right") pub legend: bplot.LegendPlace
     @cli.Command(help: "The background", default: "light") pub theme: bplot.Theme
     @cli.Command(value_name: "TEXT", help: "Plot title") pub title: Option<str>
+    @cli.Command(value_name: "PATH", help: "Also save a reusable .json spec with data paths relative to its folder") pub save_spec: Option<str>
     @cli.Command(help: "Print the JSON spec for these options instead of drawing") pub spec: bool
     @cli.Command(help: "Print JSON") pub json: bool
 }
@@ -173,6 +174,11 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
 priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let (spec, base) = if is_spec(d.file) { load_spec(d.file)? } else { (spec_from(d), "") }
     if d.query is .Some(sql) { spec.query = checked(sql)? }
+    if d.save_spec is .Some(path) {
+        if d.spec || !path.ends_with(".json") {
+            fail only(bplot.Problem { code: "bad_save_spec", at: "--save-spec", message: "use a .json path and omit --spec, which only prints" })
+        }
+    }
     if d.spec { return std.json.encode_pretty(spec) }
     let svg = d.output.ends_with(".svg")
     if !svg && !d.output.ends_with(".png") {
@@ -189,9 +195,34 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
             code: "drawn_as_picture", message: "${plot.scene.pictured()} marks are one picture inside the SVG, which keeps the file small. Axes, titles and labels are still shapes and text"
         })
     }
+    if d.save_spec is .Some(path) {
+        let saved = portable_spec(spec, base, path)?
+        save(path, std.bytes.of_str("$saved\n"), "--save-spec")?
+    }
     save(d.output, image, "--output")?
     plot.report.output = d.output.clone()
     if json { std.json.encode(plot.report) } else { report_text(plot.report) }
+}
+
+/// Resolve both sides before computing relative paths, including when a folder is a symlink.
+priv fn portable_spec(spec: bplot.Spec, base: str, path: str) -> str needs { std.sys.Fs } fails { bplot.Problems } {
+    let parent = std.path.parent(path) ?? ""
+    let folder = std.path.resolve(if parent == "" { "." } else { parent }) ?? fail only(bplot.Problem {
+        code: "cannot_write", at: "--save-spec", message: "can't resolve the folder for `$path`", suggest: "create the folder first"
+    })
+    let keys = std.buf.new<str>()
+    let values = std.buf.new<std.json.Value>()
+    for (name, file) in spec.files() {
+        if file == "-" { fail only(bplot.Problem { code: "not_reusable", at: "--save-spec", message: "save standard input to a file first" }) }
+        let source = std.path.resolve(beside(file, base)) ?? fail only(bplot.Problem {
+            code: "cannot_read", at: "--save-spec", message: "can't resolve `$file`"
+        })
+        keys.push(name.clone())
+        values.push(.Str { value: std.path.relative(folder, source) })
+    }
+    let saved = spec.clone()
+    saved.data = if spec.data.is_object() { .Object { keys: move keys, values: move values } } else { values[0].clone() }
+    std.json.encode_pretty(saved)
 }
 
 /// The value of `--query`. An empty one is probably a mistake in a script.

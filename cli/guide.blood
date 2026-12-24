@@ -41,7 +41,8 @@ If something is wrong, nothing is drawn. Every error has `at` (where), `message`
 (what to write instead). Fix them all, then run it again.
 
 For a quick look, skip the spec: `bplot draw data.csv --geom bar --x region --y sales --stat sum`.
-Add `--spec` to print the JSON those flags stand for.
+Add `--spec` to print the JSON instead of drawing. To draw and save a reusable spec, use
+`--save-spec reports/plot.json`. The folder must exist. Data paths are relative to the saved spec.
 
 ## The parts of a spec
 
