@@ -48,7 +48,7 @@ pub enum Bplot {
     }
     /// Explain how to use bplot. Agents should read this first.
     Guide {
-        @cli.Command(positional: true, value_name: "TOPIC", help: "start, keys or recipes", default: "start") topic: Topic
+        @cli.Command(positional: true, value_name: "TOPIC", help: "Read the full guide (start) or choose a topic", default: "start") topic: Topic
         @cli.Command(help: "Print recipes as JSON") json: bool
     }
     /// Print the JSON Schema for a spec.
@@ -100,7 +100,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
 priv const FIRST_PAGE: str = """
 bplot draws good-looking plots from a CSV or TSV file, as PNG or SVG.
 
-  bplot guide              how to use it, on one page. Agents: read this first
+  bplot guide              full guide. Agents: read this first
+  bplot guide quick        first plot, editing and saving a spec
   bplot guide recipes      complete specs to copy: bars, lines, heatmaps, error bars, schedules and more
   bplot describe FILE      a file's columns, what they mean, and their values
   bplot draw FILE ...      draw a plot from a JSON spec, or from a CSV file and flags

@@ -166,23 +166,25 @@ that doesn't fit is left out with a warning.
 | `bplot draw SPEC -o plot.png` | Draws the plot and prints a report. The file ending picks PNG or SVG |
 | `bplot edit SPEC PATH=VALUE...` | Prints a changed spec, or writes it with `-w`. Paths look like those in errors. Refuses changes that make the spec wrong |
 | `bplot view SPEC` | Opens a window that follows changes to the spec and its data, and returns once it is open. The report has the window's process id as `window` |
-| `bplot guide [TOPIC]` | The agent guide, built in so it matches the installed version. Topics: `start`, `keys`, `recipes` |
+| `bplot guide [TOPIC]` | The agent guide, built in so it matches the installed version. Run `bplot guide --help` for the topic list |
 | `bplot schema` | JSON Schema for the spec |
 
 People can skip the spec:
 
 ```sh
-bplot draw penguins.csv --x flipper --y mass --color species --geom point -o plot.png
+bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species -o plot.png
 ```
 
-Adding `--spec` prints the JSON those flags stand for.
+Adding `--spec` prints the JSON instead of drawing. Adding `--save-spec plot.json` draws the chart
+and writes a reusable spec, with each data path relative to the spec's folder.
 
 Reports and errors are readable text in a terminal and JSON when piped or with `--json`. Exit codes:
 `0` drawn, `1` problem in the spec or data, `2` wrong command-line use.
 
 ### Errors
 
-Each error has a stable code, a location and a suggested change. All errors are returned at once.
+Errors have a code and message, often with a location and suggested change. The reader collects
+multiple problems in one pass. Later stages, like checking column names, need a valid spec first.
 
 ```json
 {"ok": false, "errors": [{

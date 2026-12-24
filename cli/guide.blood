@@ -5,18 +5,35 @@ namespace bplot_cli
 pub enum Topic {
     /// How to go from a data file to a plot.
     Start
+    Quick
+    Charts
+    Stats
+    Style
+    Sql
+    Reports
     /// Every key a spec can have.
     Keys
     /// Complete specs to copy.
     Recipes
 }
 
-priv const START: str = """
+priv const QUICK: str = """
 # bplot guide
 
 bplot turns a CSV or TSV file and a small JSON spec into a PNG or SVG.
 
-## Steps
+From the repository root, try this with the sample sales data, or substitute your file and columns:
+
+    bplot describe examples/sales.csv --rows 3
+    bplot draw examples/sales.csv --geom bar --x product --y revenue --stat sum --save-spec plot.json -o plot.png
+    bplot check plot.json
+    bplot edit plot.json 'labels.title=Revenue by product' legend=top -w
+    bplot draw plot.json -o plot.svg
+
+Use `bplot guide charts` to choose a plot, `stats` for calculations, `style` for labels and scales,
+`sql` for joins, and `reports` to check the result. See `keys` for valid options and `recipes` for examples.
+
+## Writing a spec by hand
 
 1. `bplot describe data.csv` lists the columns, what they seem to mean, and their values.
 2. Write `plot.json`:
@@ -31,17 +48,15 @@ bplot turns a CSV or TSV file and a small JSON spec into a PNG or SVG.
 
 To change a spec, edit the file, or use `bplot edit plot.json labels.title="New title" legend=top -w`.
 
+The paths are the ones errors use. Quote changes containing brackets or JSON in the shell:
+`bplot edit plot.json 'layers[+]={"geom":"text"}' -w` adds a layer. `legend=` removes a key.
+For an empty title, use `'labels.x=""'`. Without `-w`, edit prints the changed spec.
+
 To show a person the plot while you work on it, run `bplot view plot.json` once. It opens a window and returns.
 The window follows every change to the spec and its data. A spec with mistakes keeps the last plot, with the
-mistakes over it. You can't see the window, so still draw a PNG to look at the plot yourself.
-The paths are the ones errors use, such as `layers[0].set.size=3`. `layers[+]={"geom": "text"}` adds a
-layer, and `legend=` removes a key. For an empty title, quote it twice: `'labels.x=""'`.
+mistakes over it. Agents should still draw and inspect a PNG.
 
-If something is wrong, nothing is drawn. Every error has `at` (where), `message` and often `suggest`
-(what to write instead). Fix them all, then run it again.
-
-For a quick look, skip the spec: `bplot draw data.csv --geom bar --x region --y sales --stat sum`.
-Add `--spec` to print the JSON instead of drawing. To draw and save a reusable spec, use
+When drawing from flags, add `--spec` to print the JSON instead of drawing. To draw and save a reusable spec, use
 `--save-spec reports/plot.json`. The folder must exist. Data paths are relative to the saved spec.
 
 ## The parts of a spec
@@ -51,6 +66,9 @@ Add `--spec` to print the JSON instead of drawing. To draw and save a reusable s
   `"aes": {"color": "red"}` looks for a column called red.
 - `layers` are drawn in order, so the last one is on top. A layer can have its own `aes`.
 
+"""
+
+priv const CHARTS: str = """
 ## Choosing a geom
 
 | To show | Use |
@@ -81,7 +99,10 @@ Add `--spec` to print the JSON instead of drawing. To draw and save a reusable s
 | Where thousands of points are | `tile` with only `x` and `y`, which counts the rows in each place |
 | Many groups at once | `facet` |
 
-## Rules worth knowing
+"""
+
+priv const STATS: str = """
+## Calculations and grouping
 
 - **Several rows for one bar** is an error. Say how to combine them: `"stat": "sum"`, `mean` or
   `median`. The same stats work for `line`, `point` and `text`.
@@ -106,8 +127,8 @@ Add `--spec` to print the JSON instead of drawing. To draw and save a reusable s
   of the points, and the report lists five places on it.
   On a log axis the line is straight on the page. For one trend over all colors, give
   it a constant color: `{"geom": "trend", "set": {"color": "ink"}}`.
-- **Ranges** without `low` and `high` hold the true mean with 95% confidence, worked out from the rows. For a
-  column of 0 and 1 they hold the true share. They say how sure the mean is, not how spread the rows are, so say
+- **Ranges** without `low` and `high` show a 95% confidence interval for the mean. For a
+  column of 0 and 1 they estimate the share. They say how sure the mean is, not how spread the rows are, so say
   what they are in a caption. The report's `ranges` has the numbers. With `color`, ranges and the points or bars
   they belong to go side by side.
 - **Durations** such as `5:30` or `1:06:28` are read as they are, and `set`, `domain` and `ticks` take them too.
@@ -118,6 +139,11 @@ Add `--spec` to print the JSON instead of drawing. To draw and save a reusable s
   cut into round bins when tiles count or average. `"bins": 40` allows up to 40 along each axis.
 - **Points beside names** are spread out a little so they don't cover each other, unless the plot has a
   `line`. `"position": "identity"` keeps them in line.
+"""
+
+priv const STYLE: str = """
+## Labels, scales and colors
+
 - **Titles** of the axes and legends are in `labels`: `x`, `y`, `color` and `size`. An empty one is left out.
 - **Order of names:** first appearance, which also decides their colors. `"scales": {"y": {"sort": "descending"}}` puts the largest
   first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
@@ -138,6 +164,9 @@ Add `--spec` to print the JSON instead of drawing. To draw and save a reusable s
 - bplot plots tidy data: one row for each thing, one column for each kind of value. Join, filter and
   reshape with your own tools or with `query`.
 
+"""
+
+priv const SQL: str = """
 ## Joins and filters with `query`
 
 `query` is one SQLite `SELECT`. `aes` and `fields` then use the columns it returns. A single file is
@@ -165,7 +194,25 @@ the table `data`. To use several, name them:
 - Leave plain sums, means and counts to `stat`. It knows about colors and stacking.
 - Not supported: `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`.
 
-Next: `bplot guide keys` for every key, `bplot guide recipes` for complete specs.
+"""
+
+priv const REPORTS: str = """
+## Reading a report
+
+Run `bplot check plot.json --json` before rendering or `bplot draw plot.json -o plot.png --json`
+to get the report with the image. Piping either command also selects JSON.
+
+1. Compare `rows.read` with `rows.drawn`. For example, 342 of 344 penguins have both flipper length
+   and body mass. Look at `rows.dropped` for the columns and reasons before describing the sample.
+2. Check `guesses` and `scales`. If a numeric code became a measurement, set its type in `fields`,
+   for example `"fields": {"store": "category"}`. Use `bplot check plot.json --resolved` to inspect defaults.
+3. Check `layers` for the statistics used. A bar summing many rows is one mark, not one row.
+4. Read `warnings` and `notes` when present. For `hidden_words`, try `bplot edit plot.json size=wide -w`
+   and redraw. Inspect the image too: a successful command can still leave labels out.
+
+Exit status 0 means success, 1 means a data, spec or file problem, and 2 means incorrect CLI usage.
+For a failed check, read each error's `message`, plus `at` and `suggest` when present. Fix the spec
+and check again: column errors may only appear after the spec itself is valid.
 """
 
 pub struct Recipe {
@@ -377,7 +424,13 @@ pub const RECIPES: [Recipe; 27] = [
 
 pub fn guide(topic: Topic) -> str {
     match topic {
-        .Start => START.trim()
+        .Start => std.text.join([QUICK.trim(), CHARTS.trim(), STATS.trim(), STYLE.trim(), SQL.trim(), REPORTS.trim()], "\n\n")
+        .Quick => QUICK.trim()
+        .Charts => CHARTS.trim()
+        .Stats => STATS.trim()
+        .Style => STYLE.trim()
+        .Sql => SQL.trim()
+        .Reports => REPORTS.trim()
         .Keys => keys_text()
         .Recipes => {
             let parts: Vec<str> = ["# bplot recipes"]

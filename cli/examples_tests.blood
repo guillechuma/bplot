@@ -1,5 +1,16 @@
 namespace bplot_cli
 
+test "each focused guide is a section of the full guide" {
+    let full = guide(.Start)
+    for (topic, example) in [
+        (Topic.Quick, "--save-spec"), (.Charts, "histogram"), (.Stats, "slope_range")
+        (.Style, "scales"), (.Sql, "JOIN"), (.Reports, "rows.dropped")
+    ] {
+        let section = guide(topic)
+        assert section.contains(example) && full.contains(section) && section.len() < full.len()
+    }
+}
+
 test "every recipe in the guide draws the saved plot" {
     provide { std.sys.Host } {
         for r in RECIPES {
