@@ -1,4 +1,4 @@
-/// Placing everything: text is measured first, and the panel gets the space that is left.
+/// Placing everything: text is measured first, and the panels get the space that is left.
 namespace bplot
 
 priv const INK: u32 = 0x1F29_37FF
@@ -6,6 +6,7 @@ priv const SOFT_INK: u32 = 0x5B65_73FF
 priv const GRID: u32 = 0xE8EA_EEFF
 priv const AXIS: u32 = 0x9AA3_AFFF
 priv const NO_VALUE: u32 = 0xB5BB_C4FF
+priv const RULE: u32 = 0x4B55_63FF
 
 priv const MARGIN: f64 = 20.0
 priv const TITLE: f64 = 18.0
@@ -16,26 +17,52 @@ priv const TICK: f64 = 12.0
 /// Between tick labels and the panel.
 priv const TICK_GAP: f64 = 8.0
 priv const LEGEND_GAP: f64 = 24.0
-priv const SWATCH: f64 = 18.0
-priv const ROW: f64 = 20.0
+/// Room for the name above a panel.
+priv const STRIP: f64 = 22.0
+priv const PANEL_GAP: f64 = 18.0
 priv const TILT: f64 = 40.0
 
 @derive(Copy)
-priv struct Panel {
+struct Panel {
     x: f64
     y: f64
     w: f64
     h: f64
 }
 
-/// Where the points ended up, for checks that depend on the final geometry.
-priv struct Dots {
+/// One axis with everything decided except its ticks.
+struct AxisPlan {
+    range: Range
+    /// Empty unless the axis holds names.
+    names: Vec<str>
+    is_names: bool
+}
+
+fn AxisPlan.scale(a: AxisPlan, most_ticks: u64) -> Scale {
+    if a.is_names { category_scale(a.names, a.range.reversed) } else { a.range.scale(most_ticks) }
+}
+
+/// Everything there is to draw.
+priv struct Art {
+    x: AxisPlan
+    y: AxisPlan
+    marks: Vec<Marks>
+    palette: Palette
+    sizes: Sizes
+}
+
+/// Where marks ended up, for checks that depend on the final geometry.
+priv struct Placed {
     x: Scale
     y: Scale
-    centers: Vec<(f64, f64)>
-    radius: f64
-    /// Whether some category names had to be left out.
+    /// For each layer of points, the share whose center is under another point.
+    hidden: Vec<f64>
+    /// Whether some names on the x axis had to be left out.
     squeezed: bool
+    /// For each layer, words left out because they would cover others.
+    unsaid: Vec<u64>
+    /// For each layer, marks partly or fully outside the axes.
+    cut: Vec<u64>
 }
 
 priv fn text(x: f64, y: f64, text: str, size: f64, color: u32) -> Shape {
@@ -61,21 +88,33 @@ priv fn widest(labels: [str], size: f64) -> f64 {
     w
 }
 
-priv fn axis_scale(c: Column, axis: Axis, rows: [u64], most_ticks: u64) -> Scale {
-    let kind = axis.kind ?? .Linear
-    if kind is .Category { return category_scale(c.levels) }
-    number_scale(c.extent(rows), kind, axis.domain, c.meaning, most_ticks)
-}
-
 /// How far down the panel a value is, from 0 to 1. Names read from the top, numbers from the bottom.
-priv fn Scale.depth(s: Scale, x: f64) -> f64 { if s.kind is .Category { s.share(x) } else { 1.0 - s.share(x) } }
+fn Scale.depth(s: Scale, x: f64) -> f64 { if s.kind is .Category { s.share(x) } else { 1.0 - s.share(x) } }
 
 priv fn tick_labels(s: Scale) -> Vec<str> { [t.label.clone() for t in s.ticks] }
 
-priv fn compose(spec: Spec, b: Bound, rows: Vec<u64>) -> (Scene, Dots) {
-    let (width, height) = (spec.size[0], spec.size[1])
+/// The panels and scales, for placing marks.
+struct Frame {
+    x: Scale
+    y: Scale
+    panels: Vec<Panel>
+    width: f64
+    height: f64
+}
+
+fn Frame.at(f: Frame, panel: u64, x: f64, y: f64) -> (f64, f64) {
+    let p = f.panels[panel]
+    (p.x + p.w * f.x.share(x), p.y + p.h * f.y.depth(y))
+}
+
+fn Marks.panel_of(m: Marks, i: u64) -> u64 { if m.panel.len() == 0 { 0 } else { m.panel[i] } }
+
+priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Problems } {
+    let size = spec.size.clone() ?? [SIZES[1].1, SIZES[1].2]
+    let (width, height) = (size[0], size[1])
     let shapes: Vec<Shape> = []
     let labels = spec.labels.clone()
+    let grid = b.grid.clone()
 
     let top = MARGIN
     if labels.title.len() > 0 {
@@ -94,299 +133,132 @@ priv fn compose(spec: Spec, b: Bound, rows: Vec<u64>) -> (Scene, Dots) {
         bottom -= CAPTION + 10.0
     }
 
-    let legend = legend_for(spec, b, rows)
-    let right = width - MARGIN - (if legend.width > 0.0 { legend.width + LEGEND_GAP } else { 0.0 })
+    let sideways = spec.legend is .Top | .Bottom
+    let legend = legend_for(spec, b, art.marks, art.palette, art.sizes, if sideways { width - 2.0 * MARGIN } else { width })
+    let legend_y = top
+    if sideways && legend.height > 0.0 {
+        if spec.legend is .Top { top += legend.height + 12.0 } else {
+            bottom -= legend.height + 8.0
+            legend_y = bottom + 8.0
+        }
+    }
+    let side_strip = if grid.side.len() > 0 { STRIP } else { 0.0 }
+    let right = width - MARGIN - side_strip - (if legend.width > 0.0 { legend.width + LEGEND_GAP } else { 0.0 })
+    let strip = if grid.top.len() > 0 { STRIP } else { 0.0 }
+    let (across, down) = (grid.across.to_f64(), grid.down.to_f64())
+    // Every row has its own name above it when panels wrap.
+    let gap_y = if spec.facet is .Some(f) { if f.wrap is .Some(_) { PANEL_GAP + STRIP } else { PANEL_GAP } } else { 0.0 }
 
     // Labels on one axis change the room for the other, but only the y labels' width matters much.
     let title_room = AXIS_TITLE + 12.0
-    let y_scale = axis_scale(b.y, spec.scales.y, rows, 6)
+    let y_scale = art.y.scale(if down > 1.0 { 4 } else { 6 })
     let y_label_room = (0.3 * width).min(widest(tick_labels(y_scale), TICK))
     let left = MARGIN + title_room + y_label_room + TICK_GAP
-    let x_scale = fit_x(b.x, spec.scales.x, rows, right - left)
-    let slot = (right - left) / (x_scale.hi - x_scale.lo)
+    let panel_w = (right - left - PANEL_GAP * (across - 1.0)) / across
+    let x_scale = fit_x(art.x, panel_w.max(40.0))
+    let slot = panel_w / (x_scale.hi - x_scale.lo)
     let x_widest = widest(tick_labels(x_scale), TICK)
     let tilted = x_scale.kind is .Category && x_widest > slot - 8.0
     let tilt = TILT * std.f64.PI / 180.0
     let x_label_room = if tilted { (0.3 * height).min(x_widest * tilt.sin() + TICK) } else { TICK }
-    let panel_bottom = bottom - title_room - x_label_room - TICK_GAP + 4.0
-    let panel = Panel { x: left, y: top, w: right - left, h: panel_bottom - top }
-    y_scale = axis_scale(b.y, spec.scales.y, rows, (panel.h / 55.0).max(2.0).to_u64())
+    let panels_bottom = bottom - title_room - x_label_room - TICK_GAP + 4.0
+    let panels_top = top + strip
+    let panel_h = (panels_bottom - panels_top - gap_y * (down - 1.0)) / down
+    if panel_w < 40.0 || panel_h < 40.0 {
+        fail Problems { list: [Problem {
+            code: "too_small", at: "size", message: "there is no room for the panels at ${number_label(width, 0, .Year)}×${number_label(height, 0, .Year)}"
+            suggest: if grid.count > 1 { "leave out `size`, or use a facet column with fewer values" } else { "use a larger `size`" }
+        }] }
+    }
+    y_scale = art.y.scale((panel_h / 55.0).max(3.0).to_u64())
+    let panels: Vec<Panel> = [
+        Panel { x: left + (i % grid.across).to_f64() * (panel_w + PANEL_GAP), y: panels_top + (i / grid.across).to_f64() * (panel_h + gap_y), w: panel_w, h: panel_h }
+        for i in 0..grid.count
+    ]
 
-    for tick in y_scale.ticks {
-        let y = panel.y + panel.h * y_scale.depth(tick.value)
-        shapes.push(.Line { x1: panel.x, y1: y, x2: panel.x + panel.w, y2: y, width: 1.0, color: GRID })
-        shapes.push(.Text {
-            x: panel.x - TICK_GAP, y: y + TICK * font.CAP_HEIGHT / 2.0, text: fitted(tick.label, TICK, .Regular, y_label_room + 0.5)
-            size: TICK, weight: .Regular, align: .End, angle: 0.0, color: SOFT_INK
-        })
+    let bars_up = false
+    let bars_flat = false
+    for i in 0..b.layers.len() {
+        if spec.layers[i].geom is .Bar { if b.layers[i].flat { bars_flat = true } else { bars_up = true } }
     }
     // When tilted names are still too close, show every second, third, and so on.
     let every: u64 = if tilted { (TICK * 1.3 / slot).ceil().max(1.0).to_u64() } else { 1 }
-    for i in 0..x_scale.ticks.len() {
-        let tick = x_scale.ticks[i].clone()
-        let x = panel.x + panel.w * x_scale.share(tick.value)
-        if !(x_scale.kind is .Category) { shapes.push(.Line { x1: x, y1: panel.y, x2: x, y2: panel_bottom, width: 1.0, color: GRID }) }
-        if i % every != 0 { continue }
-        let label = if tilted { fitted(tick.label, TICK, .Regular, ((x_label_room - TICK) / tilt.sin() + 0.5).min((x - 6.0) / tilt.cos())) } else { tick.label.clone() }
-        shapes.push(.Text {
-            x, y: panel_bottom + TICK_GAP + TICK * font.CAP_HEIGHT, text: label, size: TICK, weight: .Regular
-            align: if tilted { .End } else { .Middle }, angle: if tilted { 0.0 - TILT } else { 0.0 }, color: SOFT_INK
-        })
+    for i in 0..grid.count {
+        let p = panels[i]
+        let base = p.y + p.h
+        // Lines across a bar's own axis would only add clutter.
+        let y_lines = !(bars_flat && !bars_up)
+        for tick in y_scale.ticks {
+            let y = p.y + p.h * y_scale.depth(tick.value)
+            if y_lines { shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: GRID }) }
+            if i % grid.across != 0 { continue }
+            shapes.push(.Text {
+                x: p.x - TICK_GAP, y: y + TICK * font.CAP_HEIGHT / 2.0, text: fitted(tick.label, TICK, .Regular, y_label_room + 0.5)
+                size: TICK, weight: .Regular, align: .End, angle: 0.0, color: SOFT_INK
+            })
+        }
+        let lowest = i + grid.across >= grid.count
+        let x_lines = !(x_scale.kind is .Category) && !(bars_up && !bars_flat)
+        for k in 0..x_scale.ticks.len() {
+            let tick = x_scale.ticks[k].clone()
+            let x = p.x + p.w * x_scale.share(tick.value)
+            if x_lines { shapes.push(.Line { x1: x, y1: p.y, x2: x, y2: base, width: 1.0, color: GRID }) }
+            if !lowest || k % every != 0 { continue }
+            let label = if tilted { fitted(tick.label, TICK, .Regular, ((x_label_room - TICK) / tilt.sin() + 0.5).min((x - 6.0) / tilt.cos())) } else { tick.label.clone() }
+            // Labels stay on the page, and out of the next panel's way.
+            let half = font.text_width(label, TICK, .Regular) / 2.0
+            let last = i % grid.across == grid.across - 1
+            let most = if last { width - 6.0 - half } else { p.x + p.w + PANEL_GAP / 2.0 - 3.0 - half }
+            let at = if tilted { x } else { x.min(most) }
+            shapes.push(.Text {
+                x: at, y: base + TICK_GAP + TICK * font.CAP_HEIGHT, text: label, size: TICK, weight: .Regular
+                align: if tilted { .End } else { .Middle }, angle: if tilted { 0.0 - TILT } else { 0.0 }, color: SOFT_INK
+            })
+        }
+        if !bars_flat && !bars_up { shapes.push(.Line { x1: p.x, y1: base, x2: p.x + p.w, y2: base, width: 1.0, color: AXIS }) }
+        if i < grid.top.len() { shapes.push(.Text { x: p.x, y: p.y - 8.0, text: fitted(grid.top[i], TICK, .Semibold, p.w), size: TICK, weight: .Semibold, align: .Start, angle: 0.0, color: INK }) }
+        if grid.side.len() > 0 && i % grid.across == grid.across - 1 {
+            shapes.push(.Text { x: p.x + p.w + 10.0, y: p.y + p.h / 2.0, text: fitted(grid.side[i / grid.across], TICK, .Semibold, p.h), size: TICK, weight: .Semibold, align: .Middle, angle: 90.0, color: INK })
+        }
     }
-    shapes.push(.Line { x1: panel.x, y1: panel_bottom, x2: panel.x + panel.w, y2: panel_bottom, width: 1.0, color: AXIS })
+    let whole_w = right - left
     shapes.push(.Text {
-        x: panel.x + panel.w / 2.0, y: bottom - 2.0, text: fitted(labels.x ?? "", AXIS_TITLE, .Regular, panel.w), size: AXIS_TITLE
+        x: left + whole_w / 2.0, y: bottom - 2.0, text: fitted(labels.x ?? "", AXIS_TITLE, .Regular, whole_w), size: AXIS_TITLE
         weight: .Regular, align: .Middle, angle: 0.0, color: INK
     })
     shapes.push(.Text {
-        x: MARGIN + AXIS_TITLE * 0.8, y: panel.y + panel.h / 2.0, text: fitted(labels.y ?? "", AXIS_TITLE, .Regular, panel.h), size: AXIS_TITLE
+        x: MARGIN + AXIS_TITLE * 0.8, y: (panels_top + panels_bottom) / 2.0, text: fitted(labels.y ?? "", AXIS_TITLE, .Regular, panels_bottom - panels_top), size: AXIS_TITLE
         weight: .Regular, align: .Middle, angle: -90.0, color: INK
     })
 
-    let centers = Vec.with_capacity<(f64, f64)>(rows.len())
-    for r in rows {
-        centers.push((panel.x + panel.w * x_scale.share(b.x.values[r]), panel.y + panel.h * y_scale.depth(b.y.values[r])))
-    }
-    let colors = color_picker(b.color, rows)
-    let sizes = size_ends(b.size, rows)
-    if spec.layers[0].position is .Some(.Jitter) { spread(mut centers, x_scale, y_scale, panel) }
-    for layer in spec.layers {
-        let opacity = layer.set.opacity ?? 1.0
-        let constant: Option<u32> = if layer.set.color is .Some(name) { read_color(name) } else { .None }
-        let edge = if rows.len() <= 600 { 0.8 } else { 0.0 }
-        for i in 0..rows.len() {
-            let fill = constant ?? colors.pick(b.color, rows[i])
-            let r = if layer.set.size is .Some(d) { d / 2.0 } else { sized(b.size, sizes, rows[i]) }
-            shapes.push(.Circle { x: centers[i].0, y: centers[i].1, r, fill: faded(fill, opacity), edge })
-        }
-    }
-    legend.place(width - MARGIN - legend.width, panel, mut shapes)
+    let f = Frame { x: x_scale, y: y_scale, panels, width, height }
+    let placed = draw_layers(spec, b, art, f, bars_up, bars_flat, mut shapes)
+    placed.squeezed = every > 1
+    legend.draw(if sideways { MARGIN } else { width - MARGIN - legend.width }, if sideways { legend_y } else { panels_top }, panels_bottom - panels_top, mut shapes)
 
-    let radius = (spec.layers[0].set.size ?? 6.0) / 2.0
     let title = if labels.title.len() > 0 { labels.title.clone() } else { "${labels.y ?? ""} by ${labels.x ?? ""}" }
-    let scene = Scene { width, height, title: move title, shapes: move shapes }
-    (move scene, Dots { x: move x_scale, y: move y_scale, centers: move centers, radius, squeezed: every > 1 })
+    (Scene { width, height, title: move title, shapes: move shapes }, move placed)
 }
 
-/// Moves points along a category axis. Steps of the golden ratio cover the space evenly, unlike
-/// random ones, and give the same picture every time.
-priv fn spread(mut centers: Vec<(f64, f64)>, x: Scale, y: Scale, panel: Panel) {
-    let sideways = x.kind is .Category
-    let slot = if sideways { panel.w / (x.hi - x.lo) } else { panel.h / (y.hi - y.lo) }
-    let reach = (slot * 0.6).min(90.0)
-    for i in 0..centers.len() {
-        let shift = ((i.to_f64() * 0.6180339887).fract() - 0.5) * reach
-        let (cx, cy) = centers[i]
-        centers[i] = if sideways { (cx + shift, cy) } else { (cx, cy + shift) }
-    }
+/// The x axis with as many ticks as fit.
+priv fn fit_x(axis: AxisPlan, room: f64) -> Scale {
+    if axis.is_names { axis.scale(0) } else { fit_ticks(axis.range, room, (room / 70.0).max(2.0).to_u64()) }
 }
 
-/// The most x ticks whose labels don't touch.
-priv fn fit_x(c: Column, axis: Axis, rows: [u64], room: f64) -> Scale {
-    let most = (room / 70.0).max(2.0).to_u64()
-    let s = axis_scale(c, axis, rows, most)
-    if s.kind is .Category { return s }
-    while most > 2 {
+/// A scale `room` wide with `at_most` ticks, or fewer when their labels would touch.
+priv fn fit_ticks(range: Range, room: f64, at_most: u64) -> Scale {
+    let most = at_most
+    let s = range.scale(most)
+    while most > 1 {
         let clear = true
         for i in 1..s.ticks.len() {
-            let gap = room * (s.share(s.ticks[i].value) - s.share(s.ticks[i - 1].value))
+            let gap = room * (s.share(s.ticks[i].value) - s.share(s.ticks[i - 1].value)).abs()
             let need = (font.text_width(s.ticks[i].label, TICK, .Regular) + font.text_width(s.ticks[i - 1].label, TICK, .Regular)) / 2.0
             if gap < need + 10.0 { clear = false }
         }
         if clear { break }
         most -= 1
-        s = axis_scale(c, axis, rows, most)
+        s = range.scale(most)
     }
     s
-}
-
-// ---- Color and size
-
-@derive(Copy)
-priv struct Colors {
-    lo: f64
-    hi: f64
-    diverging: bool
-}
-
-priv fn color_picker(column: Option<Column>, rows: [u64]) -> Colors {
-    if column is .Some(c) {
-        let (lo, hi) = c.extent(rows)
-        if c.meaning is .Delta {
-            let far = lo.abs().max(hi.abs())
-            return Colors { lo: 0.0 - far, hi: far, diverging: true }
-        }
-        return Colors { lo, hi, diverging: false }
-    }
-    Colors { lo: 0.0, hi: 1.0, diverging: false }
-}
-
-priv fn Colors.at(k: Colors, x: f64) -> u32 {
-    smooth_color(if k.hi > k.lo { (x - k.lo) / (k.hi - k.lo) } else { 0.5 }, k.diverging)
-}
-
-priv fn Colors.pick(k: Colors, column: Option<Column>, row: u64) -> u32 {
-    if column is .Some(c) {
-        let x = c.values[row]
-        if x.is_nan() { return NO_VALUE }
-        return if c.meaning.is_numeric() { k.at(x) } else { CATEGORY_COLORS[x.to_u64() % CATEGORY_COLORS.len()] }
-    }
-    CATEGORY_COLORS[0]
-}
-
-/// The values and radii at the two ends of a size scale.
-@derive(Copy)
-priv struct Sizes {
-    lo: f64
-    hi: f64
-    most: f64
-}
-
-priv fn size_ends(column: Option<Column>, rows: [u64]) -> Sizes {
-    let (lo, hi): (f64, f64) = if column is .Some(c) { c.extent(rows) } else { (0.0, 1.0) }
-    Sizes { lo, hi, most: if rows.len() <= 60 { 14.0 } else if rows.len() <= 200 { 11.0 } else { 8.0 } }
-}
-
-priv const LEAST_RADIUS: f64 = 2.0
-
-/// Area, not radius, follows the value, because area is what people compare.
-priv fn sized(column: Option<Column>, ends: Sizes, row: u64) -> f64 {
-    if column is .Some(c) { radius_of(c.values[row], ends) } else { 3.5 }
-}
-
-priv fn radius_of(x: f64, ends: Sizes) -> f64 {
-    let share = if ends.hi > ends.lo { (x - ends.lo) / (ends.hi - ends.lo) } else { 0.5 }
-    (LEAST_RADIUS * LEAST_RADIUS + (ends.most * ends.most - LEAST_RADIUS * LEAST_RADIUS) * share).sqrt()
-}
-
-// ---- Legend
-
-priv struct Legend {
-    width: f64
-    title: str
-    /// One per color, or none for a smooth scale.
-    entries: Vec<(str, u32)>
-    bar: Option<Scale>
-    colors: Colors
-    size_title: str
-    /// Label and radius.
-    sizes: Vec<(str, f64)>
-}
-
-priv const BAR_WIDTH: f64 = 14.0
-priv const MOST_ENTRIES: u64 = 16
-
-priv fn legend_for(spec: Spec, b: Bound, rows: [u64]) -> Legend {
-    let out = Legend { width: 0.0, title: spec.labels.color.clone() ?? "", entries: [], bar: .None, colors: color_picker(b.color, rows), size_title: spec.labels.size.clone() ?? "", sizes: [] }
-    if spec.legend is .None { return out }
-    let room = 0.28 * spec.size[0]
-    if b.color is .Some(c) && !color_repeats_axis(b) {
-        if c.meaning.is_numeric() {
-            let s = number_scale((0.0, 1.0), .Linear, .Some([out.colors.lo, if out.colors.hi > out.colors.lo { out.colors.hi } else { out.colors.lo + 1.0 }]), c.meaning, 5)
-            out.width = BAR_WIDTH + 8.0 + widest(tick_labels(s), TICK)
-            out.bar = .Some(move s)
-        } else {
-            let shown = std.num.min(c.levels.len(), MOST_ENTRIES)
-            for i in 0..shown { out.entries.push((fitted(c.levels[i], TICK, .Regular, room - SWATCH), CATEGORY_COLORS[i % CATEGORY_COLORS.len()])) }
-            let gap = for r in rows { if c.values[r].is_nan() { break true } } else { false }
-            if gap { out.entries.push(("No value", NO_VALUE)) }
-            if shown < c.levels.len() { out.entries.push(("and ${c.levels.len() - shown} more", 0)) }
-            let names: Vec<str> = [e.0.clone() for e in out.entries]
-            out.width = SWATCH + widest(names, TICK)
-        }
-        out.title = fitted(out.title, AXIS_TITLE, .Semibold, room)
-        out.width = out.width.max(font.text_width(out.title, AXIS_TITLE, .Semibold))
-    }
-    if b.size is .Some(c) {
-        let ends = size_ends(b.size, rows)
-        let s = number_scale((0.0, 1.0), .Linear, .Some([ends.lo, if ends.hi > ends.lo { ends.hi } else { ends.lo + 1.0 }]), c.meaning, 3)
-        for t in s.ticks { out.sizes.push((t.label.clone(), radius_of(t.value, ends))) }
-        out.size_title = fitted(out.size_title, AXIS_TITLE, .Semibold, room)
-        out.width = out.width.max(36.0 + widest(tick_labels(s), TICK)).max(font.text_width(out.size_title, AXIS_TITLE, .Semibold))
-    }
-    out
-}
-
-priv fn Legend.place(l: Legend, x: f64, panel: Panel, mut shapes: Vec<Shape>) {
-    let y = panel.y
-    let middle = TICK * font.CAP_HEIGHT / 2.0
-    if l.entries.len() > 0 || l.bar is .Some(_) {
-        shapes.push(.Text { x, y: y + AXIS_TITLE * 0.8, text: l.title.clone(), size: AXIS_TITLE, weight: .Semibold, align: .Start, angle: 0.0, color: INK })
-        y += AXIS_TITLE + 10.0
-    }
-    for (label, color) in l.entries {
-        if color != 0 { shapes.push(.Circle { x: x + 5.0, y: y + ROW / 2.0, r: 5.0, fill: color, edge: 0.0 }) }
-        shapes.push(text(x + SWATCH, y + ROW / 2.0 + middle, label, TICK, INK))
-        y += ROW
-    }
-    if l.bar is .Some(s) {
-        let h = (panel.h * 0.5).min(160.0)
-        let steps: u64 = 64
-        // Each step reaches down to the bottom and the next one covers it, which leaves no seams.
-        for i in 0..steps {
-            let from_top = i.to_f64() / steps.to_f64()
-            let share = 1.0 - (i.to_f64() + 0.5) / steps.to_f64()
-            shapes.push(.Rect { x, y: y + h * from_top, w: BAR_WIDTH, h: h * (1.0 - from_top), fill: smooth_color(share, l.colors.diverging) })
-        }
-        for t in s.ticks {
-            let at = y + h * (1.0 - s.share(t.value))
-            shapes.push(.Line { x1: x + BAR_WIDTH - 4.0, y1: at, x2: x + BAR_WIDTH, y2: at, width: 1.0, color: WHITE })
-            shapes.push(text(x + BAR_WIDTH + 8.0, at + middle, t.label, TICK, INK))
-        }
-        y += h
-    }
-    if l.sizes.len() == 0 { return }
-    if y > panel.y { y += 18.0 }
-    shapes.push(.Text { x, y: y + AXIS_TITLE * 0.8, text: l.size_title.clone(), size: AXIS_TITLE, weight: .Semibold, align: .Start, angle: 0.0, color: INK })
-    y += AXIS_TITLE + 10.0
-    for (label, r) in l.sizes {
-        let row = ROW.max(2.0 * r + 4.0)
-        shapes.push(.Circle { x: x + 14.0, y: y + row / 2.0, r, fill: NO_VALUE, edge: 0.0 })
-        shapes.push(text(x + 36.0, y + row / 2.0 + middle, label, TICK, INK))
-        y += row
-    }
-}
-
-// ---- Overplotting
-
-/// The share of points whose center lies under another point.
-priv fn hidden_share(d: Dots) -> f64 {
-    if d.centers.len() == 0 { return 0.0 }
-    // Two points in one cell are always closer than a radius, so most answers need no distances.
-    let cell = d.radius / 1.415
-    let cells: Map<u64, u64> = Map.new()
-    let next = Vec.filled<u64>(d.centers.len(), 0)
-    // Points in a cell form a list: the map holds the first, `next` the rest. 0 ends it.
-    for i in 0..d.centers.len() {
-        let key = cell_key(d.centers[i], cell, 0, 0)
-        next[i] = cells.lookup(key) ?? 0
-        cells.insert(key, i + 1)
-    }
-    let hidden: u64 = 0
-    for i in 0..d.centers.len() {
-        if is_hidden(d, i, cell, cells, next) { hidden += 1 }
-    }
-    hidden.to_f64() / d.centers.len().to_f64()
-}
-
-priv fn cell_key(p: (f64, f64), cell: f64, dx: u64, dy: u64) -> u64 {
-    // Moved by two cells so that neighbors never go below zero.
-    ((p.0 / cell).floor().to_u64() + dx + 2) * 0x1_0000_0000 + (p.1 / cell).floor().to_u64() + dy + 2
-}
-
-priv fn is_hidden(d: Dots, i: u64, cell: f64, cells: Map<u64, u64>, next: Vec<u64>) -> bool {
-    let own = cell_key(d.centers[i], cell, 0, 0)
-    if next[(cells.lookup(own) ?? 1) - 1] != 0 { return true }
-    for dx in 0..5 {
-        for dy in 0..5 {
-            let j = cells.lookup(own + dx * 0x1_0000_0000 + dy - 2 * 0x1_0000_0000 - 2) ?? 0
-            while j != 0 {
-                let (ax, ay) = d.centers[i]
-                let (bx, by) = d.centers[j - 1]
-                if j - 1 != i && (ax - bx) * (ax - bx) + (ay - by) * (ay - by) < d.radius * d.radius { return true }
-                j = next[j - 1]
-            }
-        }
-    }
-    false
 }

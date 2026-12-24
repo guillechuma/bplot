@@ -6,9 +6,12 @@ priv const VERSION: str = "0.1.0"
 /// Draw good-looking plots from a CSV file and a short JSON spec.
 @derive(cli.Command)
 @cli.Command(name: "bplot", after_help: """
+Agents: run `bplot guide` first.
+
 Examples:
   bplot describe penguins.csv
   bplot draw penguins.csv --x flipper --y mass --color species -o plot.png
+  bplot draw penguins.csv --geom bar --x island --color species
   bplot draw plot.json -o plot.svg
 
 Exit codes: 0 done, 1 a problem in the spec or data, 2 wrong command-line use.
@@ -28,6 +31,13 @@ pub enum Bplot {
     }
     /// Draw a plot and report what it shows.
     Draw(DrawArgs)
+    /// Explain how to use bplot. Agents should read this first.
+    Guide {
+        @cli.Command(positional: true, value_name: "TOPIC", help: "start, keys or recipes", default: "start") topic: Topic
+        @cli.Command(help: "Print recipes as JSON") json: bool
+    }
+    /// Print the JSON Schema for a spec.
+    Schema
 }
 
 @derive(cli.Command)
@@ -40,7 +50,13 @@ pub struct DrawArgs {
     @cli.Command(value_name: "COLUMN", help: "Column for the y axis") pub y: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column that sets the color") pub color: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Number column that sets the point size") pub size: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column with the words for text") pub label: Option<str>
     @cli.Command(help: "What to draw", default: "point") pub geom: bplot.Geom
+    @cli.Command(help: "What to work out from the rows first") pub stat: Option<bplot.Stat>
+    @cli.Command(help: "What to do with marks in the same place") pub position: Option<bplot.Position>
+    @cli.Command(help: "How many bins a histogram has") pub bins: Option<u64>
+    @cli.Command(value_name: "COLUMN", help: "Column that splits the plot into panels") pub facet: Option<str>
+    @cli.Command(help: "Where the legend goes", default: "right") pub legend: bplot.LegendPlace
     @cli.Command(value_name: "TEXT", help: "Plot title") pub title: Option<str>
     @cli.Command(help: "Print the JSON spec for these options instead of drawing") pub spec: bool
     @cli.Command(help: "Print JSON") pub json: bool
@@ -56,6 +72,8 @@ pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
         .Describe { json, .. } => json
         .Check { json, .. } => json
         .Draw(d) => d.json
+        .Guide { json, .. } => json
+        .Schema => true
     }
     let (text, code): (str, u8) = try { (execute(args, json)?, 0) } catch { bplot.Problems { list } => {
         if json { (std.json.encode(bplot.Failure { errors: list }), 1) } else {
@@ -79,6 +97,8 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
             if resolved { std.json.encode_pretty(plot.resolved) } else if json { std.json.encode(plot.report) } else { report_text(plot.report) }
         }
         .Draw(d) => draw(d, json)?
+        .Guide { topic, json: as_json } => if as_json && topic is .Recipes { recipes_json() } else { guide(topic) }
+        .Schema => bplot.schema()
     }
 }
 
@@ -104,8 +124,14 @@ priv fn is_spec(file: str) -> bool { file == "-" || file.ends_with(".json") }
 
 priv fn spec_from(d: DrawArgs) -> bplot.Spec {
     let spec = bplot.Spec.new(d.file)
-    spec.aes = bplot.Aes { x: d.x.clone(), y: d.y.clone(), color: d.color.clone(), size: d.size.clone() }
-    spec.layers.push(bplot.Layer { geom: d.geom, set: bplot.Settings {} })
+    spec.aes = bplot.Aes { x: d.x.clone(), y: d.y.clone(), color: d.color.clone(), size: d.size.clone(), label: d.label.clone() }
+    let layer = bplot.Layer.new(d.geom)
+    if d.stat is .Some(_) { layer.stat = d.stat }
+    layer.position = d.position
+    layer.bins = d.bins
+    spec.layers.push(move layer)
+    if d.facet is .Some(name) { spec.facet = .Some(bplot.Facet { wrap: .Some(name.clone()) }) }
+    spec.legend = d.legend
     spec.labels.title = d.title.clone() ?? ""
     spec
 }
@@ -147,12 +173,15 @@ priv fn number(x: f64) -> str {
     s
 }
 
+/// One end of a scale: a rounded number, or a date as it is.
+priv fn end(v: std.json.Value) -> str { if v.as_f64() is .Some(x) { number(x) } else { v.as_str() ?? "" } }
+
 priv fn report_text(r: bplot.Report) -> str {
     let lines: Vec<str> = []
     if r.output.len() > 0 { lines.push("wrote ${r.output}") }
     lines.push("${r.rows.drawn} of ${r.rows.read} rows drawn")
     for s in r.scales {
-        let range = if s.domain is .Some(ends) { "${number(ends[0])} to ${number(ends[1])}" } else { few(s.levels, s.levels.len()) }
+        let range = if s.domain is .Some(ends) { "${end(ends[0])} to ${end(ends[1])}" } else { few(s.levels, s.levels.len()) }
         lines.push("  ${s.channel}: ${s.column}, $range")
     }
     for n in r.notes { lines.push(problem_text("note", n)) }
@@ -172,7 +201,7 @@ priv fn describe_text(d: bplot.Description) -> str {
     for c in d.columns { wide = std.num.max(wide, c.name.len()) }
     let lines: Vec<str> = ["${d.rows} rows, ${d.columns.len()} columns"]
     for c in d.columns {
-        let what = if c.range is .Some(ends) { "${number(ends[0])} to ${number(ends[1])}" } else { few(c.values, c.distinct ?? 0) }
+        let what = if c.range is .Some(ends) { "${end(ends[0])} to ${end(ends[1])}" } else { few(c.values, c.distinct ?? 0) }
         let gaps = if c.missing > 0 { "  (${c.missing} missing)" } else { "" }
         let bad = if c.unreadable > 0 { "  (${c.unreadable} not numbers)" } else { "" }
         let line = "  "

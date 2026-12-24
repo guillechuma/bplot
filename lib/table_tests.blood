@@ -23,7 +23,7 @@ test "bad files say what is wrong" {
 }
 
 priv fn column_of(name: str, cells: Vec<str>) -> Column fails { Problem } {
-    table_of("$name,x\n${std.text.join(["$c,0" for c in cells], "\n")}\n")?.column(0, .None, "")
+    table_of("$name,x\n${std.text.join(["$c,0" for c in cells], "\n")}\n")?.column(0, Field.new(.None))
 }
 
 test "meanings are guessed from names and values" {
@@ -99,4 +99,34 @@ test "every cell written is read back" (seed: u64, mut random: std.Tape) {
     let t = Table.parse(out.view_of().to_vec())?
     assert t.rows == rows
     for i in 0..cells.len() { assert t.text(i / 2, i % 2) == cells[i] }
+}
+
+test "times, months and ranks are recognized" {
+    let dates = column_of("day", ["2024-03-02", "", "2024-03-01"])?
+    assert dates.meaning is .Date && dates.values[0] - dates.values[2] == 86400.0 && dates.missing == 1
+    assert column_of("at", ["2024-03-02 10:00"])?.meaning is .Datetime
+    assert column_of("rank", ["1", "2"])?.meaning is .Rank
+    assert column_of("change", ["1.5", "-2"])?.meaning is .Delta
+    assert column_of("share", ["0.5", "0.2"])?.meaning is .Fraction
+    let months = column_of("period", ["Mar", "january", "Mar"])?
+    assert months.meaning is .Month && months.levels == ["Jan", "Feb", "Mar"] && months.values[0] == 2.0
+    let days = column_of("d", ["Wed", "Tuesday"])?
+    assert days.meaning is .Weekday && days.levels == ["Tue", "Wed"]
+    // A few names that merely start alike aren't months.
+    assert column_of("name", ["Mark", "April", "June"])?.meaning is .Category
+}
+
+test "a date gives its month or weekday when asked" {
+    let t = table_of("d,x\n2024-03-04,1\n2023-05-07,2\n")?
+    assert t.column(0, Field.new(.Some(.Month))).levels == ["Mar", "Apr", "May"]
+    let days = t.column(0, Field.new(.Some(.Weekday)))
+    assert days.levels.len() == 7 && days.values[0] == 0.0 && days.values[1] == 6.0
+}
+
+test "names that are numbers go in order, and given levels win" {
+    let t = table_of("size,x\n10,1\n9,2\n10,3\n")?
+    let c = t.column(0, Field.new(.Some(.Category)))
+    assert c.levels == ["9", "10"] && c.values == [1.0, 0.0, 1.0]
+    let given = t.column(0, Field { meaning: .Some(.Ordered), levels: ["10", "8"] })
+    assert given.levels == ["10", "8"] && given.strays == ["9"]
 }

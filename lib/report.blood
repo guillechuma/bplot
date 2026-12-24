@@ -6,6 +6,8 @@ pub struct Dropped {
     pub count: u64
     pub why: str
     pub column: str
+    /// The layer that leaves them out, when others don't.
+    @std.Json(omit_empty) pub layer: Option<u64> = .None
 }
 
 @derive(Eq, Show, std.Json)
@@ -18,11 +20,36 @@ pub struct Rows {
 @derive(Eq, Show, std.Json)
 pub struct ScaleReport {
     pub channel: str
-    pub column: str
+    /// Left out when the numbers were counted, not read.
+    @std.Json(omit_empty) pub column: str
+    pub title: str
     pub meaning: Meaning
     @std.Json(rename: "type") pub kind: ScaleKind
-    @std.Json(omit_empty) pub domain: Option<Vec<f64>> = .None
+    /// The two ends. Dates are text.
+    @std.Json(omit_empty) pub domain: Option<Vec<std.json.Value>> = .None
     @std.Json(omit_empty) pub levels: Vec<str>
+}
+
+/// One value the plot worked out, such as the height of a bar.
+@derive(Eq, Show, std.Json)
+pub struct Worked {
+    @std.Json(omit_empty) pub panel: str = ""
+    /// The name, date or number it belongs to. A bin is `from – to`.
+    pub at: str
+    @std.Json(omit_empty) pub color: str = ""
+    pub value: f64
+}
+
+@derive(Eq, Show, std.Json)
+pub struct LayerReport {
+    pub geom: Geom
+    pub stat: Stat
+    /// Points, bars or words drawn, or places joined by lines.
+    pub marks: u64
+    /// Only for values that aren't in the data already.
+    @std.Json(omit_empty) pub values: Vec<Worked>
+    /// Values left out of this list to keep it short.
+    @std.Json(omit_empty) pub more: Option<u64> = .None
 }
 
 @derive(Eq, Show, std.Json)
@@ -36,6 +63,11 @@ pub struct Report {
     pub ok: bool = true
     @std.Json(omit_empty) pub output: str = ""
     pub rows: Rows
+    /// Pixels in the scene. A PNG has twice as many each way.
+    pub size: Vec<f64>
+    /// How many small plots there are, when there is more than one.
+    @std.Json(omit_empty) pub panels: Option<u64> = .None
+    pub layers: Vec<LayerReport>
     pub scales: Vec<ScaleReport>
     @std.Json(omit_empty) pub guesses: Vec<Guess>
     /// Choices made for the reader that change what the picture means.
@@ -57,7 +89,7 @@ pub struct ColumnReport {
     pub missing: u64
     /// Cells that aren't numbers in a numeric column.
     pub unreadable: u64
-    @std.Json(omit_empty) pub range: Option<Vec<f64>> = .None
+    @std.Json(omit_empty) pub range: Option<Vec<std.json.Value>> = .None
     /// How many different values there are.
     @std.Json(omit_empty) pub distinct: Option<u64> = .None
     /// The first few different values.
@@ -78,22 +110,30 @@ priv const SAMPLE: u64 = 8
 pub fn Table.describe(t: Table) -> Description {
     let columns: Vec<ColumnReport> = []
     for i in 0..t.names.len() {
-        let c = t.column(i, .None, "")
+        let c = t.column(i, Field.new(.None))
         let empty = c.missing == t.rows
         columns.push(ColumnReport {
             name: c.name.clone(), meaning: c.meaning, missing: c.missing, unreadable: c.unreadable
-            range: if c.meaning.is_numeric() && !empty { let (lo, hi) = extent(c.values); .Some([lo, hi]) } else { .None }
-            distinct: if c.meaning.is_numeric() { .None } else { .Some(c.levels.len()) }
+            range: if !c.meaning.is_names() && !empty { let (lo, hi) = extent(c.values); .Some(ends_of(c.meaning, lo, hi)) } else { .None }
+            distinct: if !c.meaning.is_names() { .None } else { .Some(c.levels.len()) }
             values: [c.levels[k].clone() for k in 0..std.num.min(SAMPLE, c.levels.len())]
         })
     }
     Description { rows: t.rows, columns: move columns }
 }
 
-/// Two ends for a report, rounded to a ten-thousandth of their distance, which is finer than a plot shows.
-priv fn report_ends(lo: f64, hi: f64) -> Vec<f64> {
-    if hi <= lo { return [lo, hi] }
+/// Two ends as they are written in a spec: numbers, or dates as text.
+priv fn ends_of(meaning: Meaning, lo: f64, hi: f64) -> Vec<std.json.Value> {
+    if meaning is .Date { return [.Str { value: iso((lo / DAY).floor() * DAY) }, .Str { value: iso((hi / DAY).floor() * DAY) }] }
+    if meaning.is_time() { return [.Str { value: iso(lo) }, .Str { value: iso(hi) }] }
+    [std.json.Value.from_f64(lo), std.json.Value.from_f64(hi)]
+}
+
+/// Two ends rounded to a ten-thousandth of their distance, which is finer than a plot shows.
+priv fn rounded_ends(lo: f64, hi: f64) -> (f64, f64) {
+    if hi <= lo { return (lo, hi) }
     let digits = 4.0 - (hi - lo).log10().floor()
-    if digits < 0.0 { return [lo.round(), hi.round()] }
-    [std.num.parse_f64(std.text.fmt_f64_fixed(x, digits.min(17.0).to_u64())) ?? x for x in [lo, hi]]
+    if digits < 0.0 { return (lo.round(), hi.round()) }
+    let round = [std.num.parse_f64(std.text.fmt_f64_fixed(x, digits.min(17.0).to_u64())) ?? x for x in [lo, hi]]
+    (round[0], round[1])
 }

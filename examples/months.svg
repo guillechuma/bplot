@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title>Total visits by Month in 2024</title>
+<rect width="720" height="480" fill="#ffffff"/>
+<line x1="83.12" y1="419" x2="627.88" y2="419" stroke="#e8eaee" stroke-width="1"/>
+<text x="75.12" y="423.36" font-size="12" text-anchor="end" fill="#5b6573">0</text>
+<line x1="83.12" y1="360.48" x2="627.88" y2="360.48" stroke="#e8eaee" stroke-width="1"/>
+<text x="75.12" y="364.84" font-size="12" text-anchor="end" fill="#5b6573">500</text>
+<line x1="83.12" y1="301.96" x2="627.88" y2="301.96" stroke="#e8eaee" stroke-width="1"/>
+<text x="75.12" y="306.32" font-size="12" text-anchor="end" fill="#5b6573">1000</text>
+<line x1="83.12" y1="243.44" x2="627.88" y2="243.44" stroke="#e8eaee" stroke-width="1"/>
+<text x="75.12" y="247.8" font-size="12" text-anchor="end" fill="#5b6573">1500</text>
+<line x1="83.12" y1="184.92" x2="627.88" y2="184.92" stroke="#e8eaee" stroke-width="1"/>
+<text x="75.12" y="189.28" font-size="12" text-anchor="end" fill="#5b6573">2000</text>
+<line x1="83.12" y1="126.4" x2="627.88" y2="126.4" stroke="#e8eaee" stroke-width="1"/>
+<text x="75.12" y="130.76" font-size="12" text-anchor="end" fill="#5b6573">2500</text>
+<line x1="83.12" y1="67.88" x2="627.88" y2="67.88" stroke="#e8eaee" stroke-width="1"/>
+<text x="75.12" y="72.24" font-size="12" text-anchor="end" fill="#5b6573">3000</text>
+<text x="115.17" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Mar</text>
+<text x="168.57" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Apr</text>
+<text x="221.98" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">May</text>
+<text x="275.39" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Jun</text>
+<text x="328.8" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Jul</text>
+<text x="382.2" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Aug</text>
+<text x="435.61" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Sep</text>
+<text x="489.02" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Oct</text>
+<text x="542.43" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Nov</text>
+<text x="595.83" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Dec</text>
+<text x="355.5" y="458" font-size="13" text-anchor="middle" fill="#1f2937">Month in 2024</text>
+<text x="30.4" y="219.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 219.5)" fill="#1f2937">Total visits</text>
+<rect x="94.87" y="89.77" width="40.59" height="110.77" fill="#1f3a5f"/>
+<rect x="94.87" y="201.54" width="40.59" height="86.43" fill="#e07a5f"/>
+<rect x="94.87" y="288.97" width="40.59" height="130.03" fill="#e9c46a"/>
+<rect x="148.28" y="120.2" width="40.59" height="100.71" fill="#1f3a5f"/>
+<rect x="148.28" y="221.91" width="40.59" height="81.75" fill="#e07a5f"/>
+<rect x="148.28" y="304.65" width="40.59" height="114.35" fill="#e9c46a"/>
+<rect x="201.69" y="155.55" width="40.59" height="85.14" fill="#1f3a5f"/>
+<rect x="201.69" y="241.69" width="40.59" height="74.72" fill="#e07a5f"/>
+<rect x="201.69" y="317.41" width="40.59" height="101.59" fill="#e9c46a"/>
+<rect x="255.09" y="199.67" width="40.59" height="91.11" fill="#1f3a5f"/>
+<rect x="255.09" y="291.78" width="40.59" height="24.87" fill="#e07a5f"/>
+<rect x="255.09" y="317.64" width="40.59" height="101.36" fill="#e9c46a"/>
+<rect x="308.5" y="97.49" width="40.59" height="111.24" fill="#1f3a5f"/>
+<rect x="308.5" y="209.73" width="40.59" height="88.07" fill="#e07a5f"/>
+<rect x="308.5" y="298.8" width="40.59" height="120.2" fill="#e9c46a"/>
+<rect x="361.91" y="55.71" width="40.59" height="119.32" fill="#1f3a5f"/>
+<rect x="361.91" y="176.03" width="40.59" height="117.09" fill="#e07a5f"/>
+<rect x="361.91" y="294.12" width="40.59" height="124.88" fill="#e9c46a"/>
+<rect x="415.32" y="88.95" width="40.59" height="112.18" fill="#1f3a5f"/>
+<rect x="415.32" y="202.13" width="40.59" height="104.34" fill="#e07a5f"/>
+<rect x="415.32" y="307.46" width="40.59" height="111.54" fill="#e9c46a"/>
+<rect x="468.72" y="92.46" width="40.59" height="109.13" fill="#1f3a5f"/>
+<rect x="468.72" y="202.59" width="40.59" height="108.67" fill="#e07a5f"/>
+<rect x="468.72" y="312.26" width="40.59" height="106.74" fill="#e9c46a"/>
+<rect x="522.13" y="35.35" width="40.59" height="127.27" fill="#1f3a5f"/>
+<rect x="522.13" y="163.62" width="40.59" height="131.14" fill="#e07a5f"/>
+<rect x="522.13" y="295.76" width="40.59" height="123.24" fill="#e9c46a"/>
+<rect x="575.54" y="64.61" width="40.59" height="118.73" fill="#1f3a5f"/>
+<rect x="575.54" y="184.34" width="40.59" height="122.48" fill="#e07a5f"/>
+<rect x="575.54" y="307.81" width="40.59" height="111.19" fill="#e9c46a"/>
+<line x1="83.12" y1="419" x2="627.88" y2="419" stroke="#9aa3af" stroke-width="1"/>
+<text x="651.88" y="30.4" font-size="13" font-weight="600" fill="#1f2937">City</text>
+<rect x="651.88" y="47.5" width="11" height="11" fill="#1f3a5f"/>
+<text x="669.88" y="57.36" font-size="12" fill="#1f2937">Oslo</text>
+<rect x="651.88" y="67.5" width="11" height="11" fill="#e07a5f"/>
+<text x="669.88" y="77.36" font-size="12" fill="#1f2937">Lima</text>
+<rect x="651.88" y="87.5" width="11" height="11" fill="#e9c46a"/>
+<text x="669.88" y="97.36" font-size="12" fill="#1f2937">Cairo</text>
+</svg>

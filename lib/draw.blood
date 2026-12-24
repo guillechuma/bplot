@@ -1,0 +1,351 @@
+/// Drawing each layer's marks inside the panels.
+namespace bplot
+
+priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bars_flat: bool, mut shapes: Vec<Shape>) -> Placed {
+    let out = Placed { x: f.x.clone(), y: f.y.clone(), hidden: [], squeezed: false, unsaid: [], cut: [] }
+    let boxes: Vec<Panel> = []
+    // Names of rules go on top of everything, or a line could run through them.
+    let labels: Vec<Shape> = []
+    let last_bar: Option<u64> = for i in 0..spec.layers.len() { let k = spec.layers.len() - 1 - i; if spec.layers[k].geom is .Bar { break .Some(k) } } else { .None }
+    for i in 0..spec.layers.len() {
+        let layer = spec.layers[i].clone()
+        let opacity = layer.set.opacity ?? 1.0
+        let constant: Option<u32> = if layer.set.color is .Some(name) { read_color(name) } else { .None }
+        let (hidden, unsaid, cut): (f64, u64, u64) = (0.0, 0, 0)
+        match layer.geom {
+            .Point => hidden = draw_points(art, art.marks[i], f, layer, constant, mut shapes)
+            .Line => cut = draw_lines(art.palette, art.marks[i], f, layer, constant, mut shapes)
+            .Bar | .Histogram => {
+                cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
+                if last_bar == .Some(i) { draw_zero(f, bars_up, bars_flat, mut shapes) }
+            }
+            .Rule => cut = draw_rule(b, layer, f, faded(constant ?? RULE, opacity), mut shapes, mut labels)
+            .Text => {
+                let own_color = if layer.aes is .Some(a) { a.color is .Some(_) } else { false }
+                let over_points = for l in spec.layers { if l.geom is .Point { break true } } else { false }
+                unsaid = draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, over_points, mut boxes, mut shapes)
+            }
+        }
+        out.hidden.push(hidden)
+        out.unsaid.push(unsaid)
+        out.cut.push(cut)
+    }
+    for l in move labels { shapes.push(move l) }
+    out
+}
+
+/// Bars stand on a line at zero instead of on the panel's edge.
+priv fn draw_zero(f: Frame, up: bool, flat: bool, mut shapes: Vec<Shape>) {
+    for i in 0..f.panels.len() {
+        let p = f.panels[i]
+        if up { let y = p.y + p.h * f.y.depth(0.0); shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: AXIS }) }
+        if flat { let x = p.x + p.w * f.x.share(0.0); shapes.push(.Line { x1: x, y1: p.y, x2: x, y2: p.y + p.h, width: 1.0, color: AXIS }) }
+    }
+}
+
+// ---- Points
+
+priv fn draw_points(art: Art, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut shapes: Vec<Shape>) -> f64 {
+    let n = m.len()
+    let centers = Vec.with_capacity<(f64, f64)>(n)
+    for i in 0..n { centers.push(f.at(m.panel_of(i), m.x[i], m.y[i])) }
+    if layer.position is .Some(.Jitter) { spread(mut centers, f) }
+    let opacity = layer.set.opacity ?? 1.0
+    let edge = if n <= 600 { 0.8 } else { 0.0 }
+    for i in 0..n {
+        let fill = constant ?? art.palette.of(if m.color.len() > 0 { m.color[i] } else { std.f64.NAN })
+        if constant is .None && m.color.len() == 0 { fill = CATEGORY_COLORS[0] }
+        let r = if layer.set.size is .Some(d) { d / 2.0 } else if m.size.len() > 0 { art.sizes.radius(m.size[i]) } else { 3.5 }
+        shapes.push(.Circle { x: centers[i].0, y: centers[i].1, r, fill: faded(fill, opacity), edge })
+    }
+    hidden_share(centers, (layer.set.size ?? 6.0) / 2.0)
+}
+
+/// Moves points along a category axis. Steps of the golden ratio cover the space evenly, unlike
+/// random ones, and give the same picture every time.
+priv fn spread(mut centers: Vec<(f64, f64)>, f: Frame) {
+    let sideways = f.x.kind is .Category
+    let p = f.panels[0]
+    let slot = if sideways { p.w / (f.x.hi - f.x.lo) } else { p.h / (f.y.hi - f.y.lo) }
+    let reach = (slot * 0.6).min(90.0)
+    for i in 0..centers.len() {
+        let shift = ((i.to_f64() * 0.6180339887).fract() - 0.5) * reach
+        let (cx, cy) = centers[i]
+        centers[i] = if sideways { (cx + shift, cy) } else { (cx, cy + shift) }
+    }
+}
+
+// ---- Lines
+
+/// Draws one line for each panel and split. Returns how many points fall outside the panel.
+priv fn draw_lines(palette: Palette, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut shapes: Vec<Shape>) -> u64 {
+    let width = layer.set.size ?? 2.0
+    let opacity = layer.set.opacity ?? 1.0
+    let cut: u64 = 0
+    let i: u64 = 0
+    while i < m.len() {
+        let panel = m.panel_of(i)
+        let end = i
+        let run: Vec<(f64, f64)> = []
+        let fill = constant ?? if m.color.len() > 0 { palette.of(m.color[i]) } else { CATEGORY_COLORS[0] }
+        let color = faded(fill, opacity)
+        while end < m.len() && m.panel_of(end) == panel && (m.split.len() == 0 || m.split[end] == m.split[i]) {
+            if m.y[end].is_nan() {
+                draw_run(run, f.panels[panel], width, color, mut shapes)
+                run = []
+            } else {
+                run.push(f.at(panel, m.x[end], m.y[end]))
+                if !f.x.contains(m.x[end]) || !f.y.contains(m.y[end]) { cut += 1 }
+            }
+            end += 1
+        }
+        draw_run(run, f.panels[panel], width, color, mut shapes)
+        i = end
+    }
+    cut
+}
+
+/// Draws an unbroken stretch of a line, cut at the edges of the panel.
+priv fn draw_run(run: Vec<(f64, f64)>, p: Panel, width: f64, color: u32, mut shapes: Vec<Shape>) {
+    if run.len() == 0 { return }
+    if run.len() == 1 {
+        // A line needs two points, but one alone shouldn't vanish.
+        if inside(run[0], p) { shapes.push(.Circle { x: run[0].0, y: run[0].1, r: width * 1.25, fill: color, edge: 0.0 }) }
+        return
+    }
+    let points = thinned(run, p.w)
+    let path: Vec<(f64, f64)> = []
+    for i in 1..points.len() {
+        let cut = clipped(points[i - 1], points[i], p)
+        if cut is .Some(ends) {
+            let (a, b) = ends
+            if path.len() == 0 || path[path.len() - 1] != a {
+                if path.len() > 1 { shapes.push(.Path { points: path.clone(), width, color }) }
+                path = [a]
+            }
+            path.push(b)
+        }
+    }
+    if path.len() > 1 { shapes.push(.Path { points: move path, width, color }) }
+}
+
+priv fn inside(at: (f64, f64), p: Panel) -> bool {
+    at.0 >= p.x - 0.01 && at.0 <= p.x + p.w + 0.01 && at.1 >= p.y - 0.01 && at.1 <= p.y + p.h + 0.01
+}
+
+/// Keeps the first, last, highest and lowest point of each half pixel, which draws the same line.
+priv fn thinned(run: Vec<(f64, f64)>, width: f64) -> Vec<(f64, f64)> {
+    if run.len().to_f64() < 8.0 * width { return run.clone() }
+    let out: Vec<(f64, f64)> = []
+    let i: u64 = 0
+    while i < run.len() {
+        let column = (run[i].0 * 2.0).floor()
+        let (low, high, end) = (i, i, i)
+        while end < run.len() && (run[end].0 * 2.0).floor() == column {
+            if run[end].1 < run[low].1 { low = end }
+            if run[end].1 > run[high].1 { high = end }
+            end += 1
+        }
+        let keep: Vec<u64> = [i, std.num.min(low, high), std.num.max(low, high), end - 1]
+        keep.dedup()
+        for k in keep { out.push(run[k]) }
+        i = end
+    }
+    out
+}
+
+/// The part of a line that is inside the panel (Liang and Barsky's method).
+priv fn clipped(a: (f64, f64), b: (f64, f64), p: Panel) -> Option<((f64, f64), (f64, f64))> {
+    if inside(a, p) && inside(b, p) { return .Some((a, b)) }
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+    let from: f64 = 0.0
+    let to: f64 = 1.0
+    for (step, room) in [(0.0 - dx, a.0 - p.x), (dx, p.x + p.w - a.0), (0.0 - dy, a.1 - p.y), (dy, p.y + p.h - a.1)] {
+        if step == 0.0 { if room < 0.0 { return .None } } else if step < 0.0 { from = from.max(room / step) } else { to = to.min(room / step) }
+    }
+    if from >= to { return .None }
+    .Some(((a.0 + from * dx, a.1 + from * dy), (a.0 + to * dx, a.1 + to * dy)))
+}
+
+// ---- Bars
+
+/// The widest a bar gets on an axis of names, so that two bars don't look like walls.
+priv const WIDEST_BAR: f64 = 84.0
+
+/// How much narrower bars on an axis of names are than their place.
+priv fn squeeze(f: Frame, flat: bool) -> f64 {
+    let (s, room) = if flat { (f.y.clone(), f.panels[0].h) } else { (f.x.clone(), f.panels[0].w) }
+    if !(s.kind is .Category) { return 1.0 }
+    let bar = BAR_SHARE * room / (s.hi - s.lo)
+    (if flat { 0.6 * WIDEST_BAR } else { WIDEST_BAR } / bar).min(1.0)
+}
+
+/// Where bar `i` goes on the page: left, top, right, bottom.
+priv fn bar_box(m: Marks, i: u64, f: Frame, flat: bool, tight: f64) -> (f64, f64, f64, f64) {
+    let (lo, hi) = (m.lo[i], m.hi[i])
+    if tight < 1.0 {
+        let middle = ((lo + hi) / 2.0).round()
+        lo = middle + (lo - middle) * tight
+        hi = middle + (hi - middle) * tight
+    }
+    let panel = m.panel_of(i)
+    let (a, b) = if flat { (f.at(panel, m.from[i], lo), f.at(panel, m.to[i], hi)) } else { (f.at(panel, lo, m.from[i]), f.at(panel, hi, m.to[i])) }
+    (a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1))
+}
+
+priv fn draw_bars(palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool, constant: Option<u32>, mut shapes: Vec<Shape>) -> u64 {
+    let tight = squeeze(f, flat)
+    let opacity = layer.set.opacity ?? 1.0
+    let cut: u64 = 0
+    let value = if flat { f.x.clone() } else { f.y.clone() }
+    for i in 0..m.to.len() {
+        if !value.contains(m.from[i]) || !value.contains(m.to[i]) { cut += 1; continue }
+        if m.from[i] == m.to[i] { continue }
+        let (x0, y0, x1, y1) = bar_box(m, i, f, flat, tight)
+        // Thin gaps keep bars that touch apart. The end that shows the value never moves.
+        if m.bins is .Some(_) || (m.split_bars && layer.position is .Some(.Dodge)) {
+            if flat && y1 - y0 > 4.0 { y0 += 0.5; y1 -= 0.5 }
+            if !flat && x1 - x0 > 4.0 { x0 += 0.5; x1 -= 0.5 }
+        }
+        if m.from[i] != 0.0 {
+            if flat && x1 - x0 > 3.0 { if m.to[i] > 0.0 { x0 += 1.0 } else { x1 -= 1.0 } }
+            if !flat && y1 - y0 > 3.0 { if m.to[i] > 0.0 { y1 -= 1.0 } else { y0 += 1.0 } }
+        }
+        let fill = constant ?? if palette.column is .Some(_) && m.color.len() > 0 { palette.of(m.color[i]) } else { CATEGORY_COLORS[0] }
+        shapes.push(.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0, fill: faded(fill, opacity) })
+    }
+    cut
+}
+
+// ---- Rules
+
+/// Draws a straight line across every panel. Returns 1 when its place is outside the axis.
+priv fn draw_rule(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<Shape>, mut labels: Vec<Shape>) -> u64 {
+    let width = layer.set.size ?? 1.5
+    let (x, y) = (constant_place(layer.set.x, b.x, b.columns), constant_place(layer.set.y, b.y, b.columns))
+    let upright = y.is_nan()
+    if upright && !f.x.contains(x) || !upright && !f.y.contains(y) { return 1 }
+    let label = layer.set.label.clone() ?? ""
+    let wide = font.text_width(label, TICK, .Regular)
+    for p in f.panels {
+        if upright {
+            let at = p.x + p.w * f.x.share(x)
+            shapes.push(.Line { x1: at, y1: p.y, x2: at, y2: p.y + p.h, width, color })
+            let fits = at + 6.0 + wide <= p.x + p.w
+            if label != "" { push_label(if fits { at + 6.0 } else { at - 6.0 - wide }, p.y + TICK, label, color, mut labels) }
+        } else {
+            let at = p.y + p.h * f.y.depth(y)
+            shapes.push(.Line { x1: p.x, y1: at, x2: p.x + p.w, y2: at, width, color })
+            let above = at - 6.0 - TICK >= p.y
+            if label != "" { push_label(p.x + p.w - 2.0 - wide, if above { at - 6.0 } else { at + 6.0 + TICK * font.CAP_HEIGHT }, label, color, mut labels) }
+        }
+    }
+    0
+}
+
+/// Words on a pale background, so they can be read on top of marks.
+priv fn push_label(x: f64, y: f64, label: str, color: u32, mut out: Vec<Shape>) {
+    let tall = TICK * font.CAP_HEIGHT
+    out.push(.Rect { x: x - 3.0, y: y - tall - 3.0, w: font.text_width(label, TICK, .Regular) + 6.0, h: tall + 6.0, fill: faded(WHITE, 0.8) })
+    out.push(text(x, y, label, TICK, color))
+}
+
+// ---- Words
+
+/// Whether white or dark words are easier to read on a color.
+priv fn ink_on(fill: u32) -> u32 {
+    let (r, g, b) = ((fill >> 24).to_f64(), ((fill >> 16) & 255).to_f64(), ((fill >> 8) & 255).to_f64())
+    if 0.299 * r + 0.587 * g + 0.114 * b > 150.0 { INK } else { WHITE }
+}
+
+/// Draws words where they don't cover other words. Returns how many had to be left out.
+priv fn draw_words(
+    palette: Palette, m: Marks, f: Frame, sizes: Sizes, layer: Layer, flat: bool, constant: Option<u32>, own_color: bool, over_points: bool
+    mut boxes: Vec<Panel>, mut shapes: Vec<Shape>
+) -> u64 {
+    let size = layer.set.size ?? TICK
+    let tall = size * font.CAP_HEIGHT
+    let opacity = layer.set.opacity ?? 1.0
+    let tight = squeeze(f, flat)
+    let unsaid: u64 = 0
+    for i in 0..m.words.len() {
+        if m.words[i] == "" { continue }
+        let wide = font.text_width(m.words[i], size, .Regular)
+        let color = constant ?? if own_color { palette.of(m.color[i]) } else { INK }
+        // Centers to try, best first.
+        let spots: Vec<(f64, f64)> = []
+        if m.to.len() > 0 {
+            let (x0, y0, x1, y1) = bar_box(m, i, f, flat, tight)
+            let within = layer.position is .Some(.Fill) || (layer.position is .Some(.Stack) && m.split_bars)
+            if within {
+                if x1 - x0 < wide + 4.0 || y1 - y0 < tall + 4.0 { unsaid += 1; continue }
+                spots.push(((x0 + x1) / 2.0, (y0 + y1) / 2.0))
+                if constant is .None && !own_color { color = ink_on(palette.of(m.color[i])) }
+            } else if flat { spots.push((if m.to[i] >= 0.0 { x1 + 6.0 + wide / 2.0 } else { x0 - 6.0 - wide / 2.0 }, (y0 + y1) / 2.0)) }
+            else { spots.push(((x0 + x1) / 2.0, if m.to[i] >= 0.0 { y0 - 5.0 - tall / 2.0 } else { y1 + 5.0 + tall / 2.0 })) }
+        } else {
+            if m.x[i].is_nan() || m.y[i].is_nan() || !f.x.contains(m.x[i]) || !f.y.contains(m.y[i]) { unsaid += 1; continue }
+            let (x, y) = f.at(m.panel_of(i), m.x[i], m.y[i])
+            let r = if m.size.len() > 0 && !m.size[i].is_nan() { sizes.radius(m.size[i]) } else { 4.0 }
+            let gap = if over_points { r + 3.0 + tall / 2.0 } else { 0.0 }
+            spots.push((x, y - gap))
+            if over_points { spots.push((x, y + gap)); spots.push((x + r + 4.0 + wide / 2.0, y)); spots.push((x - r - 4.0 - wide / 2.0, y)) }
+        }
+        let found: Option<Panel> = for (x, y) in spots {
+            let spot = Panel { x: x - wide / 2.0, y: y - tall / 2.0, w: wide, h: tall }
+            let on_page = spot.x >= 2.0 && spot.x + wide <= f.width - 2.0 && spot.y >= 2.0 && spot.y + tall <= f.height - 2.0
+            if on_page && !(for other in boxes { if touching(spot, other) { break true } } else { false }) { break .Some(spot) }
+        } else { .None }
+        if found is .Some(spot) {
+            boxes.push(spot)
+            shapes.push(.Text { x: spot.x + wide / 2.0, y: spot.y + tall, text: m.words[i].clone(), size, weight: .Regular, align: .Middle, angle: 0.0, color: faded(color, opacity) })
+        } else { unsaid += 1 }
+    }
+    unsaid
+}
+
+priv fn touching(a: Panel, b: Panel) -> bool {
+    a.x < b.x + b.w + 3.0 && b.x < a.x + a.w + 3.0 && a.y < b.y + b.h + 2.0 && b.y < a.y + a.h + 2.0
+}
+
+// ---- Overplotting
+
+/// The share of points whose center lies under another point.
+priv fn hidden_share(centers: Vec<(f64, f64)>, radius: f64) -> f64 {
+    if centers.len() == 0 { return 0.0 }
+    // Two points in one cell are always closer than a radius, so most answers need no distances.
+    let cell = radius / 1.415
+    let cells: Map<u64, u64> = Map.new()
+    let next = Vec.filled<u64>(centers.len(), 0)
+    // Points in a cell form a list: the map holds the first, `next` the rest. 0 ends it.
+    for i in 0..centers.len() {
+        let key = cell_key(centers[i], cell)
+        next[i] = cells.lookup(key) ?? 0
+        cells.insert(key, i + 1)
+    }
+    let hidden: u64 = 0
+    for i in 0..centers.len() { if is_hidden(centers, radius, i, cell, cells, next) { hidden += 1 } }
+    hidden.to_f64() / centers.len().to_f64()
+}
+
+priv fn cell_key(p: (f64, f64), cell: f64) -> u64 {
+    // Moved by two cells so that neighbors never go below zero.
+    ((p.0 / cell).floor().to_u64() + 2) * 0x1_0000_0000 + (p.1 / cell).floor().to_u64() + 2
+}
+
+priv fn is_hidden(centers: Vec<(f64, f64)>, radius: f64, i: u64, cell: f64, cells: Map<u64, u64>, next: Vec<u64>) -> bool {
+    let own = cell_key(centers[i], cell)
+    if next[(cells.lookup(own) ?? 1) - 1] != 0 { return true }
+    for dx in 0..5 {
+        for dy in 0..5 {
+            let j = cells.lookup(own + dx * 0x1_0000_0000 + dy - 2 * 0x1_0000_0000 - 2) ?? 0
+            while j != 0 {
+                let (ax, ay) = centers[i]
+                let (bx, by) = centers[j - 1]
+                if j - 1 != i && (ax - bx) * (ax - bx) + (ay - by) * (ay - by) < radius * radius { return true }
+                j = next[j - 1]
+            }
+        }
+    }
+    false
+}

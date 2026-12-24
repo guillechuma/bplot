@@ -1,0 +1,460 @@
+/// Matching a spec to a table: which column each layer uses, and whether that makes sense.
+namespace bplot
+
+/// The columns one layer uses, as positions in [[Bound.columns]].
+struct Uses {
+    x: Option<u64> = .None
+    y: Option<u64> = .None
+    color: Option<u64> = .None
+    size: Option<u64> = .None
+    group: Option<u64> = .None
+    label: Option<u64> = .None
+    /// Whether values run along x, as in horizontal bars.
+    flat: bool = false
+}
+
+/// Whether an axis holds names, numbers or times. All layers have to agree.
+@derive(Copy, Eq)
+enum Holds { Names, Numbers, Times }
+
+/// One axis, as far as it is known before anything is worked out.
+@derive(Copy)
+struct Side {
+    holds: Holds
+    kind: ScaleKind
+    /// The column with the names.
+    names: Option<u64>
+    domain: Option<(f64, f64)>
+    reversed: bool
+}
+
+/// Rows and columns of panels.
+struct Grid {
+    across: u64
+    down: u64
+    count: u64
+    /// Above each panel for `wrap`, and above each column otherwise.
+    top: Vec<str>
+    /// Beside each row.
+    side: Vec<str>
+    /// The panel of each row of data, or `count` when it has none. Empty when there is one panel.
+    panel: Vec<u64>
+    /// The columns that split the plot, for messages.
+    by: str
+}
+
+fn Grid.of(g: Grid, row: u64) -> u64 { if g.panel.len() == 0 { 0 } else { g.panel[row] } }
+
+struct Bound {
+    columns: Vec<Column>
+    layers: Vec<Uses>
+    x: Side
+    y: Side
+    grid: Grid
+}
+
+fn Bound.color(b: Bound) -> Option<u64> {
+    for l in b.layers { if l.color is .Some(c) { return .Some(c) } }
+    .None
+}
+
+fn Bound.size(b: Bound) -> Option<u64> {
+    for l in b.layers { if l.size is .Some(c) { return .Some(c) } }
+    .None
+}
+
+/// Whether the names on an axis already say what each color is.
+priv fn color_repeats_axis(b: Bound) -> bool {
+    if b.color() is .Some(c) { (b.x.names is .Some(n) && n == c) || (b.y.names is .Some(m) && m == c) } else { false }
+}
+
+priv struct Binder {
+    spec: Spec
+    table: Table
+    columns: Vec<Column>
+    problems: Vec<Problem>
+}
+
+/// Keeps each problem once, because layers that share a column share its mistakes.
+priv fn Binder.add(mut k: Binder, move p: Problem) { if !k.problems.contains(p) { k.problems.push(move p) } }
+
+/// Finds the columns, and fills in each layer's `stat` and `position` in `spec`.
+priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
+    let k = Binder { spec: spec.clone(), table: move table, columns: [], problems: [] }
+    for name in spec.fields.keys() {
+        if k.table.find(name) is .None { k.no_column(name, "fields.$name") }
+    }
+    let layers: Vec<Uses> = []
+    for i in 0..spec.layers.len() { layers.push(k.uses(i)) }
+    k.unused_channels(layers)
+    let grid = k.grid()
+    // What follows needs every column.
+    if k.problems.len() > 0 { fail Problems { list: move k.problems } }
+    for i in 0..layers.len() {
+        layers[i].flat = k.settle(i, layers[i], mut spec)
+        // Text placed like bars has to be split like them, or it would label the wrong places.
+        if spec.layers[i].geom is .Text && spec.layers[i].position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill) && layers[i].color is .None {
+            for j in 0..i { if spec.layers[j].geom is .Bar { layers[i].color = layers[j].color } }
+        }
+    }
+    k.one_scale(layers, "color", [u.color for u in layers])
+    k.one_scale(layers, "size", [u.size for u in layers])
+    k.check_color(layers, spec)
+    if k.problems.len() > 0 { fail Problems { list: move k.problems } }
+    let x = k.side(layers, spec, true)
+    let y = k.side(layers, spec, false)
+    if k.problems.len() > 0 { fail Problems { list: move k.problems } }
+    match (x, y) {
+        (.Some(x), .Some(y)) => Bound { columns: move k.columns, layers: move layers, x, y, grid: move grid }
+        _ => fail Problems { list: [Problem { code: "no_axes", at: "layers", message: "nothing here shows data, so the axes have no range", suggest: "add a `point`, `line` or `bar` layer" }] }
+    }
+}
+
+// ---- Columns
+
+priv fn Binder.no_column(mut k: Binder, name: str, at: str) {
+    k.add(Problem { code: "unknown_column", at: at.clone(), message: "there is no column `$name`. The columns are ${listed(k.table.names)}", suggest: closest(name, k.table.names) })
+}
+
+/// The position of column `name`, which is read the first time it's needed.
+priv fn Binder.column(mut k: Binder, name: str, at: str) -> Option<u64> {
+    for i in 0..k.columns.len() { if k.columns[i].name == name { return .Some(i) } }
+    let found = k.table.find(name)
+    if found is .None {
+        k.no_column(name, at)
+        return .None
+    }
+    let field = k.spec.fields.lookup(name) ?? Field.new(.None)
+    let column = k.table.column(found?, field)
+    if column.missing == k.table.rows {
+        k.add(Problem { code: "empty_column", at: at.clone(), message: "`$name` has no values" })
+        return .None
+    }
+    if column.missing + column.unreadable == k.table.rows {
+        let want = if column.meaning.is_time() { "dates written like `2024-03-01`" } else if column.meaning.is_numeric() { "numbers" } else { "a ${column.meaning.name()}" }
+        k.add(Problem { code: "wrong_meaning", at: "fields.$name", message: "none of the values in `$name` are $want", suggest: if column.meaning.is_numeric() { "category" } else { "" } })
+        return .None
+    }
+    if column.strays.len() > 0 {
+        k.add(Problem { code: "unknown_level", at: "fields.$name.levels", message: "`$name` also has ${listed(column.strays)}", suggest: closest(column.strays[0], column.levels) })
+        return .None
+    }
+    k.columns.push(move column)
+    .Some(k.columns.len() - 1)
+}
+
+priv fn Aes.channel(a: Aes, name: str) -> Option<str> {
+    match name {
+        "x" => a.x.clone()
+        "y" => a.y.clone()
+        "color" => a.color.clone()
+        "size" => a.size.clone()
+        "group" => a.group.clone()
+        _ => a.label.clone()
+    }
+}
+
+/// Whether the layer fixes this channel itself, so the plot's column doesn't apply.
+priv fn is_set(layer: Layer, channel: str) -> bool {
+    match channel {
+        "x" => layer.set.x is .Some(_)
+        "y" => layer.set.y is .Some(_)
+        "color" => layer.set.color is .Some(_)
+        "size" => layer.set.size is .Some(_)
+        "label" => layer.set.label is .Some(_)
+        _ => false
+    }
+}
+
+priv fn Binder.uses(mut k: Binder, i: u64) -> Uses {
+    let layer = k.spec.layers[i].clone()
+    let out = Uses {}
+    for channel in layer.geom.channels() {
+        let own: Option<str> = if layer.aes is .Some(a) { a.channel(channel) } else { .None }
+        let at = if own is .Some(_) { "layers[$i].aes.$channel" } else { "aes.$channel" }
+        if is_set(layer, channel) {
+            if own is .Some(_) { k.add(Problem { code: "set_twice", at: at.clone(), message: "this layer has both a column and a constant for `$channel`", suggest: "remove `set.$channel`" }) }
+            continue
+        }
+        // Colored words are hard to read, so text only gets the color it asks for.
+        if own is .None && layer.geom is .Text && channel == "color" { continue }
+        let name = own ?? k.spec.aes.channel(channel) ?? continue
+        let column = k.column(name, at)
+        match channel {
+            "x" => out.x = column
+            "y" => out.y = column
+            "color" => out.color = column
+            "size" => out.size = column
+            "group" => out.group = column
+            _ => out.label = column
+        }
+    }
+    out
+}
+
+/// A channel nothing shows is a mistake, or a plot that isn't what was asked for.
+priv fn Binder.unused_channels(mut k: Binder, layers: Vec<Uses>) {
+    for key in keys_of("aes") {
+        let channel = key.name
+        if k.spec.aes.channel(channel) is .None { continue }
+        let used = for i in 0..layers.len() {
+            let layer = k.spec.layers[i].clone()
+            let hidden = layer.geom is .Text && channel == "color"
+            if layer.geom.channels().contains(channel) && !is_set(layer, channel) && !hidden { break true }
+        } else { false }
+        if !used {
+            let fix = if channel == "size" { "add a `point` layer" } else if channel == "label" { "add a `text` layer" } else if channel == "group" { "use a `line` layer" } else { "add a layer that does" }
+            k.add(Problem { code: "unused_channel", at: "aes.$channel", message: "no layer shows `$channel`", suggest: fix })
+        }
+    }
+}
+
+// ---- What each layer works out
+
+/// Fills in the layer's stat and position, and checks its axes. Returns whether values run along x.
+priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
+    let layer = spec.layers[i].clone()
+    let at = "layers[$i]"
+    if layer.geom is .Rule {
+        spec.layers[i].stat = .Some(.Identity)
+        spec.layers[i].position = .Some(.Identity)
+        return false
+    }
+    if layer.geom is .Text && layer.stat is .None && layer.position is .None && u.label is .None && layer.set.label is .None {
+        // Text without words of its own labels the bars before it.
+        for j in 0..i {
+            if spec.layers[j].geom is .Bar {
+                let bar = spec.layers[j].clone()
+                layer.stat = bar.stat
+                layer.position = bar.position
+                layer.bins = bar.bins
+                layer.bin_width = bar.bin_width
+            }
+        }
+    }
+    let both = u.x is .Some(_) && u.y is .Some(_)
+    let stat = layer.stat ?? if layer.geom is .Bar && !both { .Count } else { .Identity }
+    layer.stat = .Some(stat)
+    if layer.position is .None && !(layer.geom is .Point) {
+        layer.position = .Some(match layer.geom {
+            .Bar | .Histogram => if stat is .Mean | .Median { .Dodge } else { .Stack }
+            _ => .Identity
+        })
+    }
+    spec.layers[i] = layer.clone()
+    if stat is .Mean | .Median && layer.position is .Some(.Stack) | .Some(.Fill) {
+        k.add(Problem { code: "not_for_stat", at: "$at.position", message: "a ${name_of(stat)} can't be stacked, because the total would mean nothing", suggest: "dodge" })
+    }
+
+    let one = u.x is .Some(_) || u.y is .Some(_)
+    let example = "one of ${listed(k.table.names)}"
+    let constant = layer.set.x is .Some(_) || layer.set.y is .Some(_)
+    if stat is .Count | .Bin {
+        if !one { k.add(Problem { code: "missing_key", at: "aes.x", message: "a `${name_of(layer.geom)}` needs `x`", suggest: example }) }
+        if both {
+            k.add(Problem { code: "not_for_stat", at: "$at.stat", message: "`${name_of(stat)}` counts rows, so it needs `x` or `y`, not both", suggest: if layer.geom is .Bar { "remove `y`, or set `stat` to `sum` or `mean`" } else { "mean" } })
+        }
+        if one && !both && stat is .Bin {
+            let c = u.x ?? u.y ?? 0
+            if k.columns[c].meaning.is_names() {
+                let name = k.columns[c].name.clone()
+                k.add(Problem { code: "wrong_meaning", at: "$at.geom", message: "a histogram needs numbers or dates, and `$name` holds names", suggest: "bar" })
+            }
+        }
+        return u.x is .None && one
+    }
+    if !both {
+        if layer.geom is .Text && constant && (u.x is .Some(_) || layer.set.x is .Some(_)) && (u.y is .Some(_) || layer.set.y is .Some(_)) {
+            if u.label is .None && layer.set.label is .None { k.add(Problem { code: "missing_key", at: "$at.set.label", message: "this text has no words" }) }
+            return false
+        }
+        for (channel, column) in [("x", u.x), ("y", u.y)] {
+            if column is .None { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `${name_of(layer.geom)}` needs both `x` and `y`", suggest: if layer.geom is .Point { "one of ${listed(k.table.names)}. For one column, use `histogram` or `bar`" } else { example } }) }
+        }
+        return false
+    }
+    if layer.geom is .Point | .Line | .Text && stat is .Identity && layer.position is .None | .Some(.Identity) | .Some(.Jitter) { return false }
+    // From here on one axis has to hold numbers.
+    let (x, y) = (k.columns[u.x ?? 0].meaning, k.columns[u.y ?? 0].meaning)
+    if y.is_numeric() && !(x.is_numeric() && y is .Year) { return false }
+    if x.is_numeric() { return true }
+    if y.is_numeric() { return false }
+    let (a, b) = (k.columns[u.x ?? 0].name.clone(), k.columns[u.y ?? 0].name.clone())
+    k.add(Problem { code: "wrong_meaning", at: "aes.y", message: "a `${name_of(layer.geom)}` needs numbers on one axis, and neither `$a` nor `$b` holds any", suggest: "remove `y` to count rows" })
+    false
+}
+
+/// All layers share one color scale and one size scale.
+priv fn Binder.one_scale(mut k: Binder, layers: Vec<Uses>, channel: str, columns: Vec<Option<u64>>) {
+    let first: Option<u64> = .None
+    for i in 0..layers.len() {
+        if columns[i] is .Some(c) {
+            if first is .Some(f) {
+                if f != c {
+                    let (a, b) = (k.columns[f].name.clone(), k.columns[c].name.clone())
+                    k.add(Problem { code: "two_scales", at: "layers[$i].aes.$channel", message: "a plot has one `$channel` scale, and `$a` already uses it", suggest: "use a constant in `set` instead of `$b`" })
+                }
+            } else { first = .Some(c) }
+        }
+    }
+}
+
+priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
+    for i in 0..layers.len() {
+        if layers[i].size is .Some(c) {
+            if !k.columns[c].meaning.is_numeric() {
+                let name = k.columns[c].name.clone()
+                k.add(Problem { code: "wrong_meaning", at: "aes.size", message: "`$name` doesn't hold numbers, and only numbers have a size", suggest: "use `aes.color` for `$name`" })
+            }
+        }
+        let c = layers[i].color ?? continue
+        let (name, meaning, few) = (k.columns[c].name.clone(), k.columns[c].meaning, k.columns[c].values.len())
+        if meaning is .Id {
+            k.add(Problem { code: "color_by_id", at: "aes.color", message: "`$name` looks like an identifier, so every row would get its own color", suggest: "color by a category, or set `fields.$name` to `category`" })
+        }
+        let layer = spec.layers[i].clone()
+        let splits = layer.geom is .Line || !(layer.stat is .Some(.Identity))
+        if splits && !meaning.is_names() {
+            k.add(Problem { code: "wrong_meaning", at: "aes.color", message: "`$name` holds ${if meaning.is_time() { "times" } else { "numbers" }}, and each `${name_of(layer.geom)}` has one color", suggest: "set `fields.$name` to `category`, or use `aes.group` for lines" })
+        }
+    }
+    let scale = spec.scales.color.clone()
+    let picked: Option<u64> = .None
+    for u in layers { if u.color is .Some(c) { picked = .Some(c) } }
+    let c = picked ?? return if scale != (ColorScale { values: Map.new() }) { k.add(Problem { code: "unused_channel", at: "scales.color", message: "no layer has a color column", suggest: "add `aes.color`" }) }
+    let (name, levels, names) = (k.columns[c].name.clone(), k.columns[c].levels.clone(), k.columns[c].meaning.is_names())
+    for level in scale.values.keys() {
+        if !names { k.add(Problem { code: "wrong_scale", at: "scales.color.values", message: "`$name` doesn't hold names" }); break }
+        if !levels.contains(level) { k.add(Problem { code: "unknown_level", at: "scales.color.values.$level", message: "`$name` has no value `$level`. It has ${listed(levels)}", suggest: closest(level, levels) }) }
+    }
+    if names && (scale.kind is .Some(_) || scale.domain is .Some(_)) { k.add(Problem { code: "wrong_scale", at: "scales.color", message: "`$name` holds names, so its colors have no `type` or `domain`", suggest: "use `values`" }) }
+    if scale.kind is .Some(.Time) | .Some(.Category) { k.add(Problem { code: "wrong_scale", at: "scales.color.type", message: "this can be `linear` or `log`" }) }
+}
+
+// ---- Axes
+
+priv fn holds_of(m: Meaning) -> Holds { if m.is_names() { .Names } else if m.is_time() { .Times } else { .Numbers } }
+
+priv fn Holds.name(h: Holds) -> str { match h { .Names => "names", .Numbers => "numbers", .Times => "dates" } }
+
+/// Works out one axis from all layers.
+priv fn Binder.side(mut k: Binder, layers: Vec<Uses>, spec: Spec, is_x: bool) -> Option<Side> {
+    let channel = if is_x { "x" } else { "y" }
+    let axis = if is_x { spec.scales.x.clone() } else { spec.scales.y.clone() }
+    let at = "scales.$channel"
+    let holds: Option<Holds> = .None
+    let names: Option<u64> = .None
+    let first = ""
+    let bars = false
+    let meaning: Meaning = .Number
+    for i in 0..layers.len() {
+        let u = layers[i]
+        let along = u.flat == is_x
+        if spec.layers[i].geom is .Bar && along { bars = true }
+        let column = if is_x { u.x } else { u.y }
+        let counted = column is .None && spec.layers[i].stat is .Some(.Count) | .Some(.Bin) && (u.x is .Some(_) || u.y is .Some(_))
+        let mine: Holds = if column is .Some(c) { holds_of(k.columns[c].meaning) } else if counted { .Numbers } else { continue }
+        let what = if column is .Some(c) { "`${k.columns[c].name}`" } else { "the count" }
+        if holds is .Some(h) {
+            if h != mine || (mine is .Names && names != column) {
+                k.add(Problem { code: "mixed_axis", at: "layers[$i]", message: "$what can't share the $channel axis with $first", suggest: "use the same column for both layers" })
+            }
+        } else {
+            holds = .Some(mine)
+            first = move what
+            if mine is .Names { names = column }
+            if column is .Some(c) { meaning = k.columns[c].meaning }
+        }
+    }
+    let holds = holds?
+    let kind: ScaleKind = axis.kind ?? match holds { .Names => .Category, .Numbers => .Linear, .Times => .Time }
+    let fits = match kind { .Linear | .Log => holds is .Numbers, .Time => holds is .Times, .Category => holds is .Names }
+    if !fits { k.add(Problem { code: "wrong_scale", at: "$at.type", message: "$first holds ${holds.name()}", suggest: if kind is .Category { "set its `fields` entry to `category`" } else { "leave out `type`" } }) }
+    if kind is .Log && bars { k.add(Problem { code: "wrong_scale", at: "$at.type", message: "bars start at zero, and a log scale has no zero", suggest: "use `point` instead of `bar`" }) }
+    if axis.domain is .Some(_) && holds is .Names { k.add(Problem { code: "wrong_scale", at: "$at.domain", message: "$first holds names, so it has no range" }) }
+    if axis.sort is .Some(_) {
+        if !(holds is .Names) { k.add(Problem { code: "wrong_scale", at: "$at.sort", message: "only names can be sorted, and $first holds ${holds.name()}" }) }
+        else if meaning.is_ordered() { k.add(Problem { code: "wrong_scale", at: "$at.sort", message: "$first already has an order", suggest: "set its `fields` entry to `category`" }) }
+    }
+    let domain: Option<(f64, f64)> = .None
+    if axis.domain is .Some(ends) {
+        if !(holds is .Names) { domain = k.domain(ends, holds is .Times, kind, "$at.domain") }
+        if domain is .Some(d) { if bars && (d.0 > 0.0 || d.1 < 0.0) { k.add(Problem { code: "out_of_range", at: "$at.domain", message: "bars start at zero, so the range has to include it", suggest: "use `point` instead of `bar`" }) } }
+    }
+    .Some(Side { holds, kind, names, domain, reversed: axis.reverse ?? (meaning is .Rank && !is_x) })
+}
+
+/// Reads the two ends of a scale as numbers or dates.
+priv fn Binder.domain(mut k: Binder, ends: Vec<std.json.Value>, times: bool, kind: ScaleKind, at: str) -> Option<(f64, f64)> {
+    let (lo, hi) = (place_of(ends[0], times), place_of(ends[1], times))
+    if lo.is_nan() || hi.is_nan() {
+        k.add(Problem { code: "wrong_type", at: at.clone(), message: if times { "this must be two dates" } else { "this must be two numbers" }, suggest: if times { "[\"2024-01-01\", \"2024-12-31\"]" } else { "[0, 100]" } })
+        return .None
+    }
+    if lo >= hi {
+        k.add(Problem { code: "out_of_range", at: at.clone(), message: "the first end must be smaller than the second. To swap them, set `reverse`", suggest: "[${ends[1].encode()}, ${ends[0].encode()}]" })
+        return .None
+    }
+    if kind is .Log && lo <= 0.0 {
+        k.add(Problem { code: "out_of_range", at: at.clone(), message: "a log scale only has numbers above zero" })
+        return .None
+    }
+    .Some((lo, hi))
+}
+
+priv fn place_of(v: std.json.Value, times: bool) -> f64 {
+    if times { if v.as_str() is .Some(text) { read_time(std.bytes.of_str(text)) } else { std.f64.NAN } } else { v.as_f64() ?? std.f64.NAN }
+}
+
+// ---- Panels
+
+/// The column as names, so it can split a plot into panels. Numbers and dates go in order.
+priv fn Column.as_names(c: Column) -> Column {
+    if c.meaning.is_names() { return c.clone() }
+    let distinct: Vec<f64> = [x for x in c.values if !x.is_nan()]
+    std.slice.sort_f64(mut distinct)
+    distinct.dedup()
+    let place: Map<u64, u64> = Map.new()
+    for i in 0..distinct.len() { place.insert(distinct[i].to_bits(), i) }
+    let out = c.clone()
+    out.levels = [if c.meaning.is_time() { iso(x) } else { value_label(x, c.meaning) } for x in distinct]
+    for i in 0..out.values.len() { if !out.values[i].is_nan() { out.values[i] = (place.lookup(out.values[i].to_bits()) ?? 0).to_f64() } }
+    out
+}
+
+priv const MOST_PANELS: u64 = 60
+
+priv fn Binder.panel_names(mut k: Binder, name: str, at: str) -> Option<Column> {
+    let c = k.column(name, at)?
+    let out = k.columns[c].as_names()
+    if out.levels.len() > MOST_PANELS {
+        k.add(Problem { code: "too_many_panels", at: at.clone(), message: "`$name` has ${out.levels.len()} values, and a plot can have $MOST_PANELS panels", suggest: "use a column with fewer values" })
+        return .None
+    }
+    .Some(move out)
+}
+
+priv fn Binder.grid(mut k: Binder) -> Grid {
+    let one = Grid { across: 1, down: 1, count: 1, top: [], side: [], panel: [], by: "" }
+    let facet = k.spec.facet.clone() ?? return one
+    if facet.wrap is .Some(name) {
+        let c = k.panel_names(name, "facet.wrap") ?? return one
+        let n = c.levels.len()
+        let across = std.num.min(n, facet.columns ?? if n <= 3 { n } else if n == 4 { 2 } else if n <= 9 { 3 } else if n <= 16 { 4 } else { 5 })
+        return Grid { across, down: (n + across - 1) / across, count: n, top: c.levels.clone(), side: [], panel: [if x.is_nan() { n } else { x.to_u64() } for x in c.values], by: name.clone() }
+    }
+    let rows: Option<Column> = if facet.rows is .Some(name) { k.panel_names(name, "facet.rows") } else { .None }
+    let cols: Option<Column> = if facet.cols is .Some(name) { k.panel_names(name, "facet.cols") } else { .None }
+    let side: Vec<str> = if rows is .Some(c) { c.levels.clone() } else { [] }
+    let top: Vec<str> = if cols is .Some(c) { c.levels.clone() } else { [] }
+    let (down, across) = (std.num.max(side.len(), 1), std.num.max(top.len(), 1))
+    let count = down * across
+    let panel: Vec<u64> = []
+    for row in 0..k.table.rows {
+        let r = if rows is .Some(c) { c.values[row] } else { 0.0 }
+        let c = if cols is .Some(c) { c.values[row] } else { 0.0 }
+        panel.push(if r.is_nan() || c.is_nan() { count } else { r.to_u64() * across + c.to_u64() })
+    }
+    let by: Vec<str> = [name.clone() for name in [facet.rows.clone() ?? "", facet.cols.clone() ?? ""] if name != ""]
+    Grid { across, down, count, top, side, panel, by: std.text.join(by, " or ") }
+}

@@ -1,0 +1,21 @@
+product,quarter,revenue,change
+Notebooks,Q1,39.8,1.1
+Notebooks,Q2,53.8,-7.0
+Notebooks,Q3,28.1,18.2
+Notebooks,Q4,52.6,19.6
+Pens,Q1,22.1,18.4
+Pens,Q2,29.7,-4.9
+Pens,Q3,26.9,14.8
+Pens,Q4,25.6,4.6
+Desk lamps,Q1,58.7,-1.1
+Desk lamps,Q2,55.8,-9.8
+Desk lamps,Q3,72.3,-2.8
+Desk lamps,Q4,82.4,-10.6
+Chairs,Q1,119.9,10.2
+Chairs,Q2,121.2,16.7
+Chairs,Q3,119.7,6.5
+Chairs,Q4,63.8,11.8
+Bags,Q1,25.4,-2.4
+Bags,Q2,36.1,4.8
+Bags,Q3,30.7,18.0
+Bags,Q4,35.0,-1.1

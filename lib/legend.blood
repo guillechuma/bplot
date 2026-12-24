@@ -1,0 +1,286 @@
+/// Color and size scales, and the legend that explains them.
+namespace bplot
+
+/// Turns the color column into colors.
+struct Palette {
+    /// The column's position, or none when every color is a constant.
+    column: Option<u64>
+    names: bool
+    /// One per name.
+    colors: Vec<u32>
+    lo: f64
+    hi: f64
+    log: bool
+    diverging: bool
+    reversed: bool
+}
+
+priv fn palette_for(b: Bound, spec: Spec, rows: [u64]) -> Palette {
+    let out = Palette { column: b.color(), names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: spec.scales.color.reverse ?? false }
+    let at = out.column ?? return out
+    let c = b.columns[at].clone()
+    if c.meaning.is_names() {
+        out.names = true
+        let n = c.levels.len()
+        for i in 0..n {
+            let k = if out.reversed { n - 1 - i } else { i }
+            // Names with an order go from dark to light, stopping before the yellow that is hard to see.
+            let usual = if c.meaning.is_ordered() && n > 1 { smooth_color(0.88 * k.to_f64() / (n - 1).to_f64(), false) } else { CATEGORY_COLORS[k % CATEGORY_COLORS.len()] }
+            out.colors.push(if spec.scales.color.values.lookup(c.levels[i]) is .Some(text) { read_color(text) ?? usual } else { usual })
+        }
+        return out
+    }
+    let (lo, hi) = c.extent(rows)
+    out.lo = lo
+    out.hi = hi
+    out.log = spec.scales.color.kind is .Some(.Log)
+    if spec.scales.color.domain is .Some(ends) {
+        out.lo = place_of(ends[0], c.meaning.is_time())
+        out.hi = place_of(ends[1], c.meaning.is_time())
+    } else if c.meaning is .Delta {
+        let far = out.lo.abs().max(out.hi.abs())
+        out.lo = 0.0 - far
+        out.hi = far
+    }
+    out.diverging = c.meaning is .Delta
+    if out.hi <= out.lo { out.hi = out.lo + 1.0 }
+    out
+}
+
+fn Palette.kind(p: Palette) -> ScaleKind { if p.log { .Log } else { .Linear } }
+
+/// The color of one value of the column.
+fn Palette.of(p: Palette, x: f64) -> u32 {
+    if p.column is .None { return CATEGORY_COLORS[0] }
+    if x.is_nan() { return NO_VALUE }
+    if p.names { return p.colors[x.to_u64()] }
+    let k = p.kind()
+    p.along((k.even(x) - k.even(p.lo)) / (k.even(p.hi) - k.even(p.lo)))
+}
+
+fn Palette.along(p: Palette, share: f64) -> u32 { smooth_color(if p.reversed { 1.0 - share } else { share }, p.diverging) }
+
+/// The values and radii at the two ends of a size scale.
+@derive(Copy)
+struct Sizes {
+    lo: f64
+    hi: f64
+    most: f64
+}
+
+priv fn sizes_for(b: Bound, rows: [u64]) -> Sizes {
+    let (lo, hi): (f64, f64) = if b.size() is .Some(c) { b.columns[c].extent(rows) } else { (0.0, 1.0) }
+    let most: f64 = if rows.len() <= 60 { 14.0 } else if rows.len() <= 200 { 11.0 } else { 8.0 }
+    Sizes { lo, hi, most: if b.grid.count > 1 { most.min(9.0) } else { most } }
+}
+
+priv const LEAST_RADIUS: f64 = 2.0
+
+/// Area, not radius, follows the value, because area is what people compare.
+fn Sizes.radius(s: Sizes, x: f64) -> f64 {
+    let share = if s.hi > s.lo { (x - s.lo) / (s.hi - s.lo) } else { 0.5 }
+    (LEAST_RADIUS * LEAST_RADIUS + (s.most * s.most - LEAST_RADIUS * LEAST_RADIUS) * share).sqrt()
+}
+
+/// What a color stands for in the plot, and so in the legend.
+@derive(Copy)
+enum Swatch { Dot, Dash, Box }
+
+struct Legend {
+    place: LegendPlace
+    width: f64
+    height: f64
+    title: str
+    swatch: Swatch
+    /// Name and color, for names.
+    entries: Vec<(str, u32)>
+    bar: Option<Scale>
+    palette: Palette
+    size_title: str
+    /// Label and radius.
+    sizes: Vec<(str, f64)>
+    /// Where each entry goes in a legend above or below the plot, from its top left.
+    spots: Vec<(f64, f64)>
+    /// Moves one row of names down to line up with taller circles.
+    lower: f64
+}
+
+priv const SWATCH: f64 = 18.0
+priv const ROW: f64 = 20.0
+priv const BAR_WIDTH: f64 = 14.0
+priv const BAR_LENGTH: f64 = 160.0
+priv const MOST_ENTRIES: u64 = 16
+/// Between entries side by side.
+priv const ENTRY_GAP: f64 = 16.0
+
+/// Works out what the legend holds and how much room it needs. `room` is the width available.
+priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, sizes: Sizes, room: f64) -> Legend {
+    let sideways = spec.legend is .Top | .Bottom
+    let most_width = if sideways { room * 0.5 } else { 0.28 * room }
+    let out = Legend {
+        place: spec.legend, width: 0.0, height: 0.0, title: "", swatch: .Dot, entries: [], bar: .None, palette: palette.clone()
+        size_title: "", sizes: [], spots: [], lower: 0.0
+    }
+    if spec.legend is .None { return out }
+    if palette.column is .Some(c) && !color_repeats_axis(b) {
+        out.title = fitted(spec.labels.color ?? "", AXIS_TITLE, .Semibold, most_width)
+        let dashes = true
+        for i in 0..b.layers.len() {
+            if b.layers[i].color is .None { continue }
+            if spec.layers[i].geom is .Bar { out.swatch = .Box }
+            if !(spec.layers[i].geom is .Line) { dashes = false }
+        }
+        if dashes { out.swatch = .Dash }
+        if palette.names {
+            let levels = b.columns[c].levels.clone()
+            let shown = std.num.min(levels.len(), MOST_ENTRIES)
+            for i in 0..shown { out.entries.push((fitted(levels[i], TICK, .Regular, most_width - SWATCH), palette.colors[i])) }
+            let gap = for i in 0..layers.len() {
+                if b.layers[i].color is .Some(_) { for x in layers[i].color { if x.is_nan() { break } } else { continue }; break true }
+            } else { false }
+            if gap { out.entries.push(("No value", NO_VALUE)) }
+            if shown < levels.len() { out.entries.push(("and ${levels.len() - shown} more", 0)) }
+        } else {
+            let meaning = b.columns[c].meaning
+            let kind: ScaleKind = if palette.log { .Log } else if meaning.is_time() { .Time } else { .Linear }
+            let range = Range { lo: palette.lo, hi: palette.hi, kind, meaning, fixed: true }
+            out.bar = .Some(if sideways { fit_ticks(range, BAR_LENGTH, 4) } else { range.scale(5) })
+        }
+    }
+    if b.size() is .Some(c) {
+        out.size_title = fitted(spec.labels.size ?? "", AXIS_TITLE, .Semibold, most_width)
+        let s = Range { lo: sizes.lo, hi: if sizes.hi > sizes.lo { sizes.hi } else { sizes.lo + 1.0 }, meaning: b.columns[c].meaning, fixed: true }.scale(3)
+        for t in s.ticks { out.sizes.push((t.label.clone(), sizes.radius(t.value))) }
+    }
+    if sideways { out.flow(room) } else { out.stack() }
+    out
+}
+
+/// Measures a legend beside the plot.
+priv fn Legend.stack(mut l: Legend) {
+    let names: Vec<str> = [e.0.clone() for e in l.entries]
+    if names.len() > 0 { l.width = SWATCH + widest(names, TICK) }
+    if l.bar is .Some(s) { l.width = BAR_WIDTH + 8.0 + widest(tick_labels(s), TICK) }
+    let labels: Vec<str> = [e.0.clone() for e in l.sizes]
+    if labels.len() > 0 { l.width = l.width.max(36.0 + widest(labels, TICK)) }
+    if l.width > 0.0 { l.width = l.width.max(font.text_width(l.title, AXIS_TITLE, .Semibold)).max(font.text_width(l.size_title, AXIS_TITLE, .Semibold)) }
+}
+
+/// Places the entries of a legend above or below the plot in rows, like words in a paragraph.
+priv fn Legend.flow(mut l: Legend, room: f64) {
+    let indent = if l.title.len() > 0 { font.text_width(l.title, AXIS_TITLE, .Semibold) + ENTRY_GAP } else { 0.0 }
+    let (x, y): (f64, f64) = (indent, 0.0)
+    for e in l.entries {
+        let w = SWATCH + font.text_width(e.0, TICK, .Regular)
+        if x + w > room && x > indent { x = indent; y += ROW }
+        l.spots.push((x, y))
+        x += w + ENTRY_GAP
+    }
+    l.height = if l.entries.len() > 0 { y + ROW } else { 0.0 }
+    if l.bar is .Some(_) {
+        l.height = BAR_WIDTH + 20.0
+        x = indent + BAR_LENGTH + 2.0 * ENTRY_GAP
+    }
+    if l.sizes.len() == 0 { return }
+    let tall = ROW
+    let w = font.text_width(l.size_title, AXIS_TITLE, .Semibold) + ENTRY_GAP
+    for e in l.sizes { tall = tall.max(2.0 * e.1 + 4.0); w += 2.0 * e.1 + 6.0 + font.text_width(e.0, TICK, .Regular) + ENTRY_GAP }
+    if x + w > room || y > 0.0 { x = 0.0; y = l.height } else {
+        y = 0.0
+        if l.entries.len() > 0 { l.lower = (tall - ROW) / 2.0 }
+    }
+    l.height = l.height.max(y + tall)
+    // The first spot is the title's, and the rest are the circles' centers.
+    l.spots.push((x, y + tall / 2.0))
+    x += font.text_width(l.size_title, AXIS_TITLE, .Semibold) + ENTRY_GAP
+    for e in l.sizes {
+        l.spots.push((x + e.1, y + tall / 2.0))
+        x += 2.0 * e.1 + 6.0 + font.text_width(e.0, TICK, .Regular) + ENTRY_GAP
+    }
+}
+
+priv fn heading(x: f64, y: f64, text: str) -> Shape {
+    .Text { x, y, text: text.clone(), size: AXIS_TITLE, weight: .Semibold, align: .Start, angle: 0.0, color: INK }
+}
+
+/// Draws a swatch in the row that starts at `x`, `y`.
+priv fn draw_swatch(kind: Swatch, x: f64, y: f64, color: u32, mut shapes: Vec<Shape>) {
+    let middle = y + ROW / 2.0
+    if color == 0 { return }
+    shapes.push(match kind {
+        .Dot => .Circle { x: x + 5.0, y: middle, r: 5.0, fill: color, edge: 0.0 }
+        .Dash => .Line { x1: x - 1.0, y1: middle, x2: x + 13.0, y2: middle, width: 3.0, color }
+        .Box => .Rect { x, y: middle - 5.5, w: 11.0, h: 11.0, fill: color }
+    })
+}
+
+/// Draws the legend with its top left corner at `x`, `y`. `tall` is the height of the panels.
+fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
+    let half = TICK * font.CAP_HEIGHT / 2.0
+    let y = top
+    if l.place is .Top | .Bottom {
+        if l.title.len() > 0 { shapes.push(heading(x, y + l.lower + ROW / 2.0 + AXIS_TITLE * font.CAP_HEIGHT / 2.0, l.title)) }
+        for i in 0..l.entries.len() {
+            let (dx, dy) = (l.spots[i].0, l.spots[i].1 + l.lower)
+            draw_swatch(l.swatch, x + dx, y + dy, l.entries[i].1, mut shapes)
+            shapes.push(text(x + dx + SWATCH, y + dy + ROW / 2.0 + half, l.entries[i].0, TICK, INK))
+        }
+        if l.bar is .Some(s) {
+            let from = x + font.text_width(l.title, AXIS_TITLE, .Semibold) + ENTRY_GAP
+            let steps: u64 = 64
+            for i in 0..steps {
+                let share = i.to_f64() / steps.to_f64()
+                shapes.push(.Rect { x: from + BAR_LENGTH * share, y: y + 3.0, w: BAR_LENGTH * (1.0 - share), h: BAR_WIDTH, fill: l.palette.along(share + 0.5 / steps.to_f64()) })
+            }
+            for t in s.ticks {
+                let at = from + BAR_LENGTH * s.share(t.value)
+                shapes.push(.Text { x: at, y: y + BAR_WIDTH + 16.0, text: t.label.clone(), size: TICK, weight: .Regular, align: .Middle, angle: 0.0, color: INK })
+            }
+        }
+        if l.sizes.len() > 0 {
+            let first = l.entries.len()
+            shapes.push(heading(x + l.spots[first].0, y + l.spots[first].1 + AXIS_TITLE * font.CAP_HEIGHT / 2.0, l.size_title))
+            for i in 0..l.sizes.len() {
+                let (dx, dy) = l.spots[first + 1 + i]
+                let r = l.sizes[i].1
+                shapes.push(.Circle { x: x + dx, y: y + dy, r, fill: NO_VALUE, edge: 0.0 })
+                shapes.push(text(x + dx + r + 6.0, y + dy + half, l.sizes[i].0, TICK, INK))
+            }
+        }
+        return
+    }
+    if l.title.len() > 0 {
+        shapes.push(heading(x, y + AXIS_TITLE * 0.8, l.title))
+        y += AXIS_TITLE + 10.0
+    }
+    for (label, color) in l.entries {
+        draw_swatch(l.swatch, x, y, color, mut shapes)
+        shapes.push(text(x + SWATCH, y + ROW / 2.0 + half, label, TICK, INK))
+        y += ROW
+    }
+    if l.bar is .Some(s) {
+        let h = (tall * 0.5).min(BAR_LENGTH)
+        let steps: u64 = 64
+        // Each step reaches down to the bottom and the next one covers it, which leaves no seams.
+        for i in 0..steps {
+            let from_top = i.to_f64() / steps.to_f64()
+            shapes.push(.Rect { x, y: y + h * from_top, w: BAR_WIDTH, h: h * (1.0 - from_top), fill: l.palette.along(1.0 - (i.to_f64() + 0.5) / steps.to_f64()) })
+        }
+        for t in s.ticks {
+            let at = y + h * (1.0 - s.share(t.value))
+            shapes.push(.Line { x1: x + BAR_WIDTH - 4.0, y1: at, x2: x + BAR_WIDTH, y2: at, width: 1.0, color: WHITE })
+            shapes.push(text(x + BAR_WIDTH + 8.0, at + half, t.label, TICK, INK))
+        }
+        y += h
+    }
+    if l.sizes.len() == 0 { return }
+    if l.title.len() > 0 { y += 18.0 }
+    shapes.push(heading(x, y + AXIS_TITLE * 0.8, l.size_title))
+    y += AXIS_TITLE + 10.0
+    for (label, r) in l.sizes {
+        let row = ROW.max(2.0 * r + 4.0)
+        shapes.push(.Circle { x: x + 14.0, y: y + row / 2.0, r, fill: NO_VALUE, edge: 0.0 })
+        shapes.push(text(x + 36.0, y + row / 2.0 + half, label, TICK, INK))
+        y += row
+    }
+}

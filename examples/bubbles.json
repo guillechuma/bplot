@@ -1,0 +1,24 @@
+{
+  "data": "countries.csv",
+  "aes": {
+    "x": "gdp_per_person_usd",
+    "y": "life_expectancy",
+    "size": "population",
+    "color": "region",
+    "label": "country"
+  },
+  "layers": [
+    {
+      "geom": "point"
+    },
+    {
+      "geom": "text"
+    }
+  ],
+  "scales": {
+    "x": {
+      "type": "log"
+    }
+  },
+  "legend": "bottom"
+}

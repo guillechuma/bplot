@@ -4,15 +4,22 @@ Good-looking plots from a CSV file and a short JSON spec. Made for agents first,
 Written in [Blood](https://github.com/anomalyco/blood).
 
 ```sh
+bplot guide
 bplot describe penguins.csv
 bplot draw penguins.csv --x flipper_length_mm --y body_mass_g --color species -o plot.png
 bplot draw plot.json -o plot.svg
 ```
 
+![Lines with a target](examples/lines.png)
+
+It draws points, lines, bars, histograms, reference lines and text, in one plot or in panels. The
+[examples](examples) show what each looks like with its spec.
+
 Every plot comes with a report of what was drawn, what was dropped and what was guessed. Mistakes in a
 spec are all reported at once, each with a suggested fix where there is one.
 
-Only scatter plots work so far. See [the design](docs/design.md) for what comes next.
+See [the design](docs/design.md) for how it works and what comes next. For agents that read skills, there is
+[one](skills/bplot/SKILL.md) that points to `bplot guide`.
 
 ## Building
 

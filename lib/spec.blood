@@ -3,9 +3,24 @@ namespace bplot
 
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
-pub enum Geom { Point }
+pub enum Geom {
+    Point
+    Line
+    /// From zero to a value. Counts rows when only `x` or only `y` is given.
+    Bar
+    /// Short for a bar with the `bin` stat.
+    Histogram
+    /// A straight line across the panel at a constant `x` or `y`.
+    Rule
+    Text
+}
 
-/// How marks that share a place are moved apart.
+/// What is worked out from the rows before drawing.
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum Stat { Identity, Count, Sum, Mean, Median, Bin }
+
+/// How marks that share a place are arranged.
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
 pub enum Position {
@@ -13,18 +28,32 @@ pub enum Position {
     Identity
     /// Points spread out within the space of their name on a category axis.
     Jitter
+    /// Bars go on top of each other.
+    Stack
+    /// Bars go side by side.
+    Dodge
+    /// Bars are stacked and stretched to 100%.
+    Fill
 }
+
+/// The order of names on an axis, by their value on the other axis.
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum Sort { Ascending, Descending }
 
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
-pub enum LegendPlace { Right, None }
+pub enum LegendPlace { Right, Bottom, Top, None }
 
 /// What a column means, when the guess needs correcting.
 @derive(Eq, Show, std.Json)
 pub struct Field {
     @std.Json(rename: "type", omit_empty) pub meaning: Option<Meaning> = .None
     @std.Json(omit_empty) pub unit: str = ""
+    @std.Json(omit_empty) pub levels: Vec<str>
 }
+
+pub fn Field.new(meaning: Option<Meaning>) -> Field { Field { meaning, levels: [] } }
 
 /// The column each channel shows.
 @derive(Eq, Show, std.Json)
@@ -33,35 +62,69 @@ pub struct Aes {
     @std.Json(omit_empty) pub y: Option<str> = .None
     @std.Json(omit_empty) pub color: Option<str> = .None
     @std.Json(omit_empty) pub size: Option<str> = .None
+    @std.Json(omit_empty) pub group: Option<str> = .None
+    @std.Json(omit_empty) pub label: Option<str> = .None
 }
 
 /// Constants that apply to a whole layer.
 @derive(Eq, Show, std.Json)
 pub struct Settings {
     @std.Json(omit_empty) pub color: Option<str> = .None
-    /// A point's diameter in pixels.
+    /// Pixels: a point's diameter, a line's width or a text's height.
     @std.Json(omit_empty) pub size: Option<f64> = .None
     @std.Json(omit_empty) pub opacity: Option<f64> = .None
+    /// Places on the axes: a number, a date or a name.
+    @std.Json(omit_empty) pub x: Option<std.json.Value> = .None
+    @std.Json(omit_empty) pub y: Option<std.json.Value> = .None
+    @std.Json(omit_empty) pub label: Option<str> = .None
 }
 
 @derive(Eq, Show, std.Json)
 pub struct Layer {
     pub geom: Geom
+    @std.Json(omit_empty) pub aes: Option<Aes> = .None
     pub set: Settings
+    @std.Json(omit_empty) pub stat: Option<Stat> = .None
     @std.Json(omit_empty) pub position: Option<Position> = .None
+    @std.Json(omit_empty) pub bins: Option<u64> = .None
+    @std.Json(omit_empty) pub bin_width: Option<f64> = .None
+}
+
+/// A layer with nothing but a geom. A histogram is written out as the bars it stands for.
+pub fn Layer.new(geom: Geom) -> Layer {
+    if geom is .Histogram { Layer { geom: .Bar, set: Settings {}, stat: .Some(.Bin) } } else { Layer { geom, set: Settings {} } }
 }
 
 @derive(Eq, Show, std.Json)
 pub struct Axis {
     @std.Json(rename: "type", omit_empty) pub kind: Option<ScaleKind> = .None
     /// The two ends, smaller first.
-    @std.Json(omit_empty) pub domain: Option<Vec<f64>> = .None
+    @std.Json(omit_empty) pub domain: Option<Vec<std.json.Value>> = .None
+    @std.Json(omit_empty) pub reverse: Option<bool> = .None
+    @std.Json(omit_empty) pub sort: Option<Sort> = .None
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ColorScale {
+    @std.Json(rename: "type", omit_empty) pub kind: Option<ScaleKind> = .None
+    @std.Json(omit_empty) pub domain: Option<Vec<std.json.Value>> = .None
+    @std.Json(omit_empty) pub reverse: Option<bool> = .None
+    @std.Json(omit_empty) pub values: Map<str, str>
 }
 
 @derive(Eq, Show, std.Json)
 pub struct Scales {
     pub x: Axis
     pub y: Axis
+    pub color: ColorScale
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Facet {
+    @std.Json(omit_empty) pub wrap: Option<str> = .None
+    @std.Json(omit_empty) pub columns: Option<u64> = .None
+    @std.Json(omit_empty) pub rows: Option<str> = .None
+    @std.Json(omit_empty) pub cols: Option<str> = .None
 }
 
 @derive(Eq, Show, std.Json)
@@ -82,10 +145,11 @@ pub struct Spec {
     pub aes: Aes
     pub layers: Vec<Layer>
     pub scales: Scales
+    @std.Json(omit_empty) pub facet: Option<Facet> = .None
     pub labels: Labels
     pub legend: LegendPlace
     /// Width and height in pixels. PNGs have twice as many, so they stay sharp.
-    pub size: Vec<f64>
+    @std.Json(omit_empty) pub size: Option<Vec<f64>> = .None
 }
 
 /// The named sizes.
@@ -93,9 +157,53 @@ pub const SIZES: [(str, f64, f64); 3] = [("small", 480.0, 360.0), ("medium", 720
 
 pub fn Spec.new(data: str) -> Spec {
     Spec {
-        data: data.clone(), fields: Map.new(), aes: Aes {}, layers: [], scales: Scales { x: Axis {}, y: Axis {} }
-        labels: Labels {}, legend: .Right, size: [SIZES[1].1, SIZES[1].2]
+        data: data.clone(), fields: Map.new(), aes: Aes {}, layers: []
+        scales: Scales { x: Axis {}, y: Axis {}, color: ColorScale { values: Map.new() } }
+        labels: Labels {}, legend: .Right
     }
+}
+
+// ---- What goes with what
+
+/// The channels a geom can show.
+pub fn Geom.channels(g: Geom) -> Vec<str> {
+    match g {
+        .Point => ["x", "y", "color", "size"]
+        .Line => ["x", "y", "color", "group"]
+        .Bar | .Histogram => ["x", "y", "color"]
+        .Rule => []
+        .Text => ["x", "y", "color", "label"]
+    }
+}
+
+pub fn Geom.settings(g: Geom) -> Vec<str> {
+    match g {
+        .Point | .Line => ["color", "size", "opacity"]
+        .Bar | .Histogram => ["color", "opacity"]
+        .Rule | .Text => ["color", "size", "opacity", "x", "y", "label"]
+    }
+}
+
+pub fn Geom.stats(g: Geom) -> Vec<Stat> {
+    match g {
+        .Point | .Line | .Text => [.Identity, .Count, .Sum, .Mean, .Median]
+        .Bar | .Histogram => [.Identity, .Count, .Sum, .Mean, .Median, .Bin]
+        .Rule => [.Identity]
+    }
+}
+
+pub fn Geom.positions(g: Geom) -> Vec<Position> {
+    match g {
+        .Point => [.Identity, .Jitter]
+        .Line | .Rule => [.Identity]
+        .Bar | .Histogram => [.Stack, .Dodge, .Fill]
+        .Text => [.Identity, .Stack, .Dodge, .Fill]
+    }
+}
+
+priv fn name_of<T: std.Json>(x: T) -> str {
+    let text = std.json.encode(x)
+    text[1..text.len() - 1].clone()
 }
 
 /// Everything wrong with a spec or its data.
@@ -118,8 +226,9 @@ priv struct Reader { problems: Vec<Problem> }
 
 priv fn child(at: str, key: str) -> str { if at.len() == 0 { key.clone() } else { "$at.$key" } }
 
-/// Checks that `node` is an object that only has `known` keys.
-priv fn Reader.object(mut r: Reader, node: std.json.DocNode, at: str, known: [str]) -> bool {
+/// Checks that `node` is an object that only has the keys of `part`, and has the required ones.
+priv fn Reader.object(mut r: Reader, node: std.json.DocNode, at: str, part: str) -> bool {
+    let known: Vec<str> = [k.name.clone() for k in keys_of(part)]
     if !node.is_object() {
         r.problems.push(Problem { code: "wrong_type", at: at.clone(), message: "this must be an object" })
         return false
@@ -127,12 +236,55 @@ priv fn Reader.object(mut r: Reader, node: std.json.DocNode, at: str, known: [st
     let fields = node.fields()
     while fields.next(node) is .Some(field) {
         let key = field.key_str()
-        if !known.to_vec().contains(key) {
-            let near = closest(key, known)
-            r.problems.push(Problem { code: "unknown_key", at: child(at, key), message: "there is no key `$key` here. It can be ${listed(known)}", suggest: near.clone() })
+        if !known.contains(key) {
+            r.problems.push(Problem { code: "unknown_key", at: child(at, key), message: "there is no key `$key` here. It can be ${listed(known)}", suggest: better_place(part, key, field.value) ?? closest(key, known) })
         }
     }
     true
+}
+
+/// Where a key belongs when it is right but in the wrong place.
+priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str> {
+    let written = value.encode()
+    match part {
+        "layer" => {
+            if key == "label" && value.is_str() { return .Some("words go in `set.label`, and a column goes in `aes.label`") }
+            if key is "color" | "size" | "opacity" { return .Some("\"set\": {\"$key\": $written}") }
+            if key is "x" | "y" | "group" { return .Some("\"aes\": {\"$key\": $written}") }
+            .None
+        }
+        "spec" => {
+            if key is "title" | "subtitle" | "caption" { return .Some("\"labels\": {\"$key\": $written}") }
+            if key is "x" | "y" | "color" { return .Some("\"aes\": {\"$key\": $written}") }
+            if key is "geom" | "mark" | "layer" { return .Some(LAYERS_EXAMPLE) }
+            if key == "width" || key == "height" { return .Some("\"size\": [720, 480]") }
+            .None
+        }
+        "aes" => {
+            if key is "fill" | "colour" | "hue" { return .Some("color") }
+            if key == "opacity" || key == "alpha" { return .Some("a constant `opacity` goes in the layer's `set`") }
+            .None
+        }
+        "set" => if key == "alpha" { .Some("opacity") } else if key == "fill" { .Some("color") } else if key == "width" { .Some("size") } else { .None }
+        _ => .None
+    }
+}
+
+/// What to use instead of a geom from another tool.
+priv fn instead_of(geom: str) -> str {
+    match geom {
+        "col" | "column" => "bar"
+        "scatter" | "circle" | "dot" => "point"
+        "pie" | "donut" | "arc" => "`bar` with `\"position\": \"fill\"` shows parts of a whole"
+        "box" | "boxplot" | "violin" => "`point` with names on one axis shows every row. Add a `point` layer with `\"stat\": \"median\"`"
+        "density" | "hist" => "histogram"
+        "area" | "path" | "step" => "line"
+        "smooth" | "trend" => "`line` with `\"stat\": \"mean\"`"
+        "heatmap" | "tile" | "rect" => "`point` with a number column as `color`"
+        "hline" | "vline" => "`rule` with `\"set\": {\"y\": 0}` or `{\"x\": 0}`"
+        "label" => "text"
+        _ => ""
+    }
 }
 
 priv fn Reader.text(mut r: Reader, node: std.json.DocNode, at: str, key: str) -> Option<str> {
@@ -162,46 +314,86 @@ priv fn Reader.choice<T: cli.Value>(mut r: Reader, node: std.json.DocNode, at: s
 priv fn Reader.named<T: cli.Value>(mut r: Reader, text: str, at: str) -> Option<T> {
     let names = cli.Value.choices<T>()
     if names.contains(text) { return .Some(cli.Value.read<T>([text.clone()]) ?? return .None) }
-    r.problems.push(Problem { code: "unknown_name", at: at.clone(), message: "`$text` isn't available. It can be ${listed(names)}", suggest: closest(text, names) })
+    r.problems.push(Problem { code: "unknown_name", at: at.clone(), message: "`$text` isn't available. It can be ${listed(names)}", suggest: if at.ends_with(".geom") && instead_of(text) != "" { instead_of(text) } else { closest(text, names) } })
     .None
 }
 
-/// Reads two numbers, smaller first.
-priv fn Reader.pair(mut r: Reader, value: std.json.DocNode, at: str) -> Option<Vec<f64>> {
-    if value.is_array() && value.len() == 2 {
-        if value.at(0)?.as_f64() is .Some(a) {
-            if value.at(1)?.as_f64() is .Some(b) { return .Some([a, b]) }
-        }
-    }
-    r.problems.push(Problem { code: "wrong_type", at: at.clone(), message: "this must be two numbers", suggest: "[0, 100]" })
+
+priv fn Reader.bool(mut r: Reader, node: std.json.DocNode, at: str, key: str) -> Option<bool> {
+    let value = node.get(key)?
+    if value.as_bool() is .Some(x) { return .Some(x) }
+    r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be true or false" })
     .None
+}
+
+priv fn Reader.whole(mut r: Reader, node: std.json.DocNode, at: str, key: str, hi: u64) -> Option<u64> {
+    let value = node.get(key)?
+    if value.as_u64() is .Some(x) { if x >= 1 && x <= hi { return .Some(x) } }
+    r.problems.push(Problem { code: "out_of_range", at: child(at, key), message: "this must be a whole number from 1 to $hi" })
+    .None
+}
+
+/// Reads a number, a date or a name. What it stands for depends on the column.
+priv fn Reader.place(mut r: Reader, node: std.json.DocNode, at: str, key: str) -> Option<std.json.Value> {
+    let value = node.get(key)?
+    if value.is_number() || value.is_str() { return .Some(value.to_value()) }
+    r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be a number, a date or a name" })
+    .None
+}
+
+/// Reads the two ends of a scale.
+priv fn Reader.ends(mut r: Reader, node: std.json.DocNode, at: str) -> Option<Vec<std.json.Value>> {
+    let value = node.get("domain")?
+    if value.is_array() && value.len() == 2 {
+        let (a, b) = (value.at(0)?, value.at(1)?)
+        if (a.is_number() && b.is_number()) || (a.is_str() && b.is_str()) { return .Some([a.to_value(), b.to_value()]) }
+    }
+    r.problems.push(Problem { code: "wrong_type", at: "$at.domain", message: "this must be two numbers or two dates", suggest: "[0, 100]" })
+    .None
+}
+
+priv fn Reader.color(mut r: Reader, name: str, at: str) {
+    if read_color(name) is .None {
+        r.problems.push(Problem { code: "unknown_color", at: at.clone(), message: "`$name` isn't a color. To color by a column, use `aes.color`", suggest: "#0072b2" })
+    }
 }
 
 priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
     let spec = Spec.new("")
-    if !r.object(root, "", ["data", "fields", "aes", "layers", "scales", "labels", "legend", "size"]) { return spec }
+    if !r.object(root, "", "spec") { return spec }
     for (key, example) in [("data", "\"data.csv\""), ("aes", "{\"x\": \"column\", \"y\": \"column\"}"), ("layers", LAYERS_EXAMPLE)] {
         if root.get(key) is .None { r.problems.push(Problem { code: "missing_key", at: key.clone(), message: "`$key` is required", suggest: example.clone() }) }
     }
     spec.data = r.text(root, "", "data") ?? ""
     if root.get("fields") is .Some(node) { r.fields(node, mut spec) }
-    if root.get("aes") is .Some(node) {
-        if r.object(node, "aes", ["x", "y", "color", "size"]) {
-            spec.aes = Aes {
-                x: r.text(node, "aes", "x"), y: r.text(node, "aes", "y")
-                color: r.text(node, "aes", "color"), size: r.text(node, "aes", "size")
-            }
-        }
-    }
+    if root.get("aes") is .Some(node) { spec.aes = r.aes(node, "aes") }
     if root.get("layers") is .Some(node) { r.layers(node, mut spec) }
     if root.get("scales") is .Some(node) {
-        if r.object(node, "scales", ["x", "y"]) {
+        if r.object(node, "scales", "scales") {
             if node.get("x") is .Some(axis) { spec.scales.x = r.axis(axis, "scales.x") }
             if node.get("y") is .Some(axis) { spec.scales.y = r.axis(axis, "scales.y") }
+            if node.get("color") is .Some(color) { spec.scales.color = r.color_scale(color) }
+        }
+    }
+    if root.get("facet") is .Some(node) {
+        if node.is_str() {
+            r.problems.push(Problem { code: "wrong_type", at: "facet", message: "this must be an object", suggest: "{\"wrap\": ${node.encode()}}" })
+        } else if r.object(node, "facet", "facet") {
+            let facet = Facet {
+                wrap: r.text(node, "facet", "wrap"), columns: r.whole(node, "facet", "columns", 20)
+                rows: r.text(node, "facet", "rows"), cols: r.text(node, "facet", "cols")
+            }
+            let grid = facet.rows is .Some(_) || facet.cols is .Some(_)
+            if (facet.wrap is .Some(_)) == grid {
+                r.problems.push(Problem { code: "wrong_facet", at: "facet", message: "give either `wrap`, or `rows` and `cols`", suggest: "{\"wrap\": \"column\"}" })
+            } else if grid && facet.columns is .Some(_) {
+                r.problems.push(Problem { code: "wrong_facet", at: "facet.columns", message: "`columns` only goes with `wrap`" })
+            }
+            spec.facet = .Some(move facet)
         }
     }
     if root.get("labels") is .Some(node) {
-        if r.object(node, "labels", ["title", "subtitle", "caption", "x", "y", "color", "size"]) {
+        if r.object(node, "labels", "labels") {
             spec.labels = Labels {
                 title: r.text(node, "labels", "title") ?? "", subtitle: r.text(node, "labels", "subtitle") ?? ""
                 caption: r.text(node, "labels", "caption") ?? "", x: r.text(node, "labels", "x")
@@ -210,8 +402,16 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
         }
     }
     spec.legend = r.choice<LegendPlace>(root, "", "legend") ?? .Right
-    if root.get("size") is .Some(node) { spec.size = r.size(node) ?? spec.size }
+    if root.get("size") is .Some(node) { spec.size = r.size(node) }
     spec
+}
+
+priv fn Reader.aes(mut r: Reader, node: std.json.DocNode, at: str) -> Aes {
+    if !r.object(node, at, "aes") { return Aes {} }
+    Aes {
+        x: r.text(node, at, "x"), y: r.text(node, at, "y"), color: r.text(node, at, "color"), size: r.text(node, at, "size")
+        group: r.text(node, at, "group"), label: r.text(node, at, "label")
+    }
 }
 
 priv fn Reader.fields(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
@@ -224,12 +424,38 @@ priv fn Reader.fields(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         let name = field.key_str()
         let at = "fields.$name"
         if field.value.as_str() is .Some(text) {
-            spec.fields.insert(name, Field { meaning: r.named<Meaning>(text, at) })
-        } else if r.object(field.value, at, ["type", "unit"]) {
-            let meaning = r.choice<Meaning>(field.value, at, "type")
-            spec.fields.insert(name, Field { meaning, unit: r.text(field.value, at, "unit") ?? "" })
+            spec.fields.insert(name.clone(), Field.new(r.named<Meaning>(text, at)))
+        } else if r.object(field.value, at, "field") {
+            let read = Field { meaning: r.choice<Meaning>(field.value, at, "type"), unit: r.text(field.value, at, "unit") ?? "", levels: r.levels(field.value, at) }
+            if read.levels.len() > 0 && !(read.meaning is .None | .Some(.Ordered) | .Some(.Category)) {
+                r.problems.push(Problem { code: "wrong_meaning", at: "$at.levels", message: "only `ordered` and `category` have `levels`", suggest: "set `type` to `ordered`" })
+            }
+            spec.fields.insert(name.clone(), move read)
+        }
+        if spec.fields.lookup(name) is .Some(read) {
+            if read.meaning is .Some(.Ordered) && read.levels.len() == 0 {
+                r.problems.push(Problem {
+                    code: "missing_key", at: "$at.levels", message: "`ordered` needs its names from low to high"
+                    suggest: "{\"type\": \"ordered\", \"levels\": [\"low\", \"high\"]}"
+                })
+            }
         }
     }
+}
+
+priv fn Reader.levels(mut r: Reader, node: std.json.DocNode, at: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let list = node.get("levels") ?? return out
+    let good = list.is_array()
+    if good {
+        let items = list.elems()
+        while items.next(list) is .Some(item) {
+            let name = item.as_str() ?? if item.is_number() { item.encode() } else { "" }
+            if name == "" || out.contains(name) { good = false } else { out.push(name) }
+        }
+    }
+    if !good { r.problems.push(Problem { code: "wrong_type", at: "$at.levels", message: "this must be a list of different names", suggest: "[\"low\", \"high\"]" }) }
+    out
 }
 
 priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
@@ -242,39 +468,111 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
     while items.next(node) is .Some(item) {
         let at = "layers[$i]"
         i += 1
-        if !r.object(item, at, ["geom", "set", "position"]) { continue }
+        if !r.object(item, at, "layer") { continue }
         if item.get("geom") is .None { r.problems.push(Problem { code: "missing_key", at: "$at.geom", message: "every layer needs a `geom`", suggest: "point" }) }
-        let geom = r.choice<Geom>(item, at, "geom") ?? .Point
-        let position = r.choice<Position>(item, at, "position")
-        let settings = Settings {}
-        if item.get("set") is .Some(set) {
-            let at = "$at.set"
-            if r.object(set, at, ["color", "size", "opacity"]) {
-                settings.color = r.text(set, at, "color")
-                settings.size = r.number(set, at, "size", 0.5, 100.0)
-                settings.opacity = r.number(set, at, "opacity", 0.0, 1.0)
-                if settings.color is .Some(name) {
-                    if read_color(name) is .None {
-                        r.problems.push(Problem { code: "unknown_color", at: "$at.color", message: "`$name` isn't a color. To color by a column, use `aes.color`", suggest: "#0072b2" })
-                    }
-                }
-            }
+        // Without a known geom, what goes with it can't be checked.
+        let geom = r.choice<Geom>(item, at, "geom") ?? continue
+        let layer = Layer.new(geom)
+        if item.get("aes") is .Some(aes) {
+            layer.aes = .Some(r.aes(aes, "$at.aes"))
+            r.fits(aes, "$at.aes", geom, geom.channels())
         }
-        spec.layers.push(Layer { geom, set: move settings, position })
+        if item.get("set") is .Some(set) {
+            layer.set = r.settings(set, "$at.set")
+            r.fits(set, "$at.set", geom, geom.settings())
+        }
+        if r.choice<Stat>(item, at, "stat") is .Some(stat) {
+            if !geom.stats().contains(stat) || (geom is .Histogram && !(stat is .Bin)) {
+                r.problems.push(Problem { code: "not_for_geom", at: "$at.stat", message: "`${name_of(geom)}` can't use the `${name_of(stat)}` stat" })
+            }
+            layer.stat = .Some(stat)
+        }
+        if r.choice<Position>(item, at, "position") is .Some(position) {
+            if !geom.positions().contains(position) {
+                let names: Vec<str> = [name_of(p) for p in geom.positions()]
+                r.problems.push(Problem { code: "not_for_geom", at: "$at.position", message: "a `${name_of(geom)}` can't use `${name_of(position)}`. It can be ${listed(names)}" })
+            }
+            layer.position = .Some(position)
+        }
+        layer.bins = r.whole(item, at, "bins", 500)
+        layer.bin_width = r.number(item, at, "bin_width", 0.0, std.f64.INFINITY)
+        if layer.bin_width is .Some(w) { if w == 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.bin_width", message: "this must be above zero" }) } }
+        if (layer.bins is .Some(_) || layer.bin_width is .Some(_)) && !(layer.stat is .Some(.Bin)) {
+            r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "`bins` and `bin_width` are for histograms", suggest: "set `geom` to `histogram`" })
+        } else if layer.bins is .Some(_) && layer.bin_width is .Some(_) {
+            r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "give `bins` or `bin_width`, not both" })
+        }
+        if geom is .Rule && (layer.set.x is .Some(_)) == (layer.set.y is .Some(_)) {
+            r.problems.push(Problem { code: "missing_key", at: "$at.set", message: "a rule needs either `x` or `y`", suggest: "{\"y\": 0}" })
+        }
+        spec.layers.push(move layer)
     }
 }
 
-priv fn Reader.axis(mut r: Reader, node: std.json.DocNode, at: str) -> Axis {
-    let axis = Axis {}
-    if !r.object(node, at, ["type", "domain"]) { return axis }
-    axis.kind = r.choice<ScaleKind>(node, at, "type")
-    if node.get("domain") is .Some(value) { axis.domain = r.pair(value, "$at.domain") }
-    if axis.domain is .Some(ends) {
-        let (lo, hi) = (ends[0], ends[1])
-        if lo >= hi { r.problems.push(Problem { code: "out_of_range", at: "$at.domain", message: "the first number must be smaller than the second", suggest: "[$hi, $lo]" }) }
-        if axis.kind is .Some(.Log) && lo <= 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.domain", message: "a log scale only has numbers above zero" }) }
+/// Reports keys that `geom` has no use for.
+priv fn Reader.fits(mut r: Reader, node: std.json.DocNode, at: str, geom: Geom, usable: Vec<str>) {
+    if !node.is_object() { return }
+    let fields = node.fields()
+    while fields.next(node) is .Some(field) {
+        let key = field.key_str()
+        let real = [k.name.clone() for k in keys_of(if at.ends_with("aes") { "aes" } else { "set" })].contains(key)
+        if real && !usable.contains(key) {
+            let can = if usable.len() > 0 { "It can use ${listed(usable)}" } else { "Use `set` for its place" }
+            r.problems.push(Problem { code: "not_for_geom", at: "$at.$key", message: "a `${name_of(geom)}` has no `$key`. $can" })
+        }
     }
-    axis
+}
+
+priv fn Reader.settings(mut r: Reader, node: std.json.DocNode, at: str) -> Settings {
+    let out = Settings {}
+    if !r.object(node, at, "set") { return out }
+    out.color = r.text(node, at, "color")
+    out.size = r.number(node, at, "size", 0.5, 100.0)
+    out.opacity = r.number(node, at, "opacity", 0.0, 1.0)
+    out.x = r.place(node, at, "x")
+    out.y = r.place(node, at, "y")
+    out.label = r.text(node, at, "label")
+    if out.color is .Some(name) { r.color(name, "$at.color") }
+    out
+}
+
+priv fn Reader.axis(mut r: Reader, node: std.json.DocNode, at: str) -> Axis {
+    if !r.object(node, at, "axis") { return Axis {} }
+    Axis { kind: r.choice<ScaleKind>(node, at, "type"), domain: r.ends(node, at), reverse: r.bool(node, at, "reverse"), sort: r.choice<Sort>(node, at, "sort") }
+}
+
+priv fn Reader.color_scale(mut r: Reader, node: std.json.DocNode) -> ColorScale {
+    let at = "scales.color"
+    let out = ColorScale { values: Map.new() }
+    if !r.object(node, at, "color_scale") { return out }
+    out.kind = r.choice<ScaleKind>(node, at, "type")
+    out.domain = r.ends(node, at)
+    out.reverse = r.bool(node, at, "reverse")
+    if node.get("values") is .Some(values) {
+        if !values.is_object() {
+            r.problems.push(Problem { code: "wrong_type", at: "$at.values", message: "this must be an object with a color for each name", suggest: "{\"yes\": \"#0072b2\"}" })
+            return out
+        }
+        let fields = values.fields()
+        while fields.next(values) is .Some(field) {
+            let name = field.key_str()
+            let color = r.text(values, "$at.values", name) ?? continue
+            r.color(color, "$at.values.$name")
+            out.values.insert(name, color)
+        }
+    }
+    out
+}
+
+/// Reads two numbers.
+priv fn Reader.pair(mut r: Reader, value: std.json.DocNode, at: str) -> Option<Vec<f64>> {
+    if value.is_array() && value.len() == 2 {
+        if value.at(0)?.as_f64() is .Some(a) {
+            if value.at(1)?.as_f64() is .Some(b) { return .Some([a, b]) }
+        }
+    }
+    r.problems.push(Problem { code: "wrong_type", at: at.clone(), message: "this must be two numbers", suggest: "[720, 480]" })
+    .None
 }
 
 priv fn Reader.size(mut r: Reader, node: std.json.DocNode) -> Option<Vec<f64>> {

@@ -78,3 +78,122 @@ test "rows add up and every point stays inside the picture" (seed: u64, mut rand
     }
     assert circles == p.report.rows.drawn
 }
+
+priv const SALES: str = "item,quarter,day,n,note\nPen,Q1,2024-01-05,3,a\nCup,Q1,2024-01-20,8,b\nPen,Q2,2024-02-05,-1,c\nCup,Q2,2024-03-01,2,d\nBag,Q2,2024-03-02,4,e\n"
+
+/// A spec with `rest` for everything after the data.
+priv fn sales(rest: str) -> Plot fails { Problems } { plot_of("{\"data\":\"d\",$rest}", SALES)? }
+
+priv fn codes(rest: str) -> str {
+    try { let _ = sales(rest)?; "" } catch { Problems { list } => std.text.join([p.code.clone() for p in list], " ") }
+}
+
+/// What a layer worked out, as `place color value`.
+priv fn worked(p: Plot, layer: u64) -> Vec<str> { ["${v.at} ${v.color} ${value_label(v.value, .Number)}" for v in p.report.layers[layer].values] }
+
+test "bars count, add up and average" {
+    let count = sales(r#""aes":{"x":"item"},"layers":[{"geom":"bar"}]"#)?
+    assert worked(count, 0) == ["Pen  2", "Cup  2", "Bag  1"]
+    assert count.resolved.labels.y == .Some("Count")
+    let mean = sales(r#""aes":{"y":"item","x":"n"},"layers":[{"geom":"bar","stat":"mean"}],"scales":{"y":{"sort":"descending"}}"#)?
+    assert worked(mean, 0) == ["Cup  5", "Bag  4", "Pen  1"]
+    assert mean.resolved.labels.x == .Some("Mean n")
+    assert codes(r#""aes":{"x":"item","y":"n"},"layers":[{"geom":"bar"}]"#) == "several_rows_per_mark"
+    assert codes(r#""aes":{"x":"item","y":"n","color":"quarter"},"layers":[{"geom":"bar","stat":"mean","position":"stack"}]"#) == "not_for_stat"
+    assert codes(r#""aes":{"x":"item","y":"n","color":"quarter"},"layers":[{"geom":"bar","position":"fill"}]"#) == "not_for_stat"
+}
+
+test "what can't be shown is refused" {
+    assert codes(r#""aes":{"x":"item","y":"n","size":"n"},"layers":[{"geom":"bar","stat":"sum"}]"#) == "unused_channel"
+    assert codes(r#""aes":{"x":"item","y":"note"},"layers":[{"geom":"bar"}]"#) == "wrong_meaning"
+    assert codes(r#""aes":{"x":"item"},"layers":[{"geom":"histogram"}]"#) == "wrong_meaning"
+    assert codes(r#""aes":{"x":"item","y":"n"},"layers":[{"geom":"point"},{"geom":"line","aes":{"x":"day"}}]"#) == "mixed_axis"
+    assert codes(r#""aes":{"x":"n"},"layers":[{"geom":"bar"}],"scales":{"y":{"type":"log"}}"#) == "wrong_scale"
+    assert codes(r#""aes":{"x":"item","y":"n"},"layers":[{"geom":"point"},{"geom":"rule","set":{"x":"Mug"}}]"#) == "wrong_type"
+    assert codes(r#""fields":{"item":{"type":"ordered","levels":["Pen","Cup"]}},"aes":{"x":"item"},"layers":[{"geom":"bar"}]"#) == "unknown_level"
+    assert codes(r#""aes":{"x":"day","y":"n"},"layers":[{"geom":"point","size":3}],"facet":"item""#) == "unknown_key wrong_type"
+}
+
+test "a plot with nothing in it is refused" {
+    assert codes(r#""aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}],"scales":{"y":{"domain":[50,60]}}"#) == "nothing_to_draw"
+    assert problems_of(r#"{"data":"d","fields":{"score":"number"},"aes":{"x":"score"},"layers":[{"geom":"histogram"}],"scales":{"x":{"type":"log","domain":[100,200]}}}"#).len() == 1
+}
+
+test "a missing value leaves a gap in a line" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"t","y":"v"},"layers":[{"geom":"line"}]}"#, "t,v\n1,1\n2,2\n3,\n4,3\n5,4\n6,\n7,1\n")?
+    let (lines, dots): (u64, u64) = (0, 0)
+    for s in p.scene.shapes { if s is .Path { .. } { lines += 1 }; if s is .Circle { .. } { dots += 1 } }
+    assert lines == 2 && dots == 1
+    assert p.report.rows == Rows { read: 7, drawn: 5, dropped: [Dropped { count: 2, why: "missing", column: "v" }] }
+}
+
+test "text after bars says their values" {
+    let p = sales(r#""aes":{"x":"item","y":"n"},"layers":[{"geom":"bar","stat":"sum"},{"geom":"text"}]"#)?
+    let words: Vec<str> = []
+    for s in p.scene.shapes { if s is .Text { text, color, .. } { if color == INK { words.push(text.clone()) } } }
+    for want in ["2", "10", "4"] { assert words.contains(want) }
+}
+
+test "panels share their axes and split the rows" {
+    let p = sales(r#""aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}],"facet":{"wrap":"item"}"#)?
+    assert p.report.panels == .Some(3) && p.report.rows.drawn == 5
+    let again = plot_of(std.json.encode_pretty(p.resolved), SALES)?
+    assert again.scene.to_svg().view_of().eq(p.scene.to_svg().view_of())
+}
+
+test "ends of a value axis never change what bars add up to" {
+    let p = sales(r#""aes":{"x":"item","y":"n"},"layers":[{"geom":"bar","stat":"sum"}],"scales":{"y":{"domain":[0,5]}}"#)?
+    assert worked(p, 0) == ["Pen  2", "Cup  10", "Bag  4"]
+    assert p.report.warnings.len() == 1 && p.report.warnings[0].code == "outside_domain"
+}
+
+test "the schema and the reader know the same keys" {
+    let all = std.json.Value.parse(schema()) ?? .Null
+    let properties = all.get_view("properties") ?? return
+    assert properties.len() == keys_of("spec").len()
+    for part in PARTS { assert keys_of(part).len() > 1 }
+}
+
+/// The value axis share where each bar starts and ends, for vertical bars.
+test "bars start at zero and stacks add up" (seed: u64, mut random: std.Tape) {
+    let data = "a,b,v\n"
+    let total: f64 = 0.0
+    for _ in 0..random.pick(40) + 1 {
+        let v = random.pick(100).to_f64() / 4.0
+        total += v
+        data.push("n${random.pick(5)},c${random.pick(4)},$v\n")
+    }
+    let position = ["stack", "dodge", "fill"][random.pick(3)]
+    let p = plot_of("{\"data\":\"d\",\"fields\":{\"v\":\"number\"},\"aes\":{\"x\":\"a\",\"y\":\"v\",\"color\":\"b\"},\"layers\":[{\"geom\":\"bar\",\"stat\":\"sum\",\"position\":\"$position\"}],\"legend\":\"none\"}", data)?
+    let sum: f64 = 0.0
+    for v in p.report.layers[0].values { sum += v.value }
+    assert (sum - total).abs() < 0.001
+    // The zero line comes last, and every bar at the bottom of a stack stands on it.
+    let zero: f64 = 0.0
+    for s in p.scene.shapes { if s is .Line { y1, color, .. } { if color == AXIS { zero = y1 } } }
+    let standing: u64 = 0
+    for s in p.scene.shapes {
+        if s is .Rect { x, y, w, h, .. } {
+            assert w > 0.0 && h > 0.0 && x > 0.0 && x + w < p.scene.width && y + h < zero + 0.001
+            if (y + h - zero).abs() < 0.001 { standing += 1 }
+        }
+    }
+    assert total == 0.0 || standing > 0
+}
+
+test "every row lands in one bin" (seed: u64, mut random: std.Tape) {
+    let data = "v,k\n"
+    let rows = random.pick(80) + 1
+    let scale = std.f64.pow(10.0, random.pick(6).to_f64() - 3.0)
+    for _ in 0..rows { data.push("${(random.pick(2000).to_f64() - 1000.0) * scale},x\n") }
+    let how = [",\"bins\":${random.pick(30) + 1}", ""][random.pick(2)]
+    let p = plot_of("{\"data\":\"d\",\"fields\":{\"v\":\"number\"},\"aes\":{\"x\":\"v\"},\"layers\":[{\"geom\":\"histogram\"$how}]}", data)?
+    let sum: f64 = 0.0
+    for v in p.report.layers[0].values { sum += v.value }
+    assert sum == rows.to_f64() || p.report.layers[0].more is .Some(_)
+}
+
+test "characters the font can't draw are reported" {
+    let p = sales(r#""aes":{"x":"item"},"layers":[{"geom":"bar"}],"labels":{"title":"売上 café"}"#)?
+    assert p.report.warnings.len() == 1 && p.report.warnings[0].message.contains("売 上")
+}

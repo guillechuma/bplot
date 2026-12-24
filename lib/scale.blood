@@ -3,7 +3,7 @@ namespace bplot
 
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
-pub enum ScaleKind { Linear, Log, Category }
+pub enum ScaleKind { Linear, Log, Time, Category }
 
 pub struct Tick {
     pub value: f64
@@ -15,12 +15,22 @@ pub struct Scale {
     /// The values at the two ends. For a log scale these are the values themselves, not their logs.
     pub lo: f64
     pub hi: f64
+    /// Whether `hi` comes first.
+    pub reversed: bool
     pub ticks: Vec<Tick>
 }
 
-/// Where `x` falls between the ends: 0 at `lo` and 1 at `hi`.
+/// Spreads values evenly along an axis: logs on a log scale, and the values themselves otherwise.
+pub fn ScaleKind.even(k: ScaleKind, x: f64) -> f64 { if k is .Log { x.log10() } else { x } }
+
+/// Undoes [[ScaleKind.even]].
+pub fn ScaleKind.uneven(k: ScaleKind, x: f64) -> f64 { if k is .Log { std.f64.pow(10.0, x) } else { x } }
+
+/// Where `x` falls along the axis: 0 at the start and 1 at the end.
 pub fn Scale.share(s: Scale, x: f64) -> f64 {
-    if s.kind is .Log { (x.log10() - s.lo.log10()) / (s.hi.log10() - s.lo.log10()) } else { (x - s.lo) / (s.hi - s.lo) }
+    let lo = s.kind.even(s.lo)
+    let share = (s.kind.even(x) - lo) / (s.kind.even(s.hi) - lo)
+    if s.reversed { 1.0 - share } else { share }
 }
 
 pub fn Scale.contains(s: Scale, x: f64) -> bool { x >= s.lo && x <= s.hi }
@@ -28,21 +38,37 @@ pub fn Scale.contains(s: Scale, x: f64) -> bool { x >= s.lo && x <= s.hi }
 /// Room left between the data and the panel's edge.
 priv const PADDING: f64 = 0.04
 
-/// A scale for numbers from `data.0` to `data.1`, with some padding. `domain` fixes the ends instead.
-pub fn number_scale(data: (f64, f64), kind: ScaleKind, domain: Option<Vec<f64>>, meaning: Meaning, most_ticks: u64) -> Scale {
-    let log = kind is .Log
-    let (lo, hi) = match domain {
-        .Some(ends) => (ends[0], ends[1])
-        .None => padded(data, log)
+/// What a number or time scale has to fit.
+@derive(Copy)
+pub struct Range {
+    pub lo: f64
+    pub hi: f64
+    pub kind: ScaleKind = .Linear
+    pub meaning: Meaning = .Number
+    /// Whether the ends are exact. Otherwise there is some room around them, except at zero when
+    /// `from_zero`.
+    pub fixed: bool = false
+    /// For bars, which stand on the axis.
+    pub from_zero: bool = false
+    /// Extra room for labels at the end, as a share of the length.
+    pub headroom: f64 = 0.0
+    pub reversed: bool = false
+}
+
+pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
+    let (lo, hi) = if r.fixed { (r.lo, r.hi) } else { r.padded() }
+    let ticks = match r.kind {
+        .Log => log_ticks(lo, hi, r.meaning, most_ticks)
+        .Time => time_ticks(lo, hi, most_ticks)
+        .Linear | .Category => linear_ticks(lo, hi, r.meaning, most_ticks)
     }
-    let ticks = if log { log_ticks(lo, hi, meaning, most_ticks) } else { linear_ticks(lo, hi, meaning, most_ticks) }
-    Scale { kind, lo, hi, ticks: move ticks }
+    Scale { kind: r.kind, lo, hi, reversed: r.reversed, ticks: move ticks }
 }
 
 /// A scale with one evenly spaced place for each name.
-pub fn category_scale(levels: Vec<str>) -> Scale {
+pub fn category_scale(levels: Vec<str>, reversed: bool) -> Scale {
     let ticks = [Tick { value: i.to_f64(), label: levels[i].clone() } for i in 0..levels.len()]
-    Scale { kind: .Category, lo: -0.6, hi: std.num.max(levels.len(), 1).to_f64() - 0.4, ticks: move ticks }
+    Scale { kind: .Category, lo: -0.6, hi: std.num.max(levels.len(), 1).to_f64() - 0.4, reversed, ticks: move ticks }
 }
 
 /// The smallest and largest numbers, or 0 to 1 when there are none.
@@ -57,14 +83,18 @@ pub fn extent(values: [f64]) -> (f64, f64) {
     if lo > hi { (0.0, 1.0) } else { (lo, hi) }
 }
 
-priv fn padded(ends: (f64, f64), log: bool) -> (f64, f64) {
-    let (lo, hi) = ends
-    if log {
+priv fn Range.padded(r: Range) -> (f64, f64) {
+    let (lo, hi) = (r.lo, r.hi)
+    if r.kind is .Log {
         let room = std.f64.pow(10.0, if lo == hi { 0.5 } else { PADDING * (hi.log10() - lo.log10()) })
         return (lo / room, hi * room)
     }
-    let room = if lo == hi { if lo == 0.0 { 1.0 } else { lo.abs() * 0.1 } } else { PADDING * (hi - lo) }
-    (lo - room, hi + room)
+    let room = if lo != hi { PADDING * (hi - lo) } else if r.kind is .Time { DAY } else if lo == 0.0 { 1.0 } else { lo.abs() * 0.1 }
+    let more = r.headroom * (hi - lo)
+    if r.from_zero {
+        return (if lo == 0.0 && hi > 0.0 { 0.0 } else { lo - room - more }, if hi == 0.0 && lo < 0.0 { 0.0 } else { hi + room + more })
+    }
+    (lo - room, hi + room + more)
 }
 
 /// The step from 1, 2, 2.5 and 5 times a power of ten that gives at most `most` ticks.
@@ -80,16 +110,30 @@ priv fn tick_step(span: f64, most: u64, whole: bool) -> f64 {
 
 priv fn linear_ticks(lo: f64, hi: f64, meaning: Meaning, most: u64) -> Vec<Tick> {
     let shown = if meaning is .Fraction { 100.0 } else { 1.0 }
-    let step = tick_step((hi - lo) * shown, most, meaning is .Year | .Count)
+    let step = tick_step((hi - lo) * shown, most, meaning.is_whole())
     let first = (lo * shown / step - 0.000001).ceil()
     let last = (hi * shown / step + 0.000001).floor()
     let decimals = step_decimals(step)
     let ticks: Vec<Tick> = []
+    let (unit, letter) = short_unit(lo.abs().max(hi.abs()), step, meaning)
     for i in 0..(last - first + 1.0).max(0.0).to_u64() {
         let at = (first + i.to_f64()) * step
-        ticks.push(Tick { value: at / shown, label: number_label(at, decimals, meaning) })
+        ticks.push(Tick { value: at / shown, label: if letter == "" { number_label(at, decimals, meaning) } else { short_label(at / unit, step_decimals(step / unit), letter, meaning) } })
     }
     ticks
+}
+
+/// Millions and up are easier to read as `5M` than as `5,000,000`.
+priv fn short_unit(most: f64, step: f64, meaning: Meaning) -> (f64, str) {
+    if meaning is .Fraction | .Percent | .Year | .Rank { return (1.0, "") }
+    for (unit, letter) in [(1.0e12f64, "T"), (1.0e9, "B"), (1.0e6, "M")] {
+        if most >= unit { return if step_decimals(step / unit) <= 2 { (unit, letter.clone()) } else { (1.0, "") } }
+    }
+    (1.0, "")
+}
+
+priv fn short_label(x: f64, decimals: u8, letter: str, meaning: Meaning) -> str {
+    if x == 0.0 { "0" } else { "${number_label(x, decimals, meaning)}$letter" }
 }
 
 priv fn log_ticks(lo: f64, hi: f64, meaning: Meaning, most: u64) -> Vec<Tick> {
@@ -149,6 +193,20 @@ priv fn step_decimals(step: f64) -> u8 {
         scaled *= 10.0
     }
     10
+}
+
+/// A single value with the digits that matter: three, or all of them for whole numbers.
+pub fn value_label(x: f64, meaning: Meaning) -> str {
+    let shown = if meaning is .Fraction { x * 100.0 } else { x }
+    let (unit, letter) = short_unit(shown.abs(), 0.01 * std.f64.pow(10.0, (shown.abs() + 1.0).log10().floor()), meaning)
+    if letter != "" {
+        let part = std.num.parse_f64(std.text.fmt_f64_fixed(shown / unit, 2)) ?? shown / unit
+        return short_label(part, step_decimals(part), letter, meaning)
+    }
+    if shown == shown.floor() || shown.abs() >= 1000.0 { return number_label(shown, 0, meaning) }
+    let digits = if meaning is .Fraction | .Percent { 1.0 } else { (2.0 - shown.abs().log10().floor()).max(1.0).min(12.0) }
+    let rounded = std.num.parse_f64(std.text.fmt_f64_fixed(shown, digits.to_u64())) ?? shown
+    number_label(rounded, step_decimals(rounded), meaning)
 }
 
 /// A number as people read it: `12,500`, `−0.5`, `40%`. Changes always show their sign.

@@ -1,0 +1,167 @@
+/// Dates and times, held as seconds since 1970-01-01.
+namespace bplot
+
+priv const MINUTE: f64 = 60.0
+priv const HOUR: f64 = 3600.0
+priv const DAY: f64 = 86400.0
+
+/// The number written in `cell[from..to]`, when it's all digits.
+priv fn digits_in(cell: [u8], from: u64, to: u64) -> Option<u64> {
+    if to > cell.len() || from >= to { return .None }
+    let n: u64 = 0
+    for i in from..to {
+        if cell[i] < '0' || cell[i] > '9' { return .None }
+        n = n * 10 + (cell[i] - '0').to_u64()
+    }
+    .Some(n)
+}
+
+/// Reads `2024-03-01`, `2024/03/01`, `2024-03`, and `2024-03-01T14:30:00Z` or shorter. The order is
+/// always year, month, day, because `03/04/2024` means different days to different people.
+pub fn read_time(cell: [u8]) -> f64 { time_in(cell) ?? std.f64.NAN }
+
+priv fn time_in(cell: [u8]) -> Option<f64> {
+    if cell.len() < 7 || cell.len() > 40 || (cell[4] != '-' && cell[4] != '/') { return .None }
+    let year = digits_in(cell, 0, 4)?
+    let month = std.time.Month.check(digits_in(cell, 5, 7)?.to_u8())?
+    if cell.len() == 7 { return .Some(day_of(year, month, 1)?) }
+    if cell[7] != cell[4] { return .None }
+    let day = day_of(year, month, digits_in(cell, 8, 10)?)?
+    if cell.len() == 10 { return .Some(day) }
+    if cell[10] != 'T' && cell[10] != ' ' { return .None }
+    let hour = digits_in(cell, 11, 13)?
+    let minute = digits_in(cell, 14, 16)?
+    if cell[13] != ':' || hour > 23 || minute > 59 { return .None }
+    let at = day + hour.to_f64() * HOUR + minute.to_f64() * MINUTE
+    let i: u64 = 16
+    if i < cell.len() && cell[i] == ':' {
+        let second = digits_in(cell, 17, 19)?
+        if second > 59 { return .None }
+        at += second.to_f64()
+        i = 19
+        if i < cell.len() && cell[i] == '.' {
+            let end = i + 1
+            while end < cell.len() && cell[end] >= '0' && cell[end] <= '9' { end += 1 }
+            let places = end - i - 1
+            if places > 12 { return .None }
+            at += digits_in(cell, i + 1, end)?.to_f64() / std.f64.pow(10.0, places.to_f64())
+            i = end
+        }
+    }
+    if i == cell.len() || (cell[i] == 'Z' && i + 1 == cell.len()) { return .Some(at) }
+    if cell[i] != '+' && cell[i] != '-' { return .None }
+    let hours = digits_in(cell, i + 1, i + 3)?
+    let minutes: u64 = 0
+    if cell.len() != i + 3 {
+        let from = if cell[i + 3] == ':' { i + 4 } else { i + 3 }
+        if cell.len() != from + 2 { return .None }
+        minutes = digits_in(cell, from, from + 2)?
+    }
+    let shift = hours.to_f64() * HOUR + minutes.to_f64() * MINUTE
+    .Some(if cell[i] == '+' { at - shift } else { at + shift })
+}
+
+priv fn day_of(year: u64, month: std.time.Month, day: u64) -> Option<f64> {
+    if day < 1 || day > 31 { return .None }
+    let date = std.time.date(year.to_i32(), month, std.time.Day.check(day.to_u8())?) ?? return .None
+    .Some(std.time.days_from_civil(date).to_f64() * DAY)
+}
+
+priv fn date_at(x: f64) -> std.time.Date { std.time.civil_from_days((x / DAY).floor().max(-719_528.0).min(2_932_896.0).to_i64()) }
+
+/// `2024-03-01`, or `2024-03-01T14:30:00` when the time isn't midnight.
+pub fn iso(x: f64) -> str {
+    let date = std.time.format_date(date_at(x))
+    if x % DAY == 0.0 { date } else { "${date}T${clock(x, true)}" }
+}
+
+priv fn clock(x: f64, seconds: bool) -> str {
+    let s = (x - (x / DAY).floor() * DAY).floor().to_u64()
+    let short = "${two(s / 3600)}:${two(s / 60 % 60)}"
+    if seconds { "$short:${two(s % 60)}" } else { short }
+}
+
+priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// Steps that fall on places people expect: whole minutes, midnights, Mondays, firsts of the month.
+@derive(Copy)
+priv enum TimeStep {
+    Seconds(f64)
+    Months(i64)
+}
+
+priv const SECOND_STEPS: [f64; 16] = [
+    1.0, 5.0, 15.0, 30.0, 60.0, 300.0, 900.0, 1800.0, 3600.0, 10800.0, 21600.0, 43200.0, 86400.0, 172800.0, 604800.0, 1209600.0,
+]
+priv const MONTH_STEPS: [i64; 11] = [1, 3, 6, 12, 24, 60, 120, 240, 600, 1200, 6000]
+priv const MONTH_SECONDS: f64 = 2_629_746.0
+
+/// The finest step that puts at most `most` places in `span` seconds.
+priv fn time_step(span: f64, most: u64) -> TimeStep {
+    for step in SECOND_STEPS { if span / step <= most.to_f64() { return .Seconds(step) } }
+    for months in MONTH_STEPS { if span / (months.to_f64() * MONTH_SECONDS) <= most.to_f64() { return .Months(months) } }
+    .Months(12000)
+}
+
+/// Weeks start on Mondays, and 1970-01-05 was one.
+priv fn step_origin(step: f64) -> f64 { if step >= 604800.0 { 4.0 * DAY } else { 0.0 } }
+
+/// Where a month starts. Months are counted from January of year 0.
+priv fn month_start(month: i64) -> f64 {
+    let year = std.num.clamp(month.div_floor(12), 0, 9999)
+    day_of(year.to_u64(), std.time.Month.check((month.rem_floor(12) + 1).to_u8()) ?? return 0.0, 1) ?? 0.0
+}
+
+priv fn month_of(x: f64) -> i64 {
+    let d = date_at(x)
+    d.year.to_i64() * 12 + d.month.to_i64() - 1
+}
+
+priv fn time_ticks(lo: f64, hi: f64, most: u64) -> Vec<Tick> {
+    let ticks: Vec<Tick> = []
+    match time_step(hi - lo, std.num.max(most, 1)) {
+        .Seconds(step) => {
+            let origin = step_origin(step)
+            let at = ((lo - origin) / step).ceil() * step + origin
+            let before = std.f64.NAN
+            while at <= hi {
+                ticks.push(Tick { value: at, label: if step >= DAY { day_label(at, before) } else { clock_label(at, before, step) } })
+                before = at
+                at += step
+            }
+        }
+        .Months(step) => {
+            let month = (month_of(lo) - 1).div_floor(step) * step
+            let before = std.f64.NAN
+            while month_start(month) <= hi {
+                let at = month_start(month)
+                if at >= lo {
+                    ticks.push(Tick { value: at, label: if step >= 12 { "${date_at(at).year}" } else { month_label(at, before) } })
+                    before = at
+                }
+                month += step
+            }
+        }
+    }
+    if ticks.len() == 0 { ticks.push(Tick { value: lo, label: iso(lo) }) }
+    ticks
+}
+
+/// Only the first label, and the first one in each year, say the year.
+priv fn month_label(at: f64, before: f64) -> str {
+    let d = date_at(at)
+    let month = std.time.month_short(d.month)
+    if before.is_nan() || date_at(before).year != d.year { "$month ${d.year}" } else { month }
+}
+
+priv fn day_label(at: f64, before: f64) -> str {
+    let d = date_at(at)
+    let day = "${std.time.month_short(d.month)} ${d.day.to_u64()}"
+    if before.is_nan() || date_at(before).year != d.year { "$day, ${d.year}" } else { day }
+}
+
+priv fn clock_label(at: f64, before: f64, step: f64) -> str {
+    let time = clock(at, step < MINUTE)
+    let day = "${std.time.month_short(date_at(at).month)} ${date_at(at).day.to_u64()}"
+    if before.is_nan() { "$day, $time" } else if at % DAY == 0.0 { day } else { time }
+}

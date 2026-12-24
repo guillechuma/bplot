@@ -17,8 +17,20 @@ pub enum Meaning {
     Delta
     /// A calendar year.
     Year
+    /// A place in a ranking, with 1 at the top.
+    Rank
+    /// A day. Written year first, as in `2024-03-01`.
+    Date
+    /// A day and a time.
+    Datetime
+    /// A month of the year, from its name, its number or a date.
+    Month
+    /// A day of the week, from its name or a date.
+    Weekday
     /// A name or group.
     Category
+    /// Names with an order, given in `levels`, such as low, medium and high.
+    Ordered
     /// An identifier: a name that is never added up or put in a legend.
     Id
 }
@@ -32,17 +44,34 @@ pub fn Meaning.name(m: Meaning) -> str {
         .Percent => "percent"
         .Delta => "delta"
         .Year => "year"
+        .Rank => "rank"
+        .Date => "date"
+        .Datetime => "datetime"
+        .Month => "month"
+        .Weekday => "weekday"
         .Category => "category"
+        .Ordered => "ordered"
         .Id => "id"
     }
 }
 
 pub fn Meaning.is_numeric(m: Meaning) -> bool {
     match m {
-        .Number | .Count | .Fraction | .Percent | .Delta | .Year => true
-        .Category | .Id => false
+        .Number | .Count | .Fraction | .Percent | .Delta | .Year | .Rank => true
+        .Date | .Datetime | .Month | .Weekday | .Category | .Ordered | .Id => false
     }
 }
+
+pub fn Meaning.is_time(m: Meaning) -> bool { m is .Date | .Datetime }
+
+/// Whether the values are names, each with a place of its own on an axis.
+pub fn Meaning.is_names(m: Meaning) -> bool { !m.is_numeric() && !m.is_time() }
+
+/// Whether names run from low to high, or early to late, so their colors should too.
+pub fn Meaning.is_ordered(m: Meaning) -> bool { m is .Month | .Weekday | .Ordered }
+
+/// Whether halves make no sense.
+pub fn Meaning.is_whole(m: Meaning) -> bool { m is .Count | .Year | .Rank }
 
 pub struct Column {
     pub name: str
@@ -51,14 +80,18 @@ pub struct Column {
     pub guessed: bool
     /// Shown in the axis title.
     pub unit: str
-    /// One per row. A category's value is its position in `levels`. NaN when there is no usable value.
+    /// One per row: a number, a time in seconds, or a name's position in `levels`. NaN when there is
+    /// no usable value.
     pub values: Vec<f64>
-    /// A category's names, in order of first appearance.
+    /// The names in the order they are shown: the order given, the calendar's, by number when they
+    /// all are numbers, or by first appearance.
     pub levels: Vec<str>
     /// Empty cells.
     pub missing: u64
-    /// Cells that aren't numbers in a numeric column.
+    /// Cells that can't be read as `meaning`.
     pub unreadable: u64
+    /// Names in the data that the given levels leave out.
+    pub strays: Vec<str>
 }
 
 /// The smallest and largest values in `rows`.
@@ -81,67 +114,180 @@ priv fn read_number(cell: [u8]) -> f64 {
     if x.is_finite() { x } else { std.f64.NAN }
 }
 
-/// Reads column `at`. Without a `meaning`, guesses one from its name and values.
-pub fn Table.column(t: Table, at: u64, meaning: Option<Meaning>, unit: str) -> Column {
-    let numbers = Vec.with_capacity<f64>(t.rows)
-    let missing: u64 = 0
-    let unreadable: u64 = 0
-    for row in 0..t.rows {
-        let cell = t.raw(row, at)
-        let x = if is_missing(cell) { missing += 1; std.f64.NAN } else {
-            let read = read_number(cell)
-            if read.is_nan() { unreadable += 1 }
-            read
-        }
-        numbers.push(x)
-    }
-    let known = t.rows - missing
-    let chosen = meaning ?? guess_meaning(t.names[at], numbers, known, unreadable)
+/// Reads column `at`. What `field` leaves out is guessed from the column's name and values.
+pub fn Table.column(t: Table, at: u64, field: Field) -> Column {
+    let name = t.names[at].clone()
+    let meaning = field.meaning ?? if field.levels.len() > 0 { .Category } else { guess_meaning(t, at) }
     let column = Column {
-        name: t.names[at].clone(), meaning: chosen, guessed: meaning is .None
-        unit: if unit == "" && chosen is .Number { unit_in_name(t.names[at]) } else { unit.clone() }
-        values: move numbers, levels: [], missing, unreadable
+        name, meaning, guessed: field.meaning is .None && field.levels.len() == 0
+        unit: if field.unit == "" && meaning is .Number { unit_in_name(t.names[at]) } else { field.unit.clone() }
+        values: Vec.with_capacity<f64>(t.rows), levels: field.levels.clone(), missing: 0, unreadable: 0, strays: []
     }
-    if !chosen.is_numeric() {
-        column.unreadable = 0
-        let seen: Map<str, u64> = Map.new()
-        for row in 0..t.rows {
-            if is_missing(t.raw(row, at)) { continue }
-            let text = t.text(row, at).trim()
-            let level = match seen.lookup(text) {
-                .Some(level) => level
-                .None => {
-                    let next = column.levels.len()
-                    column.levels.push(text.clone())
-                    seen.insert(move text, next)
-                    next
-                }
-            }
-            column.values[row] = level.to_f64()
+    match meaning {
+        .Number | .Count | .Fraction | .Percent | .Delta | .Year | .Rank => read_cells(mut column, t, at, { cell => read_number(cell) })
+        .Date | .Datetime => read_cells(mut column, t, at, { cell => read_time(cell) })
+        .Month => {
+            read_cells(mut column, t, at, { cell => read_month(cell) })
+            name_calendar(mut column, [title_for(name[0..3].clone(), "") for name in MONTH_NAMES])
         }
+        .Weekday => {
+            read_cells(mut column, t, at, { cell => read_weekday(cell) })
+            name_calendar(mut column, [name.clone() for name in WEEKDAYS])
+        }
+        .Category | .Ordered | .Id => read_names(mut column, t, at, field.levels.len() > 0)
     }
     column
+}
+
+priv fn read_cells(mut column: Column, t: Table, at: u64, read: |[u8]| -> f64) {
+    for row in 0..t.rows {
+        let cell = t.raw(row, at)
+        let x = if is_missing(cell) { column.missing += 1; std.f64.NAN } else {
+            let x = read(cell)
+            if x.is_nan() { column.unreadable += 1 }
+            x
+        }
+        column.values.push(x)
+    }
+}
+
+/// Keeps the months or days from the first one in the data to the last, so a gap in the data stays
+/// a gap in the plot.
+priv fn name_calendar(mut column: Column, names: Vec<str>) {
+    let (lo, hi) = extent(column.values)
+    if column.missing + column.unreadable == column.values.len() { return }
+    for x in mut column.values { x -= lo }
+    column.levels = [names[i].clone() for i in lo.to_u64()..hi.to_u64() + 1]
+}
+
+priv fn read_names(mut column: Column, t: Table, at: u64, fixed: bool) {
+    let seen: Map<str, u64> = Map.new()
+    for i in 0..column.levels.len() { seen.insert(column.levels[i].clone(), i) }
+    let numbers = true
+    for row in 0..t.rows {
+        if is_missing(t.raw(row, at)) {
+            column.missing += 1
+            column.values.push(std.f64.NAN)
+            continue
+        }
+        let text = t.text(row, at).trim()
+        let level = match seen.lookup(text) {
+            .Some(level) => level
+            .None => {
+                let next = seen.len()
+                if fixed { column.strays.push(text.clone()) } else { column.levels.push(text.clone()) }
+                if numbers && read_number(t.raw(row, at)).is_nan() { numbers = false }
+                seen.insert(move text, next)
+                next
+            }
+        }
+        column.values.push(if level < column.levels.len() { level.to_f64() } else { std.f64.NAN })
+    }
+    if !fixed && numbers {
+        let order = [i for i in 0..column.levels.len()]
+        let sizes: Vec<f64> = [std.num.parse_f64(l) ?? 0.0 for l in column.levels]
+        order.sort_by({ (a: u64, b: u64) -> std.Ordering => sizes[a].cmp(sizes[b]) })
+        column.reorder(order)
+    }
+}
+
+/// Puts the names in a new order. `order[i]` is the current position of the name that goes to `i`.
+pub fn Column.reorder(mut c: Column, order: Vec<u64>) {
+    let place = Vec.filled<f64>(order.len(), 0.0)
+    for i in 0..order.len() { place[order[i]] = i.to_f64() }
+    c.levels = [c.levels[old].clone() for old in order]
+    for i in 0..c.values.len() {
+        if !c.values[i].is_nan() { c.values[i] = place[c.values[i].to_u64()] }
+    }
+}
+
+priv const WEEKDAYS: [str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+priv const WEEKDAY_NAMES: [str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+priv const MONTH_NAMES: [str; 12] = [
+    "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+]
+
+/// Where `cell` is in `names`, whole or cut to three letters or more.
+priv fn read_named(cell: [u8], names: [str]) -> f64 {
+    if cell.len() < 3 || cell.len() > 9 { return std.f64.NAN }
+    for i in 0..names.len() {
+        let name: [u8] = names[i]
+        if cell.len() > name.len() { continue }
+        let same = for k in 0..cell.len() { if std.text.ascii_lower(cell[k]) != name[k] { break false } } else { true }
+        if same { return i.to_f64() }
+    }
+    std.f64.NAN
+}
+
+/// 0 for January.
+priv fn read_month(cell: [u8]) -> f64 {
+    let named = read_named(cell, MONTH_NAMES.to_vec())
+    if !named.is_nan() { return named }
+    let number = read_number(cell)
+    if number >= 1.0 && number <= 12.0 && number == number.floor() { return number - 1.0 }
+    let time = read_time(cell)
+    if time.is_nan() { time } else { (date_at(time).month - 1).to_f64() }
+}
+
+/// 0 for Monday. Numbers aren't read, because some people start at 0, some at 1 and some on Sunday.
+priv fn read_weekday(cell: [u8]) -> f64 {
+    let named = read_named(cell, WEEKDAY_NAMES.to_vec())
+    if !named.is_nan() { return named }
+    let time = read_time(cell)
+    if time.is_nan() { time } else { let day = (time / DAY).floor() + 3.0; day - (day / 7.0).floor() * 7.0 }
 }
 
 /// A column with a few stray words among its numbers is still numeric: the words are reported as
 /// unreadable instead of silently turning the axis into names.
 priv const MOST: f64 = 0.9
 
-priv fn guess_meaning(name: str, numbers: Vec<f64>, known: u64, unreadable: u64) -> Meaning {
-    if known == 0 || (known - unreadable).to_f64() < MOST * known.to_f64() { return .Category }
-    let words = [std.text.ascii_lower_str(w) for w in name_words(name)]
+/// Whether most filled cells can be read. Gives up early, because most columns fail at once.
+priv fn mostly(t: Table, at: u64, read: |[u8]| -> f64) -> bool {
+    let known: u64 = 0
+    let good: u64 = 0
+    for row in 0..t.rows {
+        let cell = t.raw(row, at)
+        if is_missing(cell) { continue }
+        known += 1
+        if !read(cell).is_nan() { good += 1 }
+        if known == 1000 && good < 500 { return false }
+    }
+    known > 0 && good.to_f64() >= MOST * known.to_f64()
+}
+
+priv fn guess_meaning(t: Table, at: u64) -> Meaning {
+    let words = [std.text.ascii_lower_str(w) for w in name_words(t.names[at])]
     let whole = true
     let lo = std.f64.INFINITY
     let hi = std.f64.NEG_INFINITY
-    for x in numbers {
-        if x.is_nan() { continue }
-        if x != x.floor() { whole = false }
-        lo = lo.min(x)
-        hi = hi.max(x)
+    let numeric = mostly(t, at, { cell =>
+        let x = read_number(cell)
+        if !x.is_nan() {
+            if x != x.floor() { whole = false }
+            lo = lo.min(x)
+            hi = hi.max(x)
+        }
+        x
+    })
+    if !numeric {
+        let midnight = true
+        let time = mostly(t, at, { cell =>
+            let x = read_time(cell)
+            if x % DAY != 0.0 && !x.is_nan() { midnight = false }
+            x
+        })
+        if time { return if midnight { .Date } else { .Datetime } }
+        if mostly(t, at, { cell => read_named(cell, MONTH_NAMES.to_vec()) }) { return .Month }
+        if mostly(t, at, { cell => read_named(cell, WEEKDAY_NAMES.to_vec()) }) { return .Weekday }
+        return .Category
     }
     if whole && words.contains("year") && lo >= 1000.0 && hi < 3000.0 { return .Year }
+    if whole && words.contains("month") && lo >= 1.0 && hi <= 12.0 { return .Month }
     if whole && words.contains("id") { return .Id }
+    if whole && words.contains("rank") && lo >= 1.0 { return .Rank }
     if words.contains("pct") || words.contains("percent") || words.contains("percentage") { return .Percent }
+    if lo >= 0.0 && hi <= 1.0 && (words.contains("fraction") || words.contains("share") || words.contains("proportion")) { return .Fraction }
+    if lo < 0.0 && (words.contains("change") || words.contains("delta") || words.contains("diff") || words.contains("difference")) { return .Delta }
     if whole && lo >= 0.0 && (words.contains("count") || words.contains("n")) { return .Count }
     .Number
 }
@@ -175,6 +321,9 @@ pub fn name_words(name: str) -> Vec<str> {
     words
 }
 
+/// Written in capitals even when the column name isn't.
+priv const SHORT_FORMS: [str; 14] = ["gdp", "usd", "eur", "gbp", "bmi", "dna", "rna", "api", "url", "cpu", "gpu", "ram", "roi", "kpi"]
+
 /// A column as people write it: `body_mass_g` is `Body mass (g)`, and `GDP` stays `GDP`.
 pub fn title_for(name: str, unit: str) -> str {
     let words = name_words(name)
@@ -182,12 +331,13 @@ pub fn title_for(name: str, unit: str) -> str {
     for i in 0..words.len() {
         let bytes: [u8] = words[i]
         let acronym = bytes.len() > 1 && std.text.is_ascii_upper(bytes[1])
-        if !acronym { words[i] = std.text.ascii_lower_str(words[i]) }
+        let lower = std.text.ascii_lower_str(words[i])
+        if SHORT_FORMS.to_vec().contains(lower) { words[i] = std.text.ascii_upper_str(lower) } else if !acronym { words[i] = move lower }
     }
     let title = ""
     for c in std.text.join(words, " ").chars() {
         let first = title.len() == 0 && c >= 'a' && c <= 'z'
         std.text.push_char(mut title, std.text.Char(if first { c - 32 } else { c }))
     }
-    if unit.len() > 0 { "$title ($unit)" } else { title }
+    if unit.len() > 0 { "$title (${if SHORT_FORMS.to_vec().contains(unit) { std.text.ascii_upper_str(unit) } else { unit.clone() }})" } else { title }
 }

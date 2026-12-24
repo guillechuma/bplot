@@ -1,0 +1,13 @@
+{
+  "data": "penguins.csv",
+  "aes": {
+    "x": "body_mass_g",
+    "color": "species"
+  },
+  "layers": [
+    {
+      "geom": "histogram",
+      "bin_width": 250
+    }
+  ]
+}

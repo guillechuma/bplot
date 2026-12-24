@@ -3,7 +3,7 @@ namespace bplot
 priv fn labels(s: Scale) -> str { std.text.join([t.label.clone() for t in s.ticks], " ") }
 
 priv fn between(lo: f64, hi: f64, kind: ScaleKind, meaning: Meaning) -> str {
-    labels(number_scale((lo, hi), kind, .Some([lo, hi]), meaning, 6))
+    labels(Range { lo, hi, kind, meaning, fixed: true }.scale(6))
 }
 
 test "ticks are round and labels suit the meaning" {
@@ -25,7 +25,7 @@ test "ticks stay inside the scale, in order, and aren't too many" (seed: u64, mu
     let lo = (random.pick(2_000_000).to_f64() - 1_000_000.0) / std.f64.pow(10.0, random.pick(8).to_f64())
     let hi = lo + (random.pick(1_000_000) + 1).to_f64() / std.f64.pow(10.0, random.pick(8).to_f64())
     let most = random.pick(10) + 2
-    let s = number_scale((lo, hi), .Linear, .None, .Number, most)
+    let s = Range { lo, hi }.scale(most)
     assert s.ticks.len() >= 1 && s.ticks.len() <= most + 1
     for i in 0..s.ticks.len() {
         let share = s.share(s.ticks[i].value)
@@ -36,11 +36,13 @@ test "ticks stay inside the scale, in order, and aren't too many" (seed: u64, mu
 
 test "one value, or none, still makes a usable scale" {
     for values in [[5.0f64], [0.0], [-3.0]] {
-        let s = number_scale(extent(values), .Linear, .None, .Number, 5)
+        let (lo, hi) = extent(values)
+        let s = Range { lo, hi }.scale(5)
         assert s.lo < values[0] && s.hi > values[0] && s.ticks.len() > 0
     }
-    assert number_scale(extent([std.f64.NAN]), .Linear, .None, .Number, 5).ticks.len() > 0
-    assert number_scale((7.0, 7.0), .Log, .None, .Number, 5).ticks.len() > 0
+    assert extent([std.f64.NAN]) == (0.0, 1.0)
+    assert Range { lo: 7.0, hi: 7.0, kind: .Log }.scale(5).ticks.len() > 0
+    assert Range { lo: 7.0, hi: 7.0, kind: .Time }.scale(5).ticks.len() > 0
 }
 
 test "colors" {
@@ -49,4 +51,42 @@ test "colors" {
     assert read_color("blurple") is .None
     assert smooth_color(0.0, false) == 0x4401_54FF && smooth_color(1.0, false) == 0xFDE7_25FF
     assert faded(0x0102_03FF, 0.5) == 0x0102_0380
+}
+
+test "bars stand on zero" {
+    let up = Range { lo: 0.0, hi: 10.0, from_zero: true }.scale(5)
+    assert up.lo == 0.0 && up.hi > 10.0
+    let down = Range { lo: -10.0, hi: 0.0, from_zero: true }.scale(5)
+    assert down.lo < -10.0 && down.hi == 0.0
+    let both = Range { lo: -10.0, hi: 10.0, from_zero: true }.scale(5)
+    assert both.lo < -10.0 && both.hi > 10.0
+}
+
+priv fn time_labels(lo: str, hi: str, most: u64) -> str {
+    labels(Range { lo: read_time(std.bytes.of_str(lo)), hi: read_time(std.bytes.of_str(hi)), kind: .Time, meaning: .Date, fixed: true }.scale(most))
+}
+
+test "times are read year first" {
+    let day = 86400.0
+    assert read_time("1970-01-02") == day && read_time("1970/01/02") == day && read_time("1970-02") == 31.0 * day
+    assert read_time("1970-01-02T01:00") == day + 3600.0 && read_time("1970-01-02 01:00:05.5Z") == day + 3605.5
+    assert read_time("1970-01-02T01:00:00+01:00") == day && read_time("1970-01-01T22:30:00-0130") == day
+    for bad in ["01/02/1970", "1970-13-01", "1970-02-30", "1970-1-2", "1970-01-02T25:00", "1970-01-02T01:00+01:", "1970-01-02x", ""] {
+        assert read_time(bad).is_nan()
+    }
+    assert iso(read_time("2024-02-29")) == "2024-02-29" && iso(read_time("2024-02-29 13:05")) == "2024-02-29T13:05:00"
+}
+
+test "time ticks fall on calendar places" {
+    assert time_labels("2023-11-10", "2024-06-01", 8) == "Dec 2023 Jan 2024 Feb Mar Apr May Jun"
+    assert time_labels("2015-03-01", "2024-06-01", 6) == "2016 2018 2020 2022 2024"
+    assert time_labels("2024-03-01", "2024-04-01", 5) == "Mar 4, 2024 Mar 11 Mar 18 Mar 25 Apr 1"
+    assert time_labels("2024-03-04T22:00", "2024-03-05T06:00", 5) == "Mar 5, 00:00 03:00 06:00"
+}
+
+test "single values are rounded sensibly" {
+    assert value_label(12345.678, .Number) == "12,346" && value_label(3.14159, .Number) == "3.14" && value_label(152.0, .Count) == "152"
+    assert value_label(0.1234, .Fraction) == "12.3%" && value_label(-0.5, .Delta) == "−0.5" && value_label(43.92, .Number) == "43.9"
+    assert value_label(1_410_000_000.0, .Number) == "1.41B" && value_label(5_400_000.0, .Count) == "5.4M"
+    assert between(0.0, 4_000_000.0, .Linear, .Number) == "0 1M 2M 3M 4M"
 }

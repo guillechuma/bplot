@@ -1,0 +1,28 @@
+{
+  "data": "visits.csv",
+  "aes": {
+    "x": "day",
+    "y": "visits"
+  },
+  "layers": [
+    {
+      "geom": "line",
+      "aes": {
+        "group": "city"
+      },
+      "set": {
+        "color": "#c7ccd4"
+      }
+    },
+    {
+      "geom": "line",
+      "stat": "mean",
+      "set": {
+        "size": 3.5
+      }
+    }
+  ],
+  "labels": {
+    "title": "The mean of three cities"
+  }
+}

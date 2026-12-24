@@ -1,0 +1,154 @@
+/// Every key a spec can have. The reader, the JSON Schema and the guide all use this list, so they
+/// can't disagree.
+namespace bplot
+
+pub enum KeyType {
+    Text
+    Color
+    Number { lo: f64, hi: f64 }
+    Whole { lo: u64, hi: u64 }
+    Bool
+    /// A column's name.
+    Column
+    Names { names: Vec<str> }
+    /// A constant place on an axis.
+    Place
+    /// The two ends of a scale.
+    Ends
+    Size
+    /// An object of another part.
+    Part { part: str }
+    PartList { part: str }
+    /// An object with any keys, each holding this part, or a meaning on its own.
+    Fields
+    ColorMap
+    TextList
+}
+
+pub struct Key {
+    pub name: str
+    pub holds: KeyType
+    pub about: str
+    pub required: bool = false
+}
+
+priv fn key(name: str, move holds: KeyType, about: str) -> Key { Key { name: name.clone(), holds, about: about.clone() } }
+
+priv fn part(name: str) -> KeyType { .Part { part: name.clone() } }
+
+/// The parts of a spec, in the order to explain them.
+pub const PARTS: [str; 10] = ["spec", "aes", "layer", "set", "field", "scales", "axis", "color_scale", "facet", "labels"]
+
+/// The keys of one part of a spec.
+pub fn keys_of(name: str) -> Vec<Key> {
+    match name {
+        "spec" => [
+            Key { required: true, ..key("data", .Text, "Path to a CSV or TSV file, relative to the spec. `-` is standard input") }
+            Key { required: true, ..key("aes", part("aes"), "Which column each channel shows") }
+            Key { required: true, ..key("layers", .PartList { part: "layer" }, "What to draw, bottom first") }
+            key("fields", .Fields, "What columns mean, when the guess is wrong. A meaning, or an object")
+            key("scales", part("scales"), "Changes to the axes and colors")
+            key("facet", part("facet"), "Repeat the plot for each value of a column")
+            key("labels", part("labels"), "Titles. Axis titles come from column names if left out")
+            key("legend", .Names { names: cli.Value.choices<LegendPlace>() }, "Where the legend goes")
+            key("size", .Size, "`small` (480×360), `medium` (720×480), `wide` (960×480) or `[width, height]`. Chosen to fit if left out")
+        ]
+        "aes" => [
+            key("x", .Column, "Column for the x axis")
+            key("y", .Column, "Column for the y axis")
+            key("color", .Column, "Column for color. Names also split lines and bars")
+            key("size", .Column, "Number column for the area of points")
+            key("group", .Column, "Column that splits lines without coloring them")
+            key("label", .Column, "Column with the words for `text`")
+        ]
+        "layer" => [
+            Key { required: true, ..key("geom", .Names { names: cli.Value.choices<Geom>() }, "The kind of mark") }
+            key("aes", part("aes"), "Columns for this layer only, on top of the plot's `aes`")
+            key("set", part("set"), "Constants for this layer")
+            key("stat", .Names { names: cli.Value.choices<Stat>() }, "What to work out before drawing")
+            key("position", .Names { names: cli.Value.choices<Position>() }, "What to do with marks in the same place")
+            key("bins", .Whole { lo: 1, hi: 500 }, "How many equal bins, for a histogram")
+            key("bin_width", .Number { lo: 0.0, hi: std.f64.INFINITY }, "Width of each bin instead, in the column's units, or in days for dates")
+        ]
+        "set" => [
+            key("color", .Color, "A color, such as `#0072b2` or `steelblue`")
+            key("size", .Number { lo: 0.5, hi: 100.0 }, "Pixels: a point's diameter, a line's width or a text's height")
+            key("opacity", .Number { lo: 0.0, hi: 1.0 }, "From 0 to 1")
+            key("x", .Place, "A place on the x axis, for `rule` and `text`")
+            key("y", .Place, "A place on the y axis, for `rule` and `text`")
+            key("label", .Text, "Words, for `rule` and `text`")
+        ]
+        "field" => [
+            key("type", .Names { names: cli.Value.choices<Meaning>() }, "What the column means")
+            key("unit", .Text, "Shown in the axis title")
+            key("levels", .TextList, "All the names, in order, for `ordered` and `category`")
+        ]
+        "scales" => [
+            key("x", part("axis"), "The x axis")
+            key("y", part("axis"), "The y axis")
+            key("color", part("color_scale"), "The colors")
+        ]
+        "axis" => [
+            key("type", .Names { names: cli.Value.choices<ScaleKind>() }, "Follows from the column if left out. The usual reason to set it is `log`")
+            key("domain", .Ends, "The two ends, smaller first. Dates are text: `[\"2024-01-01\", \"2024-12-31\"]`")
+            key("reverse", .Bool, "Swap the two ends")
+            key("sort", .Names { names: cli.Value.choices<Sort>() }, "Order names by their value on the other axis")
+        ]
+        "color_scale" => [
+            key("type", .Names { names: ["linear", "log"] }, "For a number column")
+            key("domain", .Ends, "The two ends, for a number column")
+            key("reverse", .Bool, "Swap light and dark")
+            key("values", .ColorMap, "A color for each name: `{\"yes\": \"#0072b2\"}`. Names left out get the usual ones")
+        ]
+        "facet" => [
+            key("wrap", .Column, "One panel for each value, in rows that wrap")
+            key("columns", .Whole { lo: 1, hi: 20 }, "Panels in each row, with `wrap`")
+            key("rows", .Column, "One row of panels for each value")
+            key("cols", .Column, "One column of panels for each value")
+        ]
+        _ => [
+            key("title", .Text, "Above the plot")
+            key("subtitle", .Text, "Below the title")
+            key("caption", .Text, "Small, at the bottom, such as the source")
+            key("x", .Text, "Title of the x axis")
+            key("y", .Text, "Title of the y axis")
+            key("color", .Text, "Title of the color legend")
+            key("size", .Text, "Title of the size legend")
+        ]
+    }
+}
+
+/// JSON Schema for a spec.
+pub fn schema() -> str {
+    let body = object_schema("spec", "\"$$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"title\":\"bplot spec\",")
+    let value = std.json.Value.parse(body) ?? return body
+    std.json.encode_pretty(value)
+}
+
+priv fn object_schema(part: str, head: str) -> str {
+    let all = keys_of(part)
+    let fields = ["${std.json.encode(k.name)}:${key_schema(k)}" for k in all]
+    let must: Vec<str> = [k.name.clone() for k in all if k.required]
+    let required = if must.len() > 0 { ",\"required\":${std.json.encode(must)}" } else { "" }
+    "{$head\"type\":\"object\",\"additionalProperties\":false,\"properties\":{${std.text.join(fields, ",")}}$required}"
+}
+
+priv fn key_schema(k: Key) -> str {
+    let about = "\"description\":${std.json.encode(k.about)}"
+    let place = "{\"type\":[\"number\",\"string\"]}"
+    match k.holds {
+        .Text | .Color | .Column => "{\"type\":\"string\",$about}"
+        .Bool => "{\"type\":\"boolean\",$about}"
+        .Number { lo, hi } => "{\"type\":\"number\",\"minimum\":$lo${if hi.is_finite() { ",\"maximum\":$hi" } else { "" }},$about}"
+        .Whole { lo, hi } => "{\"type\":\"integer\",\"minimum\":$lo,\"maximum\":$hi,$about}"
+        .Names { names } => "{\"enum\":${std.json.encode(names)},$about}"
+        .Place => "{\"type\":[\"number\",\"string\"],$about}"
+        .Ends => "{\"type\":\"array\",\"items\":$place,\"minItems\":2,\"maxItems\":2,$about}"
+        .Size => "{\"anyOf\":[{\"enum\":[\"small\",\"medium\",\"wide\"]},{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}],$about}"
+        .Part { part } => object_schema(part, "$about,")
+        .PartList { part } => "{\"type\":\"array\",\"minItems\":1,\"items\":${object_schema(part, "")},$about}"
+        .Fields => "{\"type\":\"object\",\"additionalProperties\":{\"anyOf\":[{\"enum\":${std.json.encode(cli.Value.choices<Meaning>())}},${object_schema("field", "")}]},$about}"
+        .ColorMap => "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"},$about}"
+        .TextList => "{\"type\":\"array\",\"items\":{\"type\":\"string\"},$about}"
+    }
+}

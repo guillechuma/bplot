@@ -1,0 +1,18 @@
+{
+  "data": "sales.csv",
+  "aes": {
+    "x": "product",
+    "y": "revenue",
+    "color": "quarter"
+  },
+  "layers": [
+    {
+      "geom": "bar"
+    }
+  ],
+  "scales": {
+    "x": {
+      "sort": "descending"
+    }
+  }
+}

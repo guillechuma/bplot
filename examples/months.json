@@ -1,0 +1,29 @@
+{
+  "data": "visits.csv",
+  "fields": {
+    "day": "month"
+  },
+  "aes": {
+    "x": "day",
+    "y": "visits",
+    "color": "city"
+  },
+  "layers": [
+    {
+      "geom": "bar",
+      "stat": "sum"
+    }
+  ],
+  "scales": {
+    "color": {
+      "values": {
+        "Oslo": "#1f3a5f",
+        "Lima": "#e07a5f",
+        "Cairo": "#e9c46a"
+      }
+    }
+  },
+  "labels": {
+    "x": "Month in 2024"
+  }
+}

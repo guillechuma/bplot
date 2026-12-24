@@ -1,0 +1,414 @@
+/// Turning rows into marks: grouping, adding up, binning, stacking.
+namespace bplot
+
+/// What one layer draws, in the units of the data. One entry per mark in each list, except that a
+/// list the geom has no use for is empty.
+struct Marks {
+    x: Vec<f64>
+    y: Vec<f64>
+    /// The panel, and the line or bar color each mark belongs to.
+    panel: Vec<u64>
+    split: Vec<u64>
+    /// The value of the color and size columns.
+    color: Vec<f64>
+    size: Vec<f64>
+    /// Bars only: the sides, and where they start and end.
+    lo: Vec<f64>
+    hi: Vec<f64>
+    from: Vec<f64>
+    to: Vec<f64>
+    /// What was worked out, before stacking. Empty when values come straight from rows.
+    value: Vec<f64>
+    /// How many rows went into each worked-out value.
+    count: Vec<u64>
+    words: Vec<str>
+    /// The row of data behind each mark, when there is exactly one.
+    row: Vec<u64>
+    bins: Option<Bins>
+    /// Whether bars sharing a place are split by color.
+    split_bars: bool
+}
+
+priv fn Marks.new() -> Marks {
+    Marks {
+        x: [], y: [], panel: [], split: [], color: [], size: [], lo: [], hi: [], from: [], to: []
+        value: [], count: [], words: [], row: [], bins: .None, split_bars: false
+    }
+}
+
+fn Marks.len(m: Marks) -> u64 { std.num.max(m.x.len(), m.to.len()) }
+
+/// Equal steps along an axis. On a log scale the steps are equal on the page.
+@derive(Copy)
+struct Bins {
+    start: f64
+    width: f64
+    count: u64
+}
+
+/// Rows that end up in the same mark.
+priv struct Cell {
+    panel: u64
+    split: u64
+    at: f64
+    color: f64
+    row: u64
+    values: Vec<f64>
+}
+
+/// One number for many.
+priv fn summary(stat: Stat, move values: Vec<f64>) -> f64 {
+    let n = values.len()
+    match stat {
+        .Count | .Bin => n.to_f64()
+        .Identity | .Sum => sum_of(values)
+        .Mean => sum_of(values) / n.to_f64()
+        .Median => {
+            std.slice.sort_f64(mut values)
+            if n % 2 == 1 { values[n / 2] } else { (values[n / 2 - 1] + values[n / 2]) / 2.0 }
+        }
+    }
+}
+
+/// Adds the small leftovers back in, so the order of rows doesn't change the last digits much.
+priv fn sum_of(values: [f64]) -> f64 {
+    let sum: f64 = 0.0
+    let lost: f64 = 0.0
+    for x in values {
+        let next = sum + x
+        lost += if sum.abs() >= x.abs() { (sum - next) + x } else { (x - next) + sum }
+        sum = next
+    }
+    sum + lost
+}
+
+/// The marks of layer `i`, from the rows that can be drawn.
+priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails { Problems } {
+    let layer = spec.layers[i].clone()
+    let u = b.layers[i]
+    let stat = layer.stat ?? .Identity
+    let position = layer.position ?? .Identity
+    if stat is .Identity && !(layer.geom is .Bar) && !(position is .Stack | .Dodge | .Fill) { return plain_marks(b, layer, u, rows) }
+
+    let along = if u.flat { b.y.kind } else { b.x.kind }
+    let place = if u.flat { u.y ?? 0 } else { u.x ?? 0 }
+    let measure = if u.flat { u.x } else { u.y }
+    let positions: Vec<f64> = [along.even(b.columns[place].values[r]) for r in rows]
+    let bins: Option<Bins> = .None
+    if stat is .Bin {
+        let found = choose_bins(positions, layer, b.columns[place], along, "layers[$i]")?
+        for p in mut positions {
+            let bin = ((p - found.start) / found.width + 0.000000001).floor().max(0.0).to_u64()
+            p = std.num.min(bin, found.count - 1).to_f64()
+        }
+        bins = .Some(found)
+    }
+    let cells = gather(b, u, rows, positions, if stat is .Bin { .None } else { measure })
+    if stat is .Identity {
+        for c in cells {
+            if c.values.len() > 1 {
+                let name = b.columns[place].name.clone()
+                let where = label_of(b.columns[place], b.columns[place].values[c.row])
+                fail Problems { list: [Problem {
+                    code: "several_rows_per_mark", at: "layers[$i].stat"
+                    message: "${c.values.len()} rows share one ${name_of(layer.geom)}, for example where `$name` is $where"
+                    suggest: "set `stat` to `sum`, `mean` or `median`, or split them with `aes.color`"
+                }] }
+            }
+        }
+    }
+    let m = Marks.new()
+    m.bins = bins
+    for c in cells {
+        m.panel.push(c.panel)
+        m.split.push(c.split)
+        m.color.push(c.color)
+        m.count.push(c.values.len())
+        m.value.push(summary(stat, c.values.clone()))
+        if stat is .Identity { m.row.push(c.row) }
+    }
+    let at: Vec<f64> = [c.at for c in cells]
+    if layer.geom is .Bar || !(position is .Identity) || bins is .Some(_) {
+        place_bars(mut m, at, along, position, u.flat, color_repeats_axis(b), i)?
+    } else {
+        m.x = if u.flat { m.value.clone() } else { [along.uneven(x) for x in at] }
+        m.y = if u.flat { [along.uneven(x) for x in at] } else { m.value.clone() }
+    }
+    if layer.geom is .Text {
+        let meaning = measured_meaning(b, u, stat, position)
+        let words: Vec<str> = []
+        for k in 0..m.value.len() {
+            let own = if u.label is .Some(c) { if m.row.len() > 0 { label_of(b.columns[c], b.columns[c].values[m.row[k]]) } else { "" } } else { "" }
+            let shown = if position is .Fill { m.to[k] - m.from[k] } else { m.value[k] }
+            words.push(if own != "" { own } else if layer.set.label is .Some(text) { text.clone() } else { value_label(shown, meaning) })
+        }
+        m.words = move words
+    }
+    m
+}
+
+/// What the numbers a layer works out stand for.
+priv fn measured_meaning(b: Bound, u: Uses, stat: Stat, position: Position) -> Meaning {
+    if position is .Fill { return .Fraction }
+    if stat is .Count | .Bin { return .Count }
+    let c = if u.flat { u.x } else { u.y }
+    let meaning: Meaning = if c is .Some(c) { b.columns[c].meaning } else { .Number }
+    if meaning.is_whole() && stat is .Mean | .Median { .Number } else { meaning }
+}
+
+/// A value as words: a name, a date or a number.
+priv fn label_of(c: Column, x: f64) -> str {
+    if x.is_nan() { return "" }
+    if c.meaning.is_names() { c.levels[x.to_u64()].clone() } else if c.meaning.is_time() { iso(x) } else { value_label(x, c.meaning) }
+}
+
+/// One mark per row.
+priv fn plain_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>) -> Marks {
+    let m = Marks.new()
+    let order = rows.clone()
+    if layer.geom is .Line {
+        let xs = b.columns[u.x ?? 0].values.clone()
+        let split: Vec<u64> = [split_of(b, u, r) for r in rows]
+        let index: Vec<u64> = [k for k in 0..rows.len()]
+        index.sort_by({ (p: u64, q: u64) -> std.Ordering =>
+            let panels = b.grid.of(rows[p]).cmp(b.grid.of(rows[q]))
+            if panels != .Equal { return panels }
+            let splits = split[p].cmp(split[q])
+            if splits != .Equal { return splits }
+            xs[rows[p]].cmp(xs[rows[q]])
+        })
+        order = [rows[k] for k in index]
+        m.split = [split[k] for k in index]
+    }
+    if b.grid.panel.len() > 0 { m.panel = [b.grid.of(r) for r in order] }
+    let fixed_x = constant_place(layer.set.x, b.x, b.columns)
+    let fixed_y = constant_place(layer.set.y, b.y, b.columns)
+    m.x = if u.x is .Some(c) { [b.columns[c].values[r] for r in order] } else { Vec.filled<f64>(order.len(), fixed_x) }
+    m.y = if u.y is .Some(c) { [b.columns[c].values[r] for r in order] } else { Vec.filled<f64>(order.len(), fixed_y) }
+    if u.color is .Some(c) { m.color = [b.columns[c].values[r] for r in order] }
+    // Words next to a sized point have to know how big it is.
+    let size = if layer.geom is .Text { b.size() } else { u.size }
+    if size is .Some(c) { m.size = [b.columns[c].values[r] for r in order] }
+    if layer.geom is .Text {
+        m.words = if u.label is .Some(c) { [label_of(b.columns[c], b.columns[c].values[r]) for r in order] } else if layer.set.label is .Some(text) {
+            Vec.filled<str>(order.len(), text.clone())
+        } else if u.y is .Some(c) { [label_of(b.columns[c], b.columns[c].values[r]) for r in order] } else { [] }
+        if u.x is .None && u.y is .None {
+            // A note at a fixed place shows once, not once per row.
+            m.x = [fixed_x]
+            m.y = [fixed_y]
+            m.words = [layer.set.label.clone() ?? ""]
+            m.panel = []
+            m.color = []
+            m.size = []
+        }
+    }
+    m.row = move order
+    m
+}
+
+/// Where a constant falls on an axis, or NaN.
+priv fn constant_place(place: Option<std.json.Value>, side: Side, columns: Vec<Column>) -> f64 {
+    let v = place ?? return std.f64.NAN
+    if side.names is .Some(c) {
+        let name = v.as_str() ?? v.encode()
+        for i in 0..columns[c].levels.len() { if columns[c].levels[i] == name { return i.to_f64() } }
+        return std.f64.NAN
+    }
+    place_of(v, side.holds is .Times)
+}
+
+/// Numbers each combination of color and group. Rows without a color or group come last.
+priv fn split_of(b: Bound, u: Uses, row: u64) -> u64 {
+    let (color, _) = level_of(b, u.color, row)
+    let (group, groups) = level_of(b, u.group, row)
+    color * (groups + 1) + group
+}
+
+priv fn level_of(b: Bound, column: Option<u64>, row: u64) -> (u64, u64) {
+    let c = column ?? return (0, 0)
+    if !b.columns[c].meaning.is_names() { return (0, 0) }
+    let n = b.columns[c].levels.len()
+    let x = b.columns[c].values[row]
+    (if x.is_nan() { n } else { x.to_u64() }, n)
+}
+
+/// Collects rows by panel, place and split, in that order.
+priv fn gather(b: Bound, u: Uses, rows: Vec<u64>, at: Vec<f64>, measure: Option<u64>) -> Vec<Cell> {
+    let places: Map<u64, u64> = Map.new()
+    for x in at { if !places.contains(x.to_bits()) { places.insert(x.to_bits(), places.len()) } }
+    let seen: Map<u64, u64> = Map.new()
+    let cells: Vec<Cell> = []
+    for k in 0..rows.len() {
+        let r = rows[k]
+        let (panel, split) = (b.grid.of(r), split_of(b, u, r))
+        let key = (split * b.grid.count + panel) * places.len() + (places.lookup(at[k].to_bits()) ?? 0)
+        let value = if measure is .Some(c) { b.columns[c].values[r] } else { 1.0 }
+        match seen.lookup(key) {
+            .Some(i) => cells[i].values.push(value)
+            .None => {
+                seen.insert(key, cells.len())
+                cells.push(Cell { panel, split, at: at[k], color: if u.color is .Some(c) { b.columns[c].values[r] } else { std.f64.NAN }, row: r, values: [value] })
+            }
+        }
+    }
+    let line = u.group is .Some(_)
+    cells.sort_by({ (p: Cell, q: Cell) -> std.Ordering =>
+        let panels = p.panel.cmp(q.panel)
+        if panels != .Equal { return panels }
+        if line { let splits = p.split.cmp(q.split); if splits != .Equal { return splits } }
+        let places = p.at.cmp(q.at)
+        if places != .Equal { return places }
+        p.split.cmp(q.split)
+    })
+    cells
+}
+
+// ---- Bins
+
+priv const DAY_WIDTHS: [f64; 8] = [1.0, 2.0, 7.0, 14.0, 28.0, 91.0, 182.0, 364.0]
+
+priv fn choose_bins(values: Vec<f64>, layer: Layer, c: Column, kind: ScaleKind, at: str) -> Bins fails { Problems } {
+    let (lo, hi) = extent(values)
+    let span = hi - lo
+    let whole = c.meaning.is_whole() || (for x in values { if x != x.floor() { break false } } else { true })
+    if layer.bins is .Some(n) {
+        return if span > 0.0 { Bins { start: lo, width: span / n.to_f64(), count: n } } else { Bins { start: lo - 0.5, width: 1.0, count: 1 } }
+    }
+    let width: f64 = 1.0
+    if layer.bin_width is .Some(w) {
+        if kind is .Log { fail Problems { list: [Problem { code: "not_for_scale", at: "$at.bin_width", message: "bins on a log scale have no fixed width", suggest: "use `bins`" }] } }
+        width = if kind is .Time { w * DAY } else { w }
+    } else if span > 0.0 {
+        let most = bin_count(values, span)
+        width = if kind is .Time { time_width(span, most) } else { tick_step(span, most, whole && !(kind is .Log)) }
+    } else if kind is .Time { width = DAY }
+    // Whole numbers sit in the middle of their bin instead of on its edge.
+    let shift = if whole && kind is .Linear && width == 1.0 { 0.5 } else if kind is .Time && width % (7.0 * DAY) == 0.0 { -4.0 * DAY } else { 0.0 }
+    let start = ((lo + shift) / width + 0.000000001).floor() * width - shift
+    let count = (((hi - start) / width + 0.000000001).floor() + 1.0).to_u64()
+    // A last bin that would only hold values on its edge joins the one before.
+    if count > 1 && start + (count - 1).to_f64() * width >= hi - 0.000000001 * width && shift == 0.0 && !whole { count -= 1 }
+    if count > 2000 {
+        fail Problems { list: [Problem { code: "out_of_range", at: "$at.bin_width", message: "this makes $count bins", suggest: "use a width near ${value_label(span / 30.0, .Number)}, or `bins`" }] }
+    }
+    Bins { start, width, count }
+}
+
+/// Freedman and Diaconis's rule: narrower bins for more rows, and for values that sit close together.
+priv fn bin_count(values: Vec<f64>, span: f64) -> u64 {
+    let sorted = values.clone()
+    std.slice.sort_f64(mut sorted)
+    let n = sorted.len()
+    let middle = sorted[n * 3 / 4] - sorted[n / 4]
+    let width = 2.0 * middle / n.to_f64().cbrt()
+    let count = if width > 0.0 { span / width } else { n.to_f64().sqrt() }
+    // Rounding the width up leaves fewer bins than asked for, so ask for some more.
+    (count * 1.5).max(12.0).min(60.0).to_u64()
+}
+
+priv fn time_width(span: f64, most: u64) -> f64 {
+    if span <= 2.0 * DAY {
+        for step in SECOND_STEPS { if span / step <= most.to_f64() { return step } }
+    }
+    for days in DAY_WIDTHS { if span / (days * DAY) <= most.to_f64() { return days * DAY } }
+    364.0 * DAY * (span / (364.0 * DAY * most.to_f64())).ceil()
+}
+
+// ---- Bars
+
+/// Room a bar takes up, as a share of the space between two places.
+priv const BAR_SHARE: f64 = 0.76
+
+/// Gives each bar its sides and ends. `at` is each bar's place, or its bin.
+priv fn place_bars(mut m: Marks, at: Vec<f64>, along: ScaleKind, position: Position, flat: bool, one_color: bool, layer: u64) fails { Problems } {
+    let room = if m.bins is .Some(_) { 1.0 } else if along is .Category { BAR_SHARE } else { BAR_SHARE * least_gap(at, along) }
+    let used: Vec<u64> = []
+    for s in m.split { if !used.contains(s) { used.push(s) } }
+    used.sort_u64()
+    m.split_bars = used.len() > 1 && !one_color
+    let slots = if position is .Dodge && m.split_bars { used.len() } else { 1 }
+    for k in 0..at.len() {
+        let slot = if slots > 1 { used.find_index({ s => s == m.split[k] }) ?? 0 } else { 0 }
+        let left = if m.bins is .Some(_) { at[k] } else { at[k] - room / 2.0 }
+        let a = left + room * slot.to_f64() / slots.to_f64()
+        let b = left + room * (slot + 1).to_f64() / slots.to_f64()
+        let (a, b) = if m.bins is .Some(w) { (w.start + a * w.width, w.start + b * w.width) } else { (a, b) }
+        m.lo.push(along.uneven(a))
+        m.hi.push(along.uneven(b))
+        m.from.push(0.0)
+        m.to.push(m.value[k])
+    }
+    if !(position is .Stack | .Fill) { return }
+    let i: u64 = 0
+    while i < at.len() {
+        let end = i + 1
+        while end < at.len() && at[end] == at[i] && m.panel[end] == m.panel[i] { end += 1 }
+        let total: f64 = 0.0
+        for k in i..end {
+            if position is .Fill && m.value[k] < 0.0 {
+                fail Problems { list: [Problem { code: "not_for_stat", at: "layers[$layer].position", message: "shares of a total need values that aren't negative", suggest: "stack" }] }
+            }
+            total += m.value[k]
+        }
+        let scale = if position is .Fill && total > 0.0 { 1.0 / total } else { 1.0 }
+        let up: f64 = 0.0
+        let down: f64 = 0.0
+        for j in 0..end - i {
+            // The first color ends up on top, or at the left, like it does in the legend.
+            let k = if flat { i + j } else { end - 1 - j }
+            let v = m.value[k] * scale
+            if v < 0.0 {
+                m.from[k] = down
+                down += v
+                m.to[k] = down
+            } else {
+                m.from[k] = up
+                up += v
+                m.to[k] = up
+            }
+        }
+        // Adding up shares can miss 1 by a hair.
+        if position is .Fill && total > 0.0 { m.to[if flat { end - 1 } else { i }] = 1.0 }
+        i = end
+    }
+}
+
+/// The smallest distance between two different places.
+priv fn least_gap(at: Vec<f64>, along: ScaleKind) -> f64 {
+    let sorted = at.clone()
+    std.slice.sort_f64(mut sorted)
+    let gap = std.f64.INFINITY
+    for i in 1..sorted.len() { if sorted[i] > sorted[i - 1] { gap = gap.min(sorted[i] - sorted[i - 1]) } }
+    if gap.is_finite() { gap } else if along is .Time { DAY } else { 1.0 }
+}
+
+// ---- Sorting names
+
+/// The order of the names of column `names` by their value on the other axis: `order[i]` is the
+/// position of the name that goes to `i`. Names without a value go last.
+priv fn order_by_value(b: Bound, spec: Spec, names: u64, rows: Vec<Vec<u64>>, sort: Sort) -> Vec<u64> {
+    let n = b.columns[names].levels.len()
+    let groups: Vec<Vec<f64>> = [[] for _ in 0..n]
+    let stat: Stat = .Count
+    for i in 0..b.layers.len() {
+        let u = b.layers[i]
+        if u.x != .Some(names) && u.y != .Some(names) { continue }
+        let other = if u.x == .Some(names) { u.y } else { u.x }
+        if other is .Some(c) { if !b.columns[c].meaning.is_numeric() { continue } }
+        stat = spec.layers[i].stat ?? .Identity
+        if stat is .Identity && !(spec.layers[i].geom is .Bar) { stat = .Mean }
+        for r in rows[i] {
+            let at = b.columns[names].values[r].to_u64()
+            groups[at].push(if other is .Some(c) { b.columns[c].values[r] } else { 1.0 })
+        }
+        break
+    }
+    let sizes: Vec<f64> = [if g.len() == 0 { std.f64.NAN } else { summary(stat, g.clone()) } for g in groups]
+    let order: Vec<u64> = [i for i in 0..n]
+    order.sort_by({ (p: u64, q: u64) -> std.Ordering =>
+        if sizes[p].is_nan() || sizes[q].is_nan() { return sizes[p].is_nan().cmp(sizes[q].is_nan()) }
+        if sort is .Descending { sizes[q].cmp(sizes[p]) } else { sizes[p].cmp(sizes[q]) }
+    })
+    order
+}

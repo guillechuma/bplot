@@ -1,0 +1,25 @@
+{
+  "data": "visits.csv",
+  "aes": {
+    "x": "day",
+    "y": "visits",
+    "color": "city"
+  },
+  "layers": [
+    {
+      "geom": "rule",
+      "set": {
+        "y": 200,
+        "label": "Target"
+      }
+    },
+    {
+      "geom": "line"
+    }
+  ],
+  "labels": {
+    "title": "Visits grew in every city",
+    "subtitle": "Every five days, 2024"
+  },
+  "legend": "top"
+}

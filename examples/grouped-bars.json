@@ -1,0 +1,20 @@
+{
+  "data": "sales.csv",
+  "fields": {
+    "change": {
+      "type": "delta",
+      "unit": "%"
+    }
+  },
+  "aes": {
+    "x": "product",
+    "y": "change",
+    "color": "quarter"
+  },
+  "layers": [
+    {
+      "geom": "bar",
+      "position": "dodge"
+    }
+  ]
+}

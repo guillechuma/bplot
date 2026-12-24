@@ -48,6 +48,19 @@ priv fn push_shape(mut out: std.bytes.Bytes, shape: Shape) {
             attribute(mut out, "stroke-width", width)
             out.push_str("/>\n")
         }
+        .Path { points, width, color } => {
+            out.push_str("<polyline points=\"")
+            for i in 0..points.len() {
+                if i > 0 { out.push_byte(' ') }
+                out.push_str(short(points[i].0))
+                out.push_byte(',')
+                out.push_str(short(points[i].1))
+            }
+            out.push_str("\" fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\"")
+            paint(mut out, "stroke", color)
+            attribute(mut out, "stroke-width", width)
+            out.push_str("/>\n")
+        }
         .Text { x, y, text, size, weight, align, angle, color } => {
             out.push_str("<text")
             attribute(mut out, "x", x)

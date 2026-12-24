@@ -1,7 +1,7 @@
 # bplot design
 
-Status: agreed on 2026-12-24. Step 1 of the [plan](#plan) is built: scatter plots in PNG and SVG. The
-rest describes what is coming, so examples of output show the intended shape, not real runs.
+Status: agreed on 2026-12-24. Steps 1 and 2 of the [plan](#plan) are built. `query`, `edit` and themes are
+not, so what this says about them is still a plan.
 
 `bplot` turns a small JSON spec and a data file into a good-looking plot. It is a single command-line
 program written in Blood. Agents are the main users, and people can use it directly too.
@@ -68,12 +68,14 @@ Only `data`, `aes` and `layers` are required.
 | `fields` | What columns mean, when the guess needs correcting |
 | `aes` | Column for each channel: `x`, `y`, `color`, `size`, `group`, `label` |
 | `layers` | What to draw, bottom first. Each layer can have its own `aes`, `set`, `stat` and `position` |
-| `scales` | Per channel: `type` (`linear`, `log`), `domain`, `palette`, `reverse` |
-| `facet` | `wrap` with one column, or `rows` and `cols` |
+| `scales` | For `x` and `y`: `type` (such as `log`), `domain`, `reverse`, `sort`. For `color`: `type`, `domain`, `reverse`, `values` |
+| `facet` | `wrap` with one column and optionally `columns`, or `rows` and `cols` |
 | `labels` | `title`, `subtitle`, `caption`, and a name for any channel |
 | `legend` | `right`, `bottom`, `top` or `none` |
-| `theme` | A theme name |
-| `size` | `small`, `medium`, `wide`, or a width and height |
+| `theme` | A theme name (not built yet) |
+| `size` | `small`, `medium`, `wide`, or a width and height. Chosen to fit names and panels if left out |
+
+`lib/schema.blood` lists every key once. The reader, the JSON Schema and `bplot guide keys` all use it.
 
 ### Joins and filters
 
@@ -103,13 +105,19 @@ runs standard SQL inside `bplot`, using Blood's own SQLite engine, `bsqlite`:
 | `line` | One line per color or `group` |
 | `bar` | Always starts at zero. `position`: `stack`, `dodge` or `fill` |
 | `rule` | A reference line at a constant `x` or `y` |
-| `text` | Labels from a column |
+| `text` | Labels from a column, or one note from `set`. After a `bar` with nothing else, it shows the bars' values |
+
+`set.color` on a layer means the color column doesn't apply to it, so the layer isn't split either. All
+layers share one x, y, color and size scale.
 
 `histogram` is a shortcut: `{"geom": "histogram", "bins": 30}` expands to a `bar` with a `bin` stat.
 The resolved spec shows the expansion.
 
 Several rows for one bar is an error unless the layer sets `stat` to `sum`, `mean` or `median`. Adding
-them up silently is a common way to get a wrong chart.
+them up silently is a common way to get a wrong chart. Means and medians can't be stacked.
+
+A missing `y` leaves a gap in a line. The ends of a value axis never change what bars add up to: a bar
+that doesn't fit is left out with a warning.
 
 ### Column meanings
 
@@ -121,8 +129,8 @@ them up silently is a common way to get a wrong chart.
 | `delta` | Signed labels, and diverging colors centered on zero |
 | `rank` | 1 at the top |
 | `year`, `month`, `weekday`, `date`, `datetime` | Parsed as time and kept in calendar order |
-| `category` | Sorted by first appearance, categorical colors |
-| `ordered` | A category with a given order: `{"type": "ordered", "levels": ["low", "high"]}` |
+| `category` | Sorted by first appearance, or by number when all names are numbers. Categorical colors. Can have `levels` |
+| `ordered` | Low to high, with colors from dark to light: `{"type": "ordered", "levels": ["low", "high"]}` |
 | `id` | Never given a color scale or a sum |
 
 `bplot` guesses a meaning for each column from its name and values. Every guess is reported, and
@@ -135,8 +143,8 @@ them up silently is a common way to get a wrong chart.
 | `bplot describe FILE` | Columns, guessed meanings, ranges, missing values, sample values |
 | `bplot check SPEC` | Validates the spec against the data. `--resolved` prints it with every default filled in |
 | `bplot draw SPEC -o plot.png` | Draws the plot and prints a report. The file ending picks PNG or SVG |
-| `bplot edit SPEC set PATH=VALUE` | Prints a changed spec, or writes it with `-w` |
-| `bplot guide [TOPIC]` | The agent guide, built in so it matches the installed version |
+| `bplot edit SPEC set PATH=VALUE` | Prints a changed spec, or writes it with `-w` (not built yet) |
+| `bplot guide [TOPIC]` | The agent guide, built in so it matches the installed version. Topics: `start`, `keys`, `recipes` |
 | `bplot schema` | JSON Schema for the spec |
 
 People can skip the spec:
@@ -177,14 +185,17 @@ be known yet.
  "rows": {"read": 344, "drawn": 342, "dropped": [{"count": 2, "why": "missing", "column": "body_mass"}]},
  "scales": {"x": {"type": "linear", "domain": [170, 235]}, "color": {"levels": ["Adelie", "Chinstrap", "Gentoo"]}},
  "guesses": [{"column": "species", "meaning": "category"}],
- "warnings": [{"code": "overplotting", "layer": 0, "share": 0.31, "suggest": "set opacity to 0.5"}]}
+ "warnings": [{"code": "overplotting", "at": "layers[0]", "message": "31% of points have their center under another point", "suggest": "set `opacity` to 0.3 or `size` to 3 in the layer's `set`"}]}
 ```
+
+Values the plot worked out, such as sums, means and bin counts, are listed under `layers` (30 at most),
+because they aren't in the data the agent already has.
 
 Choices that change what the picture means, such as spreading points sideways around a name, are listed
 in `notes` with the way to turn them off.
 
-First warnings: overplotting, overlapping labels, too many colors to tell apart, dropped rows, and a
-line with several values at the same `x`. They are computed from the final geometry, so they describe
+Warnings: overplotting, words left out, crowded names, too many colors or bars, dropped rows, marks outside
+the axes, and a line with several values at the same `x`. They are computed from the final geometry, so they describe
 what was really drawn.
 
 ## How it works
@@ -237,7 +248,7 @@ I found no statistics library, so means, medians, bins and later smoothing are o
 | Enums and exhaustive `match` | Adding a geom, scale or meaning fails to compile until every case is handled |
 | `@derive(cli.Command)` | Command-line parsing and help |
 | `@derive(std.Json)` | Writing specs, reports and errors |
-| Our own `@derive` | `schema` and the guide's tables come from the same types as the parser |
+| `cli.Value.choices` | The names in errors, the schema and the guide come from the same enums as the parser |
 | `needs` and `caps` | The compiler enforces that the library has no file or clock access |
 | Property tests | Rules that must hold for any data |
 
@@ -258,8 +269,8 @@ Text is the hardest part, because layout needs to know how wide it is.
   characters, about 150 KB). `bplot` never reads a font file, and PNG text looks the same everywhere.
 - **SVG text stays text,** so it can be selected and edited. The SVG names Inter with fallbacks, and
   layout leaves some slack in case the viewer uses another one.
-- **PNG shapes** are drawn with the `svg` package's fill and stroke functions. We will cut dashed lines
-  and clip shapes at the panel edge ourselves, because it does neither.
+- **PNG shapes** are drawn with the `svg` package's fill and stroke functions. We clip lines at the panel
+  edge ourselves, because it doesn't. There are no dashed lines yet.
 - **Not at first:** kerning, and scripts that need shaping, such as Arabic and Hindi. Characters missing
   from the font are reported as a warning.
 
@@ -268,7 +279,8 @@ Text is the hardest part, because layout needs to know how wide it is.
 - **Unit tests** beside the code.
 - **Property tests:** every mark is inside its panel, bars start at zero, stacked parts add up to the
   total, ticks are in order and inside the axis, and rows drawn plus rows dropped equals rows read.
-- **Reference plots:** saved SVGs and PNGs compared exactly, each looked at by a person when it changes.
+- **Reference plots:** the guide's recipes, drawn and compared exactly with the SVGs and PNGs in `examples/`.
+  Someone looks at each picture that changes.
 - **Agent tests:** about 50 real requests over 10 datasets, given to several models with only the guide.
   We measure correct on the first try, correct after one fix, and tokens used. We run the same requests
   with Vega-Lite and ggsql to see whether `bplot` is really better.
@@ -281,7 +293,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 |---|---|
 | 0. Risks (done) | JSON layers, and text drawn to PNG |
 | 1. One plot, end to end (done) | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
-| 2. First version | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
+| 2. First version (done) | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
 | 3. Data | The `query` key, with one or more files |
 | 4. Agent tests | The 50 requests, with agents looking at their PNGs, fixes from what they show, then `edit` |
 | 5. More | Boxplot, density, smoothing, Parquet, dark theme, MCP server, WebAssembly |

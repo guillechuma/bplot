@@ -1,0 +1,29 @@
+{
+  "data": "survey.csv",
+  "fields": {
+    "answer": {
+      "type": "ordered",
+      "levels": [
+        "Strongly disagree",
+        "Disagree",
+        "Neutral",
+        "Agree",
+        "Strongly agree"
+      ]
+    }
+  },
+  "aes": {
+    "y": "group",
+    "color": "answer"
+  },
+  "layers": [
+    {
+      "geom": "bar",
+      "position": "fill"
+    },
+    {
+      "geom": "text"
+    }
+  ],
+  "legend": "top"
+}

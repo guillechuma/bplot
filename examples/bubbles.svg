@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title>Life expectancy by GDP per person (USD)</title>
+<rect width="720" height="480" fill="#ffffff"/>
+<line x1="68.01" y1="313.81" x2="700" y2="313.81" stroke="#e8eaee" stroke-width="1"/>
+<text x="60.01" y="318.17" font-size="12" text-anchor="end" fill="#5b6573">60</text>
+<line x1="68.01" y1="199.38" x2="700" y2="199.38" stroke="#e8eaee" stroke-width="1"/>
+<text x="60.01" y="203.74" font-size="12" text-anchor="end" fill="#5b6573">70</text>
+<line x1="68.01" y1="84.95" x2="700" y2="84.95" stroke="#e8eaee" stroke-width="1"/>
+<text x="60.01" y="89.31" font-size="12" text-anchor="end" fill="#5b6573">80</text>
+<line x1="83.8" y1="20" x2="83.8" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
+<text x="83.8" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">2000</text>
+<line x1="226.91" y1="20" x2="226.91" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
+<text x="226.91" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">5000</text>
+<line x1="335.17" y1="20" x2="335.17" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
+<text x="335.17" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">10,000</text>
+<line x1="443.43" y1="20" x2="443.43" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
+<text x="443.43" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">20,000</text>
+<line x1="586.54" y1="20" x2="586.54" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
+<text x="586.54" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">50,000</text>
+<line x1="694.79" y1="20" x2="694.79" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
+<text x="690.91" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">100,000</text>
+<line x1="68.01" y1="383.34" x2="700" y2="383.34" stroke="#9aa3af" stroke-width="1"/>
+<text x="384.01" y="422.34" font-size="13" text-anchor="middle" fill="#1f2937">GDP per person (USD)</text>
+<text x="30.4" y="201.67" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 201.67)" fill="#1f2937">Life expectancy</text>
+<circle cx="676.59" cy="48.33" r="2" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="272.62" cy="111.27" r="2.81" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="203.35" cy="175.35" r="4.26" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="547.73" cy="33.46" r="4.51" fill="#cc79a7" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="105.63" cy="194.8" r="14" fill="#cc79a7" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="316.97" cy="131.87" r="5.7" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="91.42" cy="237.14" r="3.24" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="507.27" cy="47.19" r="3.11" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="372.5" cy="105.55" r="14" fill="#cc79a7" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="91.42" cy="369.88" r="5.69" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="651.93" cy="129.58" r="6.97" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="401.59" cy="76.94" r="2.42" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="112.27" cy="266.9" r="2.76" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="559.3" cy="56.34" r="3.54" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<text x="676.59" y="43.33" font-size="12" text-anchor="middle" fill="#1f2937">Norway</text>
+<text x="272.62" y="105.46" font-size="12" text-anchor="middle" fill="#1f2937">Peru</text>
+<text x="203.35" y="168.09" font-size="12" text-anchor="middle" fill="#1f2937">Egypt</text>
+<text x="547.73" y="25.95" font-size="12" text-anchor="middle" fill="#1f2937">Japan</text>
+<text x="105.63" y="177.8" font-size="12" text-anchor="middle" fill="#1f2937">India</text>
+<text x="316.97" y="123.17" font-size="12" text-anchor="middle" fill="#1f2937">Brazil</text>
+<text x="91.42" y="230.9" font-size="12" text-anchor="middle" fill="#1f2937">Kenya</text>
+<text x="507.27" y="41.08" font-size="12" text-anchor="middle" fill="#1f2937">Spain</text>
+<text x="372.5" y="88.55" font-size="12" text-anchor="middle" fill="#1f2937">China</text>
+<text x="91.42" y="361.19" font-size="12" text-anchor="middle" fill="#1f2937">Nigeria</text>
+<text x="651.93" y="119.6" font-size="12" text-anchor="middle" fill="#1f2937">USA</text>
+<text x="401.59" y="71.52" font-size="12" text-anchor="middle" fill="#1f2937">Chile</text>
+<text x="112.27" y="261.13" font-size="12" text-anchor="middle" fill="#1f2937">Ghana</text>
+<text x="559.3" y="49.8" font-size="12" text-anchor="middle" fill="#1f2937">France</text>
+<text x="20" y="450.9" font-size="13" font-weight="600" fill="#1f2937">Region</text>
+<circle cx="84.57" cy="446.17" r="5" fill="#0072b2"/>
+<text x="97.57" y="450.53" font-size="12" fill="#1f2937">Europe</text>
+<circle cx="158.94" cy="446.17" r="5" fill="#e69f00"/>
+<text x="171.94" y="450.53" font-size="12" fill="#1f2937">Americas</text>
+<circle cx="246.07" cy="446.17" r="5" fill="#009e73"/>
+<text x="259.07" y="450.53" font-size="12" fill="#1f2937">Africa</text>
+<circle cx="313.81" cy="446.17" r="5" fill="#cc79a7"/>
+<text x="326.81" y="450.53" font-size="12" fill="#1f2937">Asia</text>
+<text x="367.07" y="450.9" font-size="13" font-weight="600" fill="#1f2937">Population</text>
+<circle cx="458.63" cy="446.17" r="8.46" fill="#b5bbc4"/>
+<text x="473.1" y="450.53" font-size="12" fill="#1f2937">0.5B</text>
+<circle cx="526.92" cy="446.17" r="11.83" fill="#b5bbc4"/>
+<text x="544.75" y="450.53" font-size="12" fill="#1f2937">1.0B</text>
+</svg>

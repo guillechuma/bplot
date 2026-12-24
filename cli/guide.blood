@@ -1,0 +1,228 @@
+/// The guide for agents. It is part of the program, so it always matches the installed version.
+namespace bplot_cli
+
+@derive(Copy, Eq, Show, cli.Value)
+pub enum Topic {
+    /// How to go from a data file to a plot.
+    Start
+    /// Every key a spec can have.
+    Keys
+    /// Complete specs to copy.
+    Recipes
+}
+
+priv const START: str = """
+# bplot guide
+
+bplot turns a CSV or TSV file and a small JSON spec into a PNG or SVG.
+
+## Steps
+
+1. `bplot describe data.csv` lists the columns, what they seem to mean, and their values.
+2. Write `plot.json`:
+
+   {"data": "data.csv",
+    "aes": {"x": "month", "y": "sales", "color": "region"},
+    "layers": [{"geom": "line"}],
+    "labels": {"title": "Sales doubled in the north"}}
+
+3. `bplot draw plot.json -o plot.png` draws it and prints a report. `.svg` works too.
+4. Read the report's `warnings` and `notes`, then look at the picture.
+
+If something is wrong, nothing is drawn. Every error has `at` (where), `message` and often `suggest`
+(what to write instead). Fix them all, then run it again.
+
+For a quick look, skip the spec: `bplot draw data.csv --geom bar --x region --y sales --stat sum`.
+Add `--spec` to print the JSON those flags stand for.
+
+## The parts of a spec
+
+- `aes` maps a channel to a **column**: `x`, `y`, `color`, `size`, `group`, `label`.
+- `set`, inside a layer, holds **constants**: `{"color": "#d55e00", "size": 3, "opacity": 0.5}`.
+  `"aes": {"color": "red"}` looks for a column called red.
+- `layers` are drawn in order, so the last one is on top. A layer can have its own `aes`.
+
+## Choosing a geom
+
+| To show | Use |
+|---|---|
+| How two numbers relate | `point` |
+| Change over time or in order | `line` |
+| An amount for each name | `bar`, with long names on `y` |
+| How many rows each name has | `bar` with only `x` or only `y` |
+| Parts of a whole | `bar` with `color` and `"position": "fill"` |
+| How one number is spread | `histogram` with only `x` |
+| A number for each name, every row | `point` with the names on `x` or `y` |
+| A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}` |
+| Values on bars | `text` after `bar`, with nothing else |
+| Names on points | `text` after `point`, with `aes.label` |
+| A note | `text` with `"set": {"x": 5, "y": 20, "label": "Sale starts"}` |
+| Many groups at once | `facet` |
+
+## Rules worth knowing
+
+- **Several rows for one bar** is an error. Say how to combine them: `"stat": "sum"`, `mean` or
+  `median`. The same stats work for `line`, `point` and `text`.
+- **Colors split bars and lines.** Use `group` to split lines without coloring them. A layer that
+  sets a constant color ignores `aes.color`, so it isn't split.
+- **Bars** stack by default. `"position": "dodge"` puts them side by side. They always start at zero.
+- **Order of names:** first appearance. `"scales": {"y": {"sort": "descending"}}` puts the largest
+  first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
+- **Meanings** are guessed from names and values, and listed under `guesses`. Correct them in `fields`:
+  `{"zip": "category", "load": "fraction"}`. `delta` centers colors on zero. `rank` puts 1 at the top.
+  A date column marked `month` or `weekday` is grouped by it.
+- **Dates** are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`.
+- **Long titles, sizes, margins and ticks** are handled for you. Leave out `size` unless asked.
+- bplot doesn't join, filter or reshape. Do that first, and give it a tidy file: one row for each
+  thing, one column for each kind of value.
+
+Next: `bplot guide keys` for every key, `bplot guide recipes` for complete specs.
+"""
+
+pub struct Recipe {
+    pub name: str
+    pub about: str
+    pub spec: str
+}
+
+/// Complete specs. The tests draw each one with the data in `examples/`.
+pub const RECIPES: [Recipe; 12] = [
+    Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
+  "layers": [{"geom": "point"}]
+}"## }
+    Recipe { name: "lines", about: "Change over time, with a target", spec: r##"{
+  "data": "visits.csv",
+  "aes": {"x": "day", "y": "visits", "color": "city"},
+  "layers": [
+    {"geom": "rule", "set": {"y": 200, "label": "Target"}},
+    {"geom": "line"}
+  ],
+  "labels": {"title": "Visits grew in every city", "subtitle": "Every five days, 2024"},
+  "legend": "top"
+}"## }
+    Recipe { name: "bars", about: "Totals for each name, largest first, with their values", spec: r##"{
+  "data": "sales.csv",
+  "aes": {"x": "revenue", "y": "product"},
+  "layers": [{"geom": "bar", "stat": "sum"}, {"geom": "text"}],
+  "scales": {"y": {"sort": "descending"}},
+  "labels": {"title": "Chairs bring in the most"}
+}"## }
+    Recipe { name: "stacked-bars", about: "Totals split into parts", spec: r##"{
+  "data": "sales.csv",
+  "aes": {"x": "product", "y": "revenue", "color": "quarter"},
+  "layers": [{"geom": "bar"}],
+  "scales": {"x": {"sort": "descending"}}
+}"## }
+    Recipe { name: "grouped-bars", about: "Values side by side. Changes go up and down from zero", spec: r##"{
+  "data": "sales.csv",
+  "fields": {"change": {"type": "delta", "unit": "%"}},
+  "aes": {"x": "product", "y": "change", "color": "quarter"},
+  "layers": [{"geom": "bar", "position": "dodge"}]
+}"## }
+    Recipe { name: "shares", about: "Parts of a whole, in a fixed order", spec: r##"{
+  "data": "survey.csv",
+  "fields": {"answer": {"type": "ordered", "levels": ["Strongly disagree", "Disagree", "Neutral", "Agree", "Strongly agree"]}},
+  "aes": {"y": "group", "color": "answer"},
+  "layers": [{"geom": "bar", "position": "fill"}, {"geom": "text"}],
+  "legend": "top"
+}"## }
+    Recipe { name: "histogram", about: "How one number is spread", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "body_mass_g", "color": "species"},
+  "layers": [{"geom": "histogram", "bin_width": 250}]
+}"## }
+    Recipe { name: "bubbles", about: "Four columns and names, on a log scale", spec: r##"{
+  "data": "countries.csv",
+  "aes": {"x": "gdp_per_person_usd", "y": "life_expectancy", "size": "population", "color": "region", "label": "country"},
+  "layers": [{"geom": "point"}, {"geom": "text"}],
+  "scales": {"x": {"type": "log"}},
+  "legend": "bottom"
+}"## }
+    Recipe { name: "means", about: "Every row, with the mean on top", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "species", "y": "body_mass_g"},
+  "layers": [
+    {"geom": "point", "set": {"color": "#9ca3af", "opacity": 0.5}},
+    {"geom": "point", "stat": "mean", "set": {"color": "#d55e00", "size": 14}}
+  ]
+}"## }
+    Recipe { name: "highlight", about: "One line that stands out from the others", spec: r##"{
+  "data": "visits.csv",
+  "aes": {"x": "day", "y": "visits"},
+  "layers": [
+    {"geom": "line", "aes": {"group": "city"}, "set": {"color": "#c7ccd4"}},
+    {"geom": "line", "stat": "mean", "set": {"size": 3.5}}
+  ],
+  "labels": {"title": "The mean of three cities"}
+}"## }
+    Recipe { name: "panels", about: "The same plot for each value of a column", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
+  "layers": [{"geom": "point"}],
+  "facet": {"rows": "sex", "cols": "island"},
+  "legend": "bottom"
+}"## }
+    Recipe { name: "months", about: "Dates added up by month, with chosen colors", spec: r##"{
+  "data": "visits.csv",
+  "fields": {"day": "month"},
+  "aes": {"x": "day", "y": "visits", "color": "city"},
+  "layers": [{"geom": "bar", "stat": "sum"}],
+  "scales": {"color": {"values": {"Oslo": "#1f3a5f", "Lima": "#e07a5f", "Cairo": "#e9c46a"}}},
+  "labels": {"x": "Month in 2024"}
+}"## }
+]
+
+pub fn guide(topic: Topic) -> str {
+    match topic {
+        .Start => START.trim()
+        .Keys => keys_text()
+        .Recipes => {
+            let parts: Vec<str> = ["# bplot recipes"]
+            for r in RECIPES { parts.push("## ${r.name}\n\n${r.about}:\n\n```json\n${r.spec}\n```") }
+            std.text.join(parts, "\n\n")
+        }
+    }
+}
+
+/// Each recipe's name and spec, for tools.
+priv fn recipes_json() -> str {
+    let all = ["{\"name\":${std.json.encode(r.name)},\"about\":${std.json.encode(r.about)},\"spec\":${r.spec}}" for r in RECIPES]
+    let list = "[${std.text.join(all, ",")}]"
+    std.json.encode_pretty(std.json.Value.parse(list) ?? return list)
+}
+
+/// The reference, written from the same list the reader checks specs against.
+priv fn keys_text() -> str {
+    let parts: Vec<str> = ["# Every key in a spec\n\nKeys in **bold** are required. Anything not listed here is an error."]
+    for part in bplot.PARTS {
+        let lines: Vec<str> = ["## ${place_name(part)}\n"]
+        for k in bplot.keys_of(part) {
+            let name = if k.required { "**`${k.name}`**" } else { "`${k.name}`" }
+            let choices = if k.holds is .Names { names } { ". One of ${bplot.listed(names)}" } else { "" }
+            lines.push("- $name: ${k.about}$choices")
+        }
+        parts.push(std.text.join(lines, "\n"))
+    }
+    parts.push("## What goes with what\n\n| Geom | `aes` | `set` |\n|---|---|---|")
+    let rows: Vec<str> = []
+    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text)] {
+        rows.push("| `$name` | ${bplot.listed(geom.channels())} | ${bplot.listed(geom.settings())} |")
+    }
+    "${std.text.join(parts, "\n\n")}\n${std.text.join(rows, "\n")}\n\n`histogram` takes the same as `bar`, plus `bins` or `bin_width`."
+}
+
+priv fn place_name(part: str) -> str {
+    match part {
+        "spec" => "The spec"
+        "aes" => "`aes`, in the spec or a layer"
+        "layer" => "Each of `layers`"
+        "set" => "`set`, in a layer"
+        "field" => "Each of `fields`, by column name"
+        "axis" => "`scales.x` and `scales.y`"
+        "color_scale" => "`scales.color`"
+        "labels" => "`labels`"
+        _ => "`$part`"
+    }
+}
