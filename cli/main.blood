@@ -8,12 +8,12 @@ priv const VERSION: str = "0.1.0"
 @cli.Command(name: "bplot", after_help: """
 Agents: run `bplot guide` first.
 
-Examples:
-  bplot describe penguins.csv
-  bplot draw penguins.csv --x flipper --y mass --color species -o plot.png
-  bplot draw penguins.csv --geom bar --x island --color species
-  bplot draw sales.csv --query "SELECT * FROM data WHERE year = 2024" --x month --y revenue
-  bplot draw plot.json -o plot.svg
+Examples (from the repository root):
+  bplot describe examples/penguins.csv
+  bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species -o penguins.png
+  bplot draw examples/penguins.csv --geom bar --x island --color species -o islands.png
+  bplot draw examples/sales.csv --query "SELECT * FROM data WHERE quarter = 'Q4'" --geom bar --x product --y revenue -o sales.png
+  bplot draw examples/lines.json -o lines.svg
 
 Exit codes: 0 done, 1 a problem in the spec or data, 2 wrong command-line use.
 Output is text in a terminal, and JSON when piped or with --json.

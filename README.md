@@ -5,9 +5,9 @@ Written in [Blood](https://github.com/anomalyco/blood).
 
 ```sh
 bplot guide
-bplot describe penguins.csv
-bplot draw penguins.csv --x flipper_length_mm --y body_mass_g --color species -o plot.png
-bplot draw plot.json -o plot.svg
+bplot describe examples/penguins.csv
+bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species -o plot.png
+bplot draw examples/lines.json -o lines.svg
 ```
 
 ![Lines with a target](examples/lines.png)
@@ -18,7 +18,7 @@ agent works on a plot.
 Files can be joined and filtered with SQL first:
 
 ```sh
-bplot draw sales.csv --query "SELECT * FROM data WHERE quarter = 'Q4'" --geom bar --x product --y revenue
+bplot draw examples/sales.csv --query "SELECT * FROM data WHERE quarter = 'Q4'" --geom bar --x product --y revenue -o sales.png
 ```
 
 It draws points, lines, bars, histograms, densities, boxplots, violins, trends, error bars, schedules, heatmaps, medians, shaded periods, reference lines and text, in one plot or in panels, on a light or dark background. The
@@ -37,6 +37,7 @@ Needs Blood 0.0.22 or newer.
 ```sh
 blood test
 blood build --release bplot_cli.main -o target/bplot
+python3 tools/test_help.py  # optional: run the help examples
 ```
 
 That is all `bplot` needs. The window of `bplot view` is a second program, which `bplot` looks for next to
