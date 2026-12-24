@@ -99,7 +99,7 @@ test "smooth trends follow a parabola exactly" (seed: u64, mut random: std.Tape)
     let xs: Vec<f64> = [i.to_f64() + random.pick(9).to_f64() / 10.0 for i in 0..random.pick(40) + 6]
     let ys: Vec<f64> = [a * x * x + b * x + c for x in xs]
     let x = xs[0] + (xs[xs.len() - 1] - xs[0]) * random.pick(101).to_f64() / 100.0
-    let y = smooth_at(xs, ys, x, reaches(xs, [x], xs.len() * 3 / 4 + 1)[0])
+    let y = smooth_at(xs, ys, x, reaches(xs, [x], xs.len() * 3 / 4 + 1)[0]).y
     assert (y - (a * x * x + b * x + c)).abs() < 0.00001 * (1.0 + a.abs() * x * x + b.abs() * x)
 }
 
@@ -134,12 +134,31 @@ test "a smooth trend survives many equal places" {
     let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"trend","stat":"smooth"}]}"#, data)?
     assert p.report.layers[0].values.len() == 5
     for v in p.report.layers[0].values { assert v.value.is_finite() }
-    assert (smooth_at([1.0, 5.0, 5.0, 9.0], [9.0, 1.0, 2.0, 9.0], 5.0, 0.0) - 1.5).abs() < 0.000001
-    assert smooth_at([1.0, 2.0], [3.0, 4.0], 1.4, 0.1).is_finite()
+    assert (smooth_at([1.0, 5.0, 5.0, 9.0], [9.0, 1.0, 2.0, 9.0], 5.0, 0.0).y - 1.5).abs() < 0.000001
+    assert smooth_at([1.0, 2.0], [3.0, 4.0], 1.4, 0.1).y.is_finite()
 }
 
 test "a duration where seconds are needed is explained" {
     let spec = r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"histogram","bin_width":"15:00"}]}"#
     let why = try { let _ = plot_of(spec, SPREAD)?; "" } catch { Problems { list } => list[0].suggest.clone() }
     assert why.starts_with("900,")
+}
+
+test "a smooth band holds its trend, and few points have none" {
+    let data = "x,y\n"
+    for i in 0..40 { data.push("$i,${(i * 7919 % 13).to_f64() + i.to_f64() / 4.0}\n") }
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"trend","stat":"smooth"}]}"#, data)?
+    let bands: u64 = 0
+    for s in p.scene.shapes { if s is .Area { .. } { bands += 1 } }
+    assert bands == 1 && p.report.warnings.len() == 0
+    let few = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"trend","stat":"smooth"}]}"#, "x,y\n1,2\n2,4\n3,3\n4,6\n")?
+    assert few.report.warnings[0].code == "no_band"
+}
+
+test "a smooth trend puts all its weight on the points" (seed: u64, mut random: std.Tape) {
+    let xs: Vec<f64> = [random.pick(1000).to_f64() for _ in 0..random.pick(40) + 5]
+    std.slice.sort_f64(mut xs)
+    // Weights that add up to 1 give a constant back.
+    let s = smooth_at(xs, Vec.filled<f64>(xs.len(), 3.0), random.pick(1000).to_f64(), 700.0)
+    assert (s.y - 3.0).abs() < 0.000001 && s.squares > 0.0
 }

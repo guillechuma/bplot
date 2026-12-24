@@ -113,13 +113,13 @@ runs standard SQL inside `bplot`, using Blood's own SQLite engine, `bsqlite`:
 | `bar` | Always starts at zero. `position`: `stack`, `dodge` or `fill` |
 | `rule` | A reference line at a constant `x` or `y` |
 | `text` | Labels from a column, or one note from `set`. After a `bar` or `tile` with nothing else, it shows their values. After a `line`, it names each line at its end |
-| `tile` | A heatmap: a colored cell for each pair of names. Counts rows without a `color` column |
+| `tile` | A heatmap: a colored cell for each pair of names, dates or numbers. Counts rows without a `color` column. Uneven dates and numbers are cut into round bins when tiles count or average, and refused when they show single rows |
 | `dash` | A short line at a value beside a name, for medians and targets |
 | `band` | A shaded stretch of an axis, such as a period |
 | `box` | The middle half of the values, the median, whiskers to 1.5 box lengths, and outliers |
 | `density` | A smooth curve of how common values are. With names on one axis, a violin for each |
 | `range` | A line from `low` to `high`, for error bars and schedules. Without those columns, the 95% confidence interval of a mean, or of a share for a column of 0 and 1. A shaded area when a `line` goes through it |
-| `trend` | A straight line fitted to points with a 95% band, or a smooth one with `"stat": "smooth"` |
+| `trend` | A straight line fitted to points with a 95% band, or a smooth one with `"stat": "smooth"`. Both have a 95% band |
 
 `set.color` on a layer means the color column doesn't apply to it, so the layer isn't split either. All
 layers share one x, y, color and size scale.
@@ -293,6 +293,8 @@ Text is the hardest part, because layout needs to know how wide it is.
 - **One bundled font: Inter,** under the SIL Open Font License. `tools/bake_font.py` turns its regular
   and semibold weights into tables of character widths and outlines in `lib/font_data.blood` (422
   characters, about 150 KB). `bplot` never reads a font file, and PNG text looks the same everywhere.
+- **Crowds are pictures.** More than 5,000 circles or rectangles in a row become one PNG inside the SVG. A
+  million points take 0.6 MB instead of 74 MB. The report says so. Lines and text are always shapes.
 - **SVG text stays text,** so it can be selected and edited. The SVG names Inter with fallbacks, and
   layout leaves some slack in case the viewer uses another one.
 - **PNG shapes** are drawn with the `svg` package's fill and stroke functions. We clip lines at the panel

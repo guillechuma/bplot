@@ -358,7 +358,7 @@ priv fn instead_of(geom: str) -> str {
         "area" | "path" | "step" => "line"
         "smooth" | "loess" | "lowess" => "`trend` with `\"stat\": \"smooth\"`"
         "regression" | "lm" | "fit" => "trend"
-        "heatmap" | "rect" | "cell" | "raster" => "tile"
+        "heatmap" | "rect" | "cell" | "raster" | "bin2d" | "hex" | "hexbin" | "density2d" => "tile"
         "hline" | "vline" => "`rule` with `\"set\": {\"y\": 0}` or `{\"x\": 0}`"
         "label" => "text"
         _ => ""
@@ -645,8 +645,10 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
             if w == 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.bandwidth", message: "this must be above zero" }) }
             if !(geom is .Density) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bandwidth", message: "`bandwidth` is for `density`" }) }
         }
-        if (layer.bins is .Some(_) || layer.bin_width is .Some(_)) && !(layer.stat is .Some(.Bin)) {
-            r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "`bins` and `bin_width` are for histograms", suggest: "set `geom` to `histogram`" })
+        if geom is .Tile {
+            if layer.bin_width is .Some(_) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bin_width", message: "tiles have two axes, so they have no single `bin_width`", suggest: "use `bins`" }) }
+        } else if (layer.bins is .Some(_) || layer.bin_width is .Some(_)) && !(layer.stat is .Some(.Bin)) {
+            r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "`bins` is for histograms and tiles, and `bin_width` for histograms", suggest: "set `geom` to `histogram`" })
         } else if layer.bins is .Some(_) && layer.bin_width is .Some(_) {
             r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "give `bins` or `bin_width`, not both" })
         }

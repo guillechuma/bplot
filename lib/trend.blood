@@ -70,10 +70,21 @@ priv fn reaches(xs: [f64], places: [f64], near: u64) -> Vec<f64> {
     out
 }
 
+/// A smooth trend at one place. Each `y` counts with a weight there, which says how sure the trend is.
+@derive(Copy)
+struct Smooth {
+    y: f64
+    /// The weight a point at this very place has.
+    own: f64
+    /// The sum of all squared weights.
+    squares: f64
+}
+
 /// Loess: around a place, a parabola fitted to the points within `reach`, where closer ones count
 /// more. `xs` are sorted.
-priv fn smooth_at(xs: [f64], ys: [f64], x: f64, reach: f64) -> f64 {
+priv fn smooth_at(xs: [f64], ys: [f64], x: f64, reach: f64) -> Smooth {
     let (s0, s1, s2, s3, s4): (f64, f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0, 0.0)
+    let (v0, v1, v2, v3, v4): (f64, f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0, 0.0)
     let (t0, t1, t2): (f64, f64, f64) = (0.0, 0.0, 0.0)
     for i in 0..xs.len() {
         // Distances as a share of the reach keep the sums well behaved.
@@ -83,22 +94,76 @@ priv fn smooth_at(xs: [f64], ys: [f64], x: f64, reach: f64) -> f64 {
         if far >= 1.0 { if d > 0.0 { break }; continue }
         let c = 1.0 - far * far * far
         let w = c * c * c
-        let (d2, y) = (d * d, ys[i])
+        let (d2, y, v) = (d * d, ys[i], w * w)
         s0 += w
         s1 += w * d
         s2 += w * d2
         s3 += w * d2 * d
         s4 += w * d2 * d2
+        v0 += v
+        v1 += v * d
+        v2 += v * d2
+        v3 += v * d2 * d
+        v4 += v * d2 * d2
         t0 += w * y
         t1 += w * d * y
         t2 += w * d2 * y
     }
     if s0 == 0.0 { return smooth_at(xs, ys, x, if reach > 0.0 { 1.5 * reach } else { (xs[xs.len() - 1] - xs[0]) / 100.0 }) }
+    // The weight of a point at distance d is w * (a + b * d + c * d * d).
+    let (a, b, c): (f64, f64, f64) = (1.0 / s0, 0.0, 0.0)
     let whole = s0 * (s2 * s4 - s3 * s3) - s1 * (s1 * s4 - s2 * s3) + s2 * (s1 * s3 - s2 * s2)
-    if whole > 0.000000001 * s0 * s0 * s0 { return (t0 * (s2 * s4 - s3 * s3) - s1 * (t1 * s4 - t2 * s3) + s2 * (t1 * s3 - t2 * s2)) / whole }
-    // Too few different places for a parabola.
     let flat = s0 * s2 - s1 * s1
-    if flat > 0.000000001 * s0 * s0 { (t0 * s2 - t1 * s1) / flat } else { t0 / s0 }
+    if whole > 0.000000001 * s0 * s0 * s0 {
+        a = (s2 * s4 - s3 * s3) / whole
+        b = (s2 * s3 - s1 * s4) / whole
+        c = (s1 * s3 - s2 * s2) / whole
+    } else if flat > 0.000000001 * s0 * s0 {
+        // Too few different places for a parabola.
+        a = s2 / flat
+        b = 0.0 - s1 / flat
+    }
+    Smooth {
+        y: a * t0 + b * t1 + c * t2, own: a
+        squares: a * a * v0 + 2.0 * a * b * v1 + (b * b + 2.0 * a * c) * v2 + 2.0 * b * c * v3 + c * c * v4
+    }
+}
+
+/// The value at `x` on a line through `values` at evenly spaced `places`.
+priv fn between_places(places: [f64], values: [f64], x: f64) -> f64 {
+    let last = places.len() - 1
+    let at = ((x - places[0]) / (places[last] - places[0]) * last.to_f64()).max(0.0).min(last.to_f64())
+    let i = std.num.min(at.floor().to_u64(), last - 1)
+    values[i] + (values[i + 1] - values[i]) * (at - i.to_f64())
+}
+
+/// With at most this many points, how far each one is from a smooth trend is worked out exactly.
+priv const EXACT: u64 = 2000
+
+/// How far a smooth trend can be from the true one with 95% confidence, at each of its places. None when
+/// there are too few points to tell.
+priv fn smooth_band(xs: [f64], ys: [f64], places: [f64], reach: [f64], line: [Smooth]) -> Option<Vec<f64>> {
+    let n = xs.len()
+    let (fitted, own, squares): (Vec<f64>, Vec<f64>, Vec<f64>) = ([s.y for s in line], [s.own for s in line], [s.squares for s in line])
+    let (left, traces): (f64, f64) = (0.0, 0.0)
+    let last = std.f64.NAN
+    let here = line[0]
+    for i in 0..n {
+        if xs[i] != last {
+            last = xs[i]
+            here = if n <= EXACT { smooth_at(xs, ys, last, between_places(places, reach, last)) } else {
+                Smooth { y: between_places(places, fitted, last), own: between_places(places, own, last), squares: between_places(places, squares, last) }
+            }
+        }
+        left += (ys[i] - here.y) * (ys[i] - here.y)
+        traces += 2.0 * here.own - here.squares
+    }
+    // The points minus what the trend uses up, as a straight line uses up two.
+    let free = n.to_f64() - traces
+    if free < 1.0 { return .None }
+    let error = (left / free).sqrt()
+    let t = t_95(free.floor().to_u64())
+    .Some([t * error * s.squares.max(0.0).sqrt() for s in line])
 }
 
 priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {
@@ -131,16 +196,23 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
         let near = std.num.max((SPAN * n.to_f64()).floor().to_u64(), std.num.min(n, 4))
         let places: Vec<f64> = [xs[0] + (xs[n - 1] - xs[0]) * s.to_f64() / (TREND_STEPS - 1).to_f64() for s in 0..TREND_STEPS]
         let reach = if stat is .Smooth { reaches(xs, places, near) } else { [] }
-        for s in 0..TREND_STEPS {
+        if stat is .Smooth {
+            let line: Vec<Smooth> = [smooth_at(xs, ys, places[s], reach[s]) for s in 0..TREND_STEPS]
+            curve.place = [kx.uneven(x) for x in places]
+            curve.line = [ky.uneven(s.y) for s in line]
+            if smooth_band(xs, ys, places, reach, line) is .Some(off) {
+                curve.low = [ky.uneven(line[s].y - off[s]) for s in 0..TREND_STEPS]
+                curve.high = [ky.uneven(line[s].y + off[s]) for s in 0..TREND_STEPS]
+            } else { m.bare.push(if color != "" { color } else { panel_name(b.grid, c.panel) }) }
+        } else { for s in 0..TREND_STEPS {
             let x = places[s]
             curve.place.push(kx.uneven(x))
-            if stat is .Smooth { curve.line.push(ky.uneven(smooth_at(xs, ys, x, reach[s]))); continue }
             let y = fit.y + fit.slope * (x - fit.x)
             let off = t * fit.error * (1.0 / n.to_f64() + (x - fit.x) * (x - fit.x) / fit.spread).sqrt()
             curve.line.push(ky.uneven(y))
             curve.low.push(ky.uneven(y - off))
             curve.high.push(ky.uneven(y + off))
-        }
+        } }
         if !(stat is .Smooth) {
             let time = kx is .Time
             let unit = if kx is .Log || ky is .Log { "${if ky is .Log { "log10 of y" } else { "y" }} per ${if kx is .Log { "log10 of x" } else if time { "day" } else { "1 of x" }}" } else if time { if b.columns[u.y ?? 0].meaning is .Duration { "seconds per day" } else { "per day" } } else { "" }

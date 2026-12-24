@@ -1,0 +1,128 @@
+/// Cutting an axis of numbers or times into the steps that tiles stand on.
+namespace bplot
+
+/// The steps along one axis, in order.
+struct Cut {
+    /// The middle of each step, and its two ends.
+    places: Vec<f64>
+    lo: Vec<f64>
+    hi: Vec<f64>
+    /// The step of each row of data. Rows that no tile uses are on the first one.
+    slot: Vec<u64>
+    /// Set when the steps are bins, and not the values themselves.
+    bins: Option<Bins>
+}
+
+/// Tiles no spec asks to be binned stand on the values themselves up to this many steps. Finer ones
+/// would be thinner than a pixel.
+priv const MOST_STEPS_AS_IS: f64 = 2000.0
+/// When tiles count or add up, wider ones say more than this many thin ones.
+priv const MOST_STEPS_WORKED_OUT: f64 = 100.0
+/// How many bins an axis gets, at most, when the spec doesn't say. Many rows can fill smaller tiles.
+priv fn tile_bins(rows: u64) -> u64 { if rows < 2000 { 20 } else { 40 } }
+
+/// Cuts the number and time axes of tiles. The tiles, and the text in them, then use a column with the
+/// middle of each row's step.
+priv fn cut_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Problems } {
+    let first: Option<u64> = for i in 0..spec.layers.len() { if spec.layers[i].geom is .Tile { break .Some(i) } } else { .None }
+    let i = first ?? return
+    let u = b.layers[i]
+    for j in 0..b.layers.len() {
+        if b.layers[j].tile && (b.layers[j].x != u.x || b.layers[j].y != u.y || (spec.layers[j].geom is .Tile && spec.layers[j].bins != spec.layers[i].bins)) {
+            fail one(Problem { code: "mixed_axis", at: "layers[$j]", message: "tiles and the text in them need the same `x`, `y` and `bins`", suggest: "leave out `aes.x` and `aes.y` here" })
+        }
+    }
+    if b.x.holds is .Names && b.y.holds is .Names {
+        if spec.layers[i].bins is .Some(_) { fail one(Problem { code: "not_for_scale", at: "layers[$i].bins", message: "both axes hold names, and only numbers and dates can be binned", suggest: "leave out `bins`" }) }
+        return
+    }
+    let rows: Vec<u64> = []
+    for j in 0..b.layers.len() { if b.layers[j].tile { rows.append_copy(usable[j].drawn) } }
+    if !(b.x.holds is .Names) { b.cut_x = .Some(cut_axis(b.columns[u.x ?? 0], b.x.kind, rows, spec.layers[i], i, "x")?) }
+    if !(b.y.holds is .Names) { b.cut_y = .Some(cut_axis(b.columns[u.y ?? 0], b.y.kind, rows, spec.layers[i], i, "y")?) }
+    if b.cut_x is .Some(cut) { let c = b.stepped(u.x ?? 0, cut, rows); for l in mut b.layers { if l.tile { l.x = .Some(c) } } }
+    if b.cut_y is .Some(cut) { let c = b.stepped(u.y ?? 0, cut, rows); for l in mut b.layers { if l.tile { l.y = .Some(c) } } }
+}
+
+priv fn one(move p: Problem) -> Problems { Problems { list: [move p] } }
+
+/// Adds a copy of column `c` that holds the middle of each row's step. Returns where it is.
+priv fn Bound.stepped(mut b: Bound, c: u64, cut: Cut, rows: Vec<u64>) -> u64 {
+    let column = b.columns[c].clone()
+    column.guessed = false
+    for r in rows { column.values[r] = cut.places[cut.slot[r]] }
+    b.columns.push(move column)
+    b.columns.len() - 1
+}
+
+priv fn cut_axis(c: Column, kind: ScaleKind, rows: Vec<u64>, layer: Layer, i: u64, channel: str) -> Cut fails { Problems } {
+    let positions: Vec<f64> = [kind.even(c.values[r]) for r in rows]
+    let steps = positions.clone()
+    std.slice.sort_f64(mut steps)
+    steps.dedup()
+    let (lo, hi) = (steps[0], steps[steps.len() - 1])
+    let worked = !(layer.stat is .Some(.Identity))
+    if layer.bins is .None {
+        let most = if worked { MOST_STEPS_WORKED_OUT } else { MOST_STEPS_AS_IS }
+        if even_step(steps, kind, most) is .Some(step) { return on_values(steps, step, kind, c, rows) }
+        if !worked {
+            fail one(Problem {
+                code: "uneven_tiles", at: "aes.$channel", message: "the values of `${c.name}` aren't evenly spaced, so tiles on them would leave gaps or overlap"
+                suggest: "set `bins` to 30 and `stat` to `mean` in this layer"
+            })
+        }
+    }
+    let whole = c.meaning.is_whole() || (for x in steps { if x != x.floor() { break false } } else { true })
+    let bins = round_bins(lo, hi, layer.bins ?? tile_bins(rows.len()), whole, c, kind, "layers[$i].bins")?
+    let slot = Vec.filled<u64>(c.values.len(), 0)
+    for k in 0..rows.len() { slot[rows[k]] = bin_at(bins, positions[k]) }
+    let ends: Vec<f64> = [kind.uneven(bins.start + k.to_f64() * bins.width) for k in 0..bins.count + 1]
+    Cut {
+        places: [kind.uneven(bins.start + (k.to_f64() + 0.5) * bins.width) for k in 0..bins.count], lo: ends[0..bins.count].to_vec(), hi: ends[1..bins.count + 1].to_vec()
+        slot: move slot, bins: .Some(bins)
+    }
+}
+
+/// The distance between neighbors when `steps` stand on an even grid, which may have holes.
+priv fn even_step(steps: [f64], kind: ScaleKind, most: f64) -> Option<f64> {
+    if steps.len() == 1 { return .Some(if kind is .Time { DAY } else { std.f64.max(1.0, 0.1 * if steps[0].abs() > 1.0e12 { steps[0].abs() } else { 0.0 }) }) }
+    let least = std.f64.INFINITY
+    for k in 1..steps.len() { least = least.min(steps[k] - steps[k - 1]) }
+    if !(least > 0.0) || (steps[steps.len() - 1] - steps[0]) / least > most { return .None }
+    // Months and years differ in length, but still look even.
+    if kind is .Time && least >= 28.0 * DAY && (for x in steps { if date_at(x).day.to_u64() != 1 { break false } } else { true }) { return .Some(least) }
+    for k in 1..steps.len() {
+        let times = (steps[k] - steps[k - 1]) / least
+        if (times - times.round()).abs() > 0.1 { return .None }
+    }
+    .Some(least)
+}
+
+/// Steps on the values themselves. Each reaches halfway to its neighbors.
+priv fn on_values(steps: Vec<f64>, step: f64, kind: ScaleKind, c: Column, rows: Vec<u64>) -> Cut {
+    let where: Map<u64, u64> = Map.new()
+    let (lo, hi): (Vec<f64>, Vec<f64>) = ([], [])
+    for k in 0..steps.len() {
+        where.insert(steps[k].to_bits(), k)
+        // Next to a hole, a step is as wide as the narrowest one.
+        let before = if k > 0 { steps[k] - steps[k - 1] } else { step }
+        let after = if k + 1 < steps.len() { steps[k + 1] - steps[k] } else { step }
+        lo.push(kind.uneven(steps[k] - (if before < 1.2 * step { before } else { step }) / 2.0))
+        hi.push(kind.uneven(steps[k] + (if after < 1.2 * step { after } else { step }) / 2.0))
+    }
+    let slot = Vec.filled<u64>(c.values.len(), 0)
+    for r in rows { slot[r] = where.lookup(kind.even(c.values[r]).to_bits()) ?? 0 }
+    Cut { places: [kind.uneven(x) for x in steps], lo: move lo, hi: move hi, slot: move slot, bins: .None }
+}
+
+/// The two ends of the tile whose middle is at `x`.
+fn ends_at(cut: Option<Cut>, x: f64) -> (f64, f64) {
+    let c = cut ?? return (x - 0.5, x + 0.5)
+    // The places are in order, so halving finds the one at `x`.
+    let (from, to): (u64, u64) = (0, c.places.len() - 1)
+    while from < to {
+        let middle = (from + to) / 2
+        if c.places[middle] < x { from = middle + 1 } else { to = middle }
+    }
+    (c.lo[from], c.hi[from])
+}

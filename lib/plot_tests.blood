@@ -41,7 +41,7 @@ test "dropped rows are counted with the reason" {
 test "the resolved spec draws the same plot" {
     let p = plot_of(r#"{"data":"d","aes":{"x":"team","y":"age","color":"score"},"layers":[{"geom":"point"}]}"#, PEOPLE)?
     let again = plot_of(std.json.encode_pretty(p.resolved), PEOPLE)?
-    assert again.scene.to_svg().view_of().eq(p.scene.to_svg().view_of())
+    assert again.scene.to_svg()?.view_of().eq(p.scene.to_svg()?.view_of())
     assert again.report.guesses.len() == 0
 }
 
@@ -138,7 +138,7 @@ test "panels share their axes and split the rows" {
     let p = sales(r#""aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}],"facet":{"wrap":"item"}"#)?
     assert p.report.panels == .Some(3) && p.report.rows.drawn == 5
     let again = plot_of(std.json.encode_pretty(p.resolved), SALES)?
-    assert again.scene.to_svg().view_of().eq(p.scene.to_svg().view_of())
+    assert again.scene.to_svg()?.view_of().eq(p.scene.to_svg()?.view_of())
 }
 
 test "ends of a value axis never change what bars add up to" {
@@ -241,9 +241,9 @@ test "tiles count, average and show their values" {
     assert worked(mean, 0) == ["Jan, Q1  5.5", "Feb, Q2  −1", "Mar, Q2  3"]
     assert words_of(mean).contains("5.5") && mean.resolved.labels.color == .Some("Mean n")
     let again = plot_of(std.json.encode_pretty(mean.resolved), SALES)?
-    assert again.scene.to_svg().view_of().eq(mean.scene.to_svg().view_of())
+    assert again.scene.to_svg()?.view_of().eq(mean.scene.to_svg()?.view_of())
     assert codes(r#""fields":{"day":"month"},"aes":{"x":"day","y":"quarter","color":"n"},"layers":[{"geom":"tile"}]"#) == "several_rows_per_mark"
-    assert codes(r#""aes":{"x":"n","y":"item"},"layers":[{"geom":"tile"}]"#) == "wrong_meaning"
+    assert codes(r#""aes":{"x":"day","y":"item"},"layers":[{"geom":"tile"}]"#) == ""
     assert codes(r#""aes":{"x":"quarter","y":"item"},"layers":[{"geom":"tile","stat":"mean"}]"#) == "missing_key"
 }
 
@@ -372,7 +372,7 @@ test "themes change the background and keep hues, and colors that vanish are rep
     assert light.scene.paper == WHITE && dark.scene.paper == 0x1618_1DFF
     assert light.scene.shapes.len() == dark.scene.shapes.len() && dark.report.warnings.len() == light.report.warnings.len()
     let again = plot_of(std.json.encode_pretty(dark.resolved), SALES)?
-    assert again.scene.to_svg().view_of().eq(dark.scene.to_svg().view_of())
+    assert again.scene.to_svg()?.view_of().eq(dark.scene.to_svg()?.view_of())
     let ink = r##""aes":{"x":"item"},"layers":[{"geom":"bar","set":{"color":"#1f2937"}}]"##
     assert sales(ink)?.report.warnings.len() == 0
     let hidden = sales("$ink,\"theme\":\"dark\"")?.report.warnings

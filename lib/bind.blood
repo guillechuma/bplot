@@ -61,6 +61,9 @@ struct Bound {
     grid: Grid
     /// The column that holds what tiles count or add up, when they do. See [[work_out_tiles]].
     worked: Option<u64>
+    /// The steps that tiles stand on, on axes without names. See [[cut_tiles]].
+    cut_x: Option<Cut>
+    cut_y: Option<Cut>
 }
 
 fn Bound.color(b: Bound) -> Option<u64> {
@@ -141,7 +144,7 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
     let y = k.side(layers, spec, false)
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
     match (x, y) {
-        (.Some(x), .Some(y)) => Bound { columns: move k.columns, layers: move layers, x, y, grid: move grid, worked: .None }
+        (.Some(x), .Some(y)) => Bound { columns: move k.columns, layers: move layers, x, y, grid: move grid, worked: .None, cut_x: .None, cut_y: .None }
         _ => fail Problems { list: [Problem { code: "no_axes", at: "layers", message: "nothing here shows data, so the axes have no range", suggest: "add a `point`, `line` or `bar` layer" }] }
     }
 }
@@ -556,11 +559,7 @@ priv fn Binder.settle_tile(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bo
     spec.layers[i].stat = .Some(stat)
     spec.layers[i].position = .Some(.Identity)
     for (channel, column) in [("x", u.x), ("y", u.y)] {
-        if column is .Some(c) {
-            if k.columns[c].meaning.is_names() { continue }
-            let name = k.columns[c].name.clone()
-            k.add(Problem { code: "wrong_meaning", at: "aes.$channel", message: "tiles need names on both axes, and `$name` holds ${if k.columns[c].meaning.is_time() { "dates" } else { "numbers" }}", suggest: if k.columns[c].meaning.is_time() { "set `fields.$name` to `month` or `weekday`" } else { "set `fields.$name` to `category`" } })
-        } else { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `tile` needs both `x` and `y`", suggest: "one of ${listed(k.table.names)}" }) }
+        if column is .None { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `tile` needs both `x` and `y`", suggest: "one of ${listed(k.table.names)}" }) }
     }
     if stat is .Count {
         if u.color is .Some(_) { k.add(Problem { code: "not_for_stat", at: "$at.stat", message: "`count` counts rows, so tiles with it have no `color` column", suggest: "remove `color`, or set `stat` to `sum` or `mean`" }) }

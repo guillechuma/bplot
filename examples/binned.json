@@ -1,0 +1,17 @@
+{
+  "data": "penguins.csv",
+  "aes": {
+    "x": "flipper_length_mm",
+    "y": "body_mass_g"
+  },
+  "layers": [
+    {
+      "geom": "tile",
+      "bins": 15
+    }
+  ],
+  "labels": {
+    "title": "Most penguins weigh less than 5 kg",
+    "color": "Penguins"
+  }
+}

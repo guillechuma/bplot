@@ -3,16 +3,84 @@ namespace bplot
 
 priv const FONTS: str = "Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif"
 
-pub fn Scene.to_svg(scene: Scene) -> std.bytes.Bytes {
+pub fn Scene.to_svg(scene: Scene) -> std.bytes.Bytes fails { svg.Error, image.Error } {
     let out = std.bytes.Bytes.with_capacity(1024 + scene.shapes.len() * 80)
     let w = short(scene.width)
     let h = short(scene.height)
     out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$w\" height=\"$h\" viewBox=\"0 0 $w $h\" role=\"img\" font-family=\"$FONTS\">\n<title>")
     push_escaped(mut out, scene.title)
     out.push_str("</title>\n<rect width=\"$w\" height=\"$h\" fill=\"${written(scene.paper)}\"/>\n")
-    for shape in scene.shapes { push_shape(mut out, shape, scene.paper) }
+    let i: u64 = 0
+    while i < scene.shapes.len() {
+        let end = crowd_end(scene.shapes, i)
+        if end - i > MOST_SHAPES {
+            push_picture(mut out, scene.shapes[i..end], scene)?
+            i = end
+            continue
+        }
+        for shape in scene.shapes[i..std.num.max(end, i + 1)] { push_shape(mut out, shape, scene.paper) }
+        i = std.num.max(end, i + 1)
+    }
     out.push_str("</svg>\n")
     out
+}
+
+/// More circles or rectangles than this in a row become one picture inside the SVG. A million of them would
+/// take 70 MB as shapes, and few programs could open the file.
+priv const MOST_SHAPES: u64 = 5000
+
+/// Where the circles and rectangles that start at `from` end.
+priv fn crowd_end(shapes: [Shape], from: u64) -> u64 {
+    let end = from
+    while end < shapes.len() && is_mark(shapes[end]) { end += 1 }
+    end
+}
+
+priv fn is_mark(s: Shape) -> bool {
+    match s {
+        .Circle { .. } | .Rect { .. } => true
+        _ => false
+    }
+}
+
+/// How many shapes [[Scene.to_svg]] draws as a picture.
+pub fn Scene.pictured(scene: Scene) -> u64 {
+    let (i, count): (u64, u64) = (0, 0)
+    while i < scene.shapes.len() {
+        let end = crowd_end(scene.shapes, i)
+        if end - i > MOST_SHAPES { count += end - i }
+        i = std.num.max(end, i + 1)
+    }
+    count
+}
+
+priv fn push_picture(mut out: std.bytes.Bytes, crowd: [Shape], scene: Scene) fails { svg.Error, image.Error } {
+    let (x0, y0, x1, y1) = (scene.width, scene.height, 0.0f64, 0.0f64)
+    for s in crowd {
+        let (a, b, c, d) = match s {
+            .Circle { x, y, r, edge, .. } => (x - r - edge, y - r - edge, x + r + edge, y + r + edge)
+            .Rect { x, y, w, h, .. } => (x, y, x + w, y + h)
+            _ => continue
+        }
+        x0 = x0.min(a)
+        y0 = y0.min(b)
+        x1 = x1.max(c)
+        y1 = y1.max(d)
+    }
+    x0 = x0.floor().max(0.0)
+    y0 = y0.floor().max(0.0)
+    let page = Panel { x: x0, y: y0, w: x1.ceil().min(scene.width) - x0, h: y1.ceil().min(scene.height) - y0 }
+    let png = picture(crowd, page, 0, scene.paper)?
+    let text = Vec.filled<u8>(std.enc.base64_encoded_len(png.len(), .Standard), 0)
+    let _ = std.enc.base64_encode_into(png, .Standard, mut text)
+    out.push_str("<image")
+    attribute(mut out, "x", page.x)
+    attribute(mut out, "y", page.y)
+    attribute(mut out, "width", page.w)
+    attribute(mut out, "height", page.h)
+    out.push_str(" href=\"data:image/png;base64,")
+    out.push_bytes(text)
+    out.push_str("\"/>\n")
 }
 
 priv fn push_shape(mut out: std.bytes.Bytes, shape: Shape, paper: u32) {

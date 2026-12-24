@@ -176,8 +176,13 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
     let data = load_data(spec, base)?
     let plot = bplot.draw(spec, data.table)?
     plot.report.tables = data.rows
-    let image: Vec<u8> = if svg { plot.scene.to_svg().view_of().to_vec() } else {
-        try { plot.scene.to_png()? } catch { _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }) }
+    let image: Vec<u8> = {
+        try { if svg { plot.scene.to_svg()?.view_of().to_vec() } else { plot.scene.to_png()? } } catch { _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }) }
+    }
+    if svg && plot.scene.pictured() > 0 {
+        plot.report.notes.push(bplot.Problem {
+            code: "drawn_as_picture", message: "${plot.scene.pictured()} marks are one picture inside the SVG, which keeps the file small. Axes, titles and labels are still shapes and text"
+        })
     }
     save(d.output, image, "--output")?
     plot.report.output = d.output.clone()

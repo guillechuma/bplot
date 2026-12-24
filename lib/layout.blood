@@ -240,7 +240,7 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
         let p = panels[i]
         let base = p.y + p.h
         // Lines across a bar's own axis would only add clutter.
-        let y_lines = !(bars_flat && !bars_up) && !tiles
+        let y_lines = !(bars_flat && !bars_up) && (!tiles || b.cut_y is .Some(_))
         for tick in y_scale.ticks {
             let y = p.y + p.h * y_scale.depth(tick.value)
             if y_lines { shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: look.grid }) }
@@ -251,7 +251,7 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
             })
         }
         let lowest = i + grid.across >= grid.count
-        let x_lines = !(x_scale.kind is .Category) && !(bars_up && !bars_flat)
+        let x_lines = (!tiles || b.cut_x is .Some(_)) && !(x_scale.kind is .Category) && !(bars_up && !bars_flat)
         for k in 0..x_scale.ticks.len() {
             let tick = x_scale.ticks[k].clone()
             let x = p.x + p.w * x_scale.share(tick.value)

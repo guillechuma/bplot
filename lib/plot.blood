@@ -32,6 +32,7 @@ pub fn draw(asked: Spec, move table: Table) -> Plot fails { Problems } {
             }
         }
     }
+    cut_tiles(mut b, spec, usable)?
     work_out_tiles(mut b, spec, usable)?
     let marks: Vec<Marks> = []
     for i in 0..spec.layers.len() { marks.push(build_marks(b, spec, i, usable[i].drawn)?) }
@@ -112,8 +113,8 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
     for row in 0..rows {
         let (why, column) = ("", "")
         if b.grid.of(row) == b.grid.count { why = "missing"; column = b.grid.by.clone() }
-        if why == "" { if u.x is .Some(c) { why = reject(b.columns[c], b.x, row, line || (computed && u.flat)); column = b.columns[c].name.clone() } }
-        if why == "" { if u.y is .Some(c) { why = reject(b.columns[c], b.y, row, line || (computed && !u.flat)); column = b.columns[c].name.clone() } }
+        if why == "" { if u.x is .Some(c) { why = reject(b.columns[c], b.x, row, line || (computed && u.flat && !u.tile)); column = b.columns[c].name.clone() } }
+        if why == "" { if u.y is .Some(c) { why = reject(b.columns[c], b.y, row, line || (computed && !u.flat && !u.tile)); column = b.columns[c].name.clone() } }
         if why == "" { if u.high is .Some(c) { if u.low is .Some(_) { why = reject(b.columns[c], if u.flat { b.x } else { b.y }, row, true); column = b.columns[c].name.clone() } } }
         if why == "" { if u.size is .Some(c) { if b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
         if why == "" { if u.color is .Some(c) { if !b.columns[c].meaning.is_names() && b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
@@ -183,10 +184,20 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
     let ticks: Vec<f64> = [place_of(t, side.holds is .Times, side.clock) for t in axis.ticks ?? []]
     for t in ticks { lo = lo.min(t); hi = hi.max(t) }
     if lo > hi { lo = 0.0; hi = 1.0 }
-    let fixed = false
+    // Tiles fill their panel up to its edges.
+    let (first, last) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
+    let cut = if is_x { b.cut_x.clone() } else { b.cut_y.clone() }
+    if cut is .Some(_) {
+        for i in 0..marks.len() {
+            if !b.layers[i].tile { continue }
+            for v in if is_x { marks[i].x.clone() } else { marks[i].y.clone() } { let (a, z) = ends_at(cut, v); first = first.min(a); last = last.max(z) }
+        }
+    }
+    let fixed = first < lo && last > hi
+    if fixed { lo = first; hi = last }
     if side.domain is .Some(ends) {
-        lo = ends.0
-        hi = ends.1
+        lo = ends.0.min(first)
+        hi = ends.1.max(last)
         fixed = true
         // A bar at the end of the domain is shown whole, not over the axis labels.
         for i in 0..marks.len() {
@@ -362,6 +373,15 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
     }
 }
 
+/// How wide each bin is, in words.
+priv fn bin_label(w: Bins, kind: ScaleKind, c: Column) -> str {
+    match kind {
+        .Time => if w.width < DAY { "${duration_label(w.width)} wide" } else { "${value_label(w.width / DAY, .Number)} days wide" }
+        .Log => "ending at ${value_label(std.f64.pow(10.0, w.width), .Number)} times its start"
+        .Linear | .Category => if c.meaning is .Duration { "${duration_label(w.width)} wide" } else { "${value_label(w.width, .Number)} wide" }
+    }
+}
+
 /// More points get smaller, so their shape stays visible.
 priv fn point_size(n: u64) -> f64 { if n <= 150 { 8.0 } else if n <= 600 { 7.0 } else if n <= 3000 { 5.0 } else if n <= 20000 { 3.0 } else { 2.0 } }
 
@@ -468,11 +488,15 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
             })
         }
         if art.marks[i].bins is .Some(w) && spec.layers[i].geom is .Bar && asked.layers[i].bins is .None && asked.layers[i].bin_width is .None {
-            let time = if b.layers[i].flat { b.y.holds is .Times } else { b.x.holds is .Times }
-            let log = if b.layers[i].flat { b.y.kind is .Log } else { b.x.kind is .Log }
-            let width = if time { "${value_label(w.width / DAY, .Number)} days wide" } else if log { "ending at ${value_label(std.f64.pow(10.0, w.width), .Number)} times its start" } else { "${value_label(w.width, .Number)} wide" }
-            if b.columns[b.layers[i].x ?? b.layers[i].y ?? 0].meaning is .Duration && !log { width = "${duration_label(w.width)} wide" }
+            let width = bin_label(w, if b.layers[i].flat { b.y.kind } else { b.x.kind }, b.columns[b.layers[i].x ?? b.layers[i].y ?? 0])
             notes.push(Problem { code: "chose_bins", at: "layers[$i].bins", message: "${w.count} bins, each $width", suggest: "set `bins` or `bin_width` to change them" })
+        }
+        if spec.layers[i].geom is .Tile && asked.layers[i].bins is .None {
+            let said: Vec<str> = []
+            for (channel, cut, side, c) in [("x", b.cut_x.clone(), b.x, b.layers[i].x), ("y", b.cut_y.clone(), b.y, b.layers[i].y)] {
+                if cut is .Some(steps) { if steps.bins is .Some(w) { said.push("${w.count} bins on $channel, each ${bin_label(w, side.kind, b.columns[c ?? 0])}") } }
+            }
+            if said.len() > 0 { notes.push(Problem { code: "chose_bins", at: "layers[$i].bins", message: std.text.join(said, ", and "), suggest: "set `bins` to the most tiles you want along an axis" }) }
         }
     }
     for i in 0..spec.layers.len() {
@@ -593,9 +617,22 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64) -> LayerReport {
     out
 }
 
+/// The name, value or bin that a tile stands for on one axis.
+priv fn tile_side(c: Column, cut: Option<Cut>, x: f64) -> str {
+    if cut is .Some(steps) {
+        if steps.bins is .Some(w) {
+            // Bins around one whole number each are that number.
+            if w.width == 1.0 && c.meaning.is_numeric() && x == x.floor() { return label_of(c, x) }
+            let (lo, hi) = ends_at(cut, x)
+            return "${label_of(c, lo)} – ${label_of(c, hi)}"
+        }
+    }
+    label_of(c, x)
+}
+
 /// The names, date, number or bin that mark `k` belongs to.
 priv fn place_name(b: Bound, u: Uses, m: Marks, k: u64) -> str {
-    if u.tile { return "${label_of(b.columns[u.x ?? 0], m.x[k])}, ${label_of(b.columns[u.y ?? 0], m.y[k])}" }
+    if u.tile { return "${tile_side(b.columns[u.x ?? 0], b.cut_x, m.x[k])}, ${tile_side(b.columns[u.y ?? 0], b.cut_y, m.y[k])}" }
     let c = b.columns[if u.flat { u.y ?? 0 } else { u.x ?? 0 }].clone()
     if m.bins is .Some(_) { return "${label_of(c, m.lo[k])} – ${label_of(c, m.hi[k])}" }
     if m.to.len() == 0 && c.meaning.is_names() { return label_of(c, (if u.flat { m.y[k] } else { m.x[k] }).round()) }
@@ -624,7 +661,7 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         warnings.push(Problem {
             code: "overplotting", at: at.clone()
             message: "${(placed.hidden[i] * 100.0).round()}% of points have their center under another point"
-            suggest: "set `opacity` to 0.3 or `size` to 3 in the layer's `set`"
+            suggest: if m.len() > 5000 && !(b.x.holds is .Names) && !(b.y.holds is .Names) { "use `tile` without a color, which counts the points in each place" } else { "set `opacity` to 0.3 or `size` to 3 in the layer's `set`" }
         })
     }
     if layer.geom is .Line && layer.stat is .Some(.Identity) {
@@ -651,6 +688,10 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
     if layer.geom is .Range && m.skipped.len() > 0 {
         warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} means come from a single row, so they have no range: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
     }
+    if layer.geom is .Trend && m.bare.len() > 0 {
+        let who = [name.clone() for name in m.bare if name != ""]
+        warnings.push(Problem { code: "no_band", at: at.clone(), message: "there are too few points to tell how sure the smooth trend${if who.len() > 0 { " of ${listed(who)}" } else { "" }} is, so it has no band", suggest: "leave out `stat` for a straight trend" })
+    }
     if layer.geom is .Bar && layer.stat is .Some(.Count) {
         let side = if b.layers[i].flat { b.y } else { b.x }
         let places: Vec<u64> = [x.to_bits() for x in m.lo]
@@ -661,7 +702,7 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         }
     }
     if placed.cut[i] > 0 {
-        let what = match layer.geom { .Rule | .Band => "the ${name_of(layer.geom)} is", .Point => if placed.cut[i] == 1 { "1 point is" } else { "${placed.cut[i]} points are" }, .Dash => if placed.cut[i] == 1 { "1 dash is" } else { "${placed.cut[i]} dashes are" }, .Box => if placed.cut[i] == 1 { "parts of 1 box are" } else { "parts of ${placed.cut[i]} boxes are" }, .Range => if placed.cut[i] == 1 { "parts of 1 range are" } else { "parts of ${placed.cut[i]} ranges are" }, .Bar | .Histogram => if placed.cut[i] == 1 { "1 bar reaches" } else { "${placed.cut[i]} bars reach" }, _ => if placed.cut[i] == 1 { "1 place on the line is" } else { "${placed.cut[i]} places on the line are" } }
+        let what = match layer.geom { .Tile => if placed.cut[i] == 1 { "1 tile is" } else { "${placed.cut[i]} tiles are" }, .Rule | .Band => "the ${name_of(layer.geom)} is", .Point => if placed.cut[i] == 1 { "1 point is" } else { "${placed.cut[i]} points are" }, .Dash => if placed.cut[i] == 1 { "1 dash is" } else { "${placed.cut[i]} dashes are" }, .Box => if placed.cut[i] == 1 { "parts of 1 box are" } else { "parts of ${placed.cut[i]} boxes are" }, .Range => if placed.cut[i] == 1 { "parts of 1 range are" } else { "parts of ${placed.cut[i]} ranges are" }, .Bar | .Histogram => if placed.cut[i] == 1 { "1 bar reaches" } else { "${placed.cut[i]} bars reach" }, _ => if placed.cut[i] == 1 { "1 place on the line is" } else { "${placed.cut[i]} places on the line are" } }
         warnings.push(Problem { code: "outside_domain", at: at.clone(), message: "$what outside the axes, so ${if layer.geom is .Line | .Trend { "the line is cut there" } else if layer.geom is .Box | .Range { "they are cut there" } else { "not drawn" }}", suggest: "widen or remove `domain`" })
     }
     let unsaid = placed.unsaid[i].clone()

@@ -266,11 +266,13 @@ priv const YEAR_WORDS: [str; 6] = ["year", "jahr", "año", "ano", "année", "ann
 priv fn guess_meaning(t: Table, at: u64) -> Meaning {
     let words = [std.text.ascii_lower_str(w) for w in name_words(t.names[at])]
     let whole = true
+    let padded = false
     let lo = std.f64.INFINITY
     let hi = std.f64.NEG_INFINITY
     let numeric = mostly(t, at, { cell =>
         let x = read_number(cell)
         if !x.is_nan() {
+            if is_padded(cell) { padded = true }
             if x != x.floor() { whole = false }
             lo = lo.min(x)
             hi = hi.max(x)
@@ -290,6 +292,8 @@ priv fn guess_meaning(t: Table, at: u64) -> Meaning {
         if mostly(t, at, { cell => read_named(cell, WEEKDAY_NAMES.to_vec()) }) { return .Weekday }
         return .Category
     }
+    // As numbers, the zip codes 01234 and 1234 would be the same.
+    if whole && padded { return .Category }
     if whole && (for w in words { if YEAR_WORDS.to_vec().contains(w) { break true } } else { false }) && lo >= 1000.0 && hi < 3000.0 { return .Year }
     if whole && words.contains("month") && lo >= 1.0 && hi <= 12.0 { return .Month }
     if whole && words.contains("id") { return .Id }
@@ -299,6 +303,14 @@ priv fn guess_meaning(t: Table, at: u64) -> Meaning {
     if lo < 0.0 && (words.contains("change") || words.contains("delta") || words.contains("diff") || words.contains("difference")) { return .Delta }
     if whole && lo >= 0.0 && (words.contains("count") || words.contains("n")) { return .Count }
     .Number
+}
+
+/// Whether a cell is a code such as `01234`, which loses its zero as a number. Two digits, as in `07`,
+/// are more likely an hour or a month.
+priv fn is_padded(cell: [u8]) -> bool {
+    if cell.len() < 3 || cell[0] != '0' { return false }
+    for b in cell { if b < '0' || b > '9' { return false } }
+    true
 }
 
 /// Units people put at the end of a column name.

@@ -47,13 +47,15 @@ struct Marks {
     past: Vec<f64>
     /// Groups with too few rows for a trend or a range.
     skipped: Vec<str>
+    /// Groups with too few rows for a band around their smooth trend.
+    bare: Vec<str>
 }
 
 fn Marks.new() -> Marks {
     Marks {
         x: [], y: [], panel: [], split: [], color: [], size: [], lo: [], hi: [], from: [], to: []
         value: [], count: [], words: [], row: [], bins: .None, split_bars: false, slots: 1
-        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], means: [], past: [], skipped: []
+        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], means: [], past: [], skipped: [], bare: []
     }
 }
 
@@ -142,7 +144,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     if stat is .Bin {
         let found = choose_bins(positions, layer, b.columns[place], along, "layers[$i]")?
         for p in mut positions {
-            p = ((p - found.start) / found.width + 0.000000001).floor().max(0.0).min((found.count - 1).to_f64())
+            p = bin_at(found, p).to_f64()
         }
         bins = .Some(found)
     }
@@ -324,9 +326,10 @@ priv fn plain_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>) -> Marks {
 
 // ---- Tiles
 
-/// Which tile each of `rows` belongs to: the panel and the two names.
+/// Which tile a row belongs to: the panel and the two names or steps.
 priv fn tile_of(b: Bound, u: Uses, row: u64) -> u64 {
-    let (x, y) = (b.columns[u.x ?? 0].place_in(row), b.columns[u.y ?? 0].place_in(row))
+    let x = if b.cut_x is .Some(cut) { cut.slot[row] } else { b.columns[u.x ?? 0].place_in(row) }
+    let y = if b.cut_y is .Some(cut) { cut.slot[row] } else { b.columns[u.y ?? 0].place_in(row) }
     (b.grid.of(row) * 0x100_0000 + x) * 0x100_0000 + y
 }
 
@@ -374,8 +377,13 @@ priv fn work_out_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails 
     let first: Option<u64> = for i in 0..spec.layers.len() { if spec.layers[i].geom is .Tile { break .Some(i) } } else { .None }
     let i = first ?? return
     let stat = spec.layers[i].stat ?? .Identity
-    if stat is .Identity { return }
     let u = b.layers[i]
+    for j in i + 1..b.layers.len() {
+        if spec.layers[j].geom is .Tile && (spec.layers[j].stat != spec.layers[i].stat || b.layers[j].color != u.color) {
+            fail one(Problem { code: "two_scales", at: "layers[$j]", message: "a plot has one `color` scale, and the tiles in layer $i already use it", suggest: "use the same `stat` and `color`, or two plots" })
+        }
+    }
+    if stat is .Identity { return }
     let other = for j in 0..b.layers.len() { if !b.layers[j].tile && b.layers[j].color is .Some(_) || (spec.layers[j].geom is .Tile && spec.layers[j].stat != spec.layers[i].stat) { break true } } else { false }
     if other { fail Problems { list: [Problem { code: "two_scales", at: "layers[$i]", message: "a plot has one `color` scale, and these tiles use it for their ${name_of(stat)}", suggest: "use a constant color in the other layer's `set`" }] } }
     let place: Map<u64, u64> = Map.new()
@@ -490,12 +498,28 @@ priv fn choose_bins(values: Vec<f64>, layer: Layer, c: Column, kind: ScaleKind, 
         let most = bin_count(values, span)
         width = if kind is .Time { time_width(span, most) } else { if c.meaning is .Duration && !(kind is .Log) { duration_step(span, most) } else { tick_step(span, most, whole && !(kind is .Log)) } }
     } else if kind is .Time { width = DAY } else if lo.abs() > 1.0e12 { return one_bin(lo) }
+    bins_of(lo, hi, width, whole, kind, "$at.bin_width")?
+}
+
+/// The bin that `x` falls in.
+priv fn bin_at(w: Bins, x: f64) -> u64 { ((x - w.start) / w.width + 0.000000001).floor().max(0.0).min((w.count - 1).to_f64()).to_u64() }
+
+/// Bins with round ends, at most about `most` of them.
+priv fn round_bins(lo: f64, hi: f64, most: u64, whole: bool, c: Column, kind: ScaleKind, at: str) -> Bins fails { Problems } {
+    let span = if kind.is_same_place(lo, hi) || hi - lo < 1.0e-300 { 0.0 } else { hi - lo }
+    if span == 0.0 { return if kind is .Time { bins_of(lo, hi, DAY, whole, kind, at)? } else { one_bin(lo) } }
+    let width = if kind is .Time { time_width(span, most) } else if c.meaning is .Duration && !(kind is .Log) { duration_step(span, most) } else { tick_step(span, most, whole && !(kind is .Log)) }
+    bins_of(lo, hi, width, whole, kind, at)?
+}
+
+/// Bins of one width that start at a multiple of it.
+priv fn bins_of(lo: f64, hi: f64, width: f64, whole: bool, kind: ScaleKind, at: str) -> Bins fails { Problems } {
     // Whole numbers sit in the middle of their bin instead of on its edge.
     let shift = if whole && kind is .Linear && width == 1.0 { 0.5 } else if kind is .Time && width % (7.0 * DAY) == 0.0 { -4.0 * DAY } else { 0.0 }
     let start = ((lo + shift) / width + 0.000000001).floor() * width - shift
     let bins = ((hi - start) / width + 0.000000001).floor() + 1.0
     if bins > 2001.0 {
-        fail Problems { list: [Problem { code: "out_of_range", at: "$at.bin_width", message: "this makes ${value_label(bins, .Count)} bins", suggest: "use a width near ${value_label(span / 30.0, .Number)}, or `bins`" }] }
+        fail Problems { list: [Problem { code: "out_of_range", at: at.clone(), message: "this makes ${value_label(bins, .Count)} bins", suggest: "use a width near ${value_label((hi - lo) / 30.0, .Number)}, or `bins`" }] }
     }
     let count = bins.max(1.0).to_u64()
     // A last bin that would only hold values on its edge joins the one before.

@@ -27,7 +27,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
                 if last_bar == .Some(i) { draw_zero(f, bars_up, bars_flat, mut shapes) }
             }
-            .Tile => draw_tiles(art.palette, art.marks[i], f, opacity, mut shapes)
+            .Tile => cut = draw_tiles(b, art.palette, art.marks[i], f, opacity, mut shapes)
             .Dash => cut = draw_dashes(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Box => cut = draw_boxes(spec, art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Range => {
@@ -280,16 +280,27 @@ priv fn draw_bars(palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool
 
 // ---- Tiles
 
-/// Fills the place of each pair of names, with a thin gap between neighbors.
-priv fn draw_tiles(palette: Palette, m: Marks, f: Frame, opacity: f64, mut shapes: Vec<Shape>) {
-    let gap = if f.panels[0].w / (f.x.hi - f.x.lo) > 8.0 && f.panels[0].h / (f.y.hi - f.y.lo) > 8.0 { 1.0 } else { 0.0 }
+/// Fills the place of each pair of names or steps. There is a thin gap between neighboring names.
+/// Returns how many fall outside the axes.
+priv fn draw_tiles(b: Bound, palette: Palette, m: Marks, f: Frame, opacity: f64, mut shapes: Vec<Shape>) -> u64 {
+    let gap: f64 = if f.panels[0].w / (f.x.hi - f.x.lo) > 8.0 && f.panels[0].h / (f.y.hi - f.y.lo) > 8.0 { 1.0 } else { 0.0 }
+    let cut = b.cut_x is .Some(_) || b.cut_y is .Some(_)
+    let gap_x: f64 = if !cut { gap } else if b.cut_x is .None && f.panels[0].w / (f.x.hi - f.x.lo) > 8.0 { 1.0 } else { 0.0 }
+    let gap_y: f64 = if !cut { gap } else if b.cut_y is .None && f.panels[0].h / (f.y.hi - f.y.lo) > 8.0 { 1.0 } else { 0.0 }
+    let outside: u64 = 0
     for i in 0..m.x.len() {
-        let a = f.at(m.panel_of(i), m.x[i] - 0.5, m.y[i] - 0.5)
-        let b = f.at(m.panel_of(i), m.x[i] + 0.5, m.y[i] + 0.5)
-        let (x, y) = (a.0.min(b.0), a.1.min(b.1))
-        shapes.push(.Rect { x: x + gap / 2.0, y: y + gap / 2.0, w: (a.0 - b.0).abs() - gap, h: (a.1 - b.1).abs() - gap, fill: faded(palette.of(m.color[i]), opacity) })
+        if !f.x.contains(m.x[i]) || !f.y.contains(m.y[i]) { outside += 1; continue }
+        let (x0, x1) = ends_at(b.cut_x, m.x[i])
+        let (y0, y1) = ends_at(b.cut_y, m.y[i])
+        let (p, q) = (f.at(m.panel_of(i), x0, y0), f.at(m.panel_of(i), x1, y1))
+        let (left, right, top, bottom) = (snapped(p.0.min(q.0), cut), snapped(p.0.max(q.0), cut), snapped(p.1.min(q.1), cut), snapped(p.1.max(q.1), cut))
+        shapes.push(.Rect { x: left + gap_x / 2.0, y: top + gap_y / 2.0, w: (right - left - gap_x).max(0.5), h: (bottom - top - gap_y).max(0.5), fill: faded(palette.of(m.color[i]), opacity) })
     }
+    outside
 }
+
+/// Sides on whole pixels of the PNG leave no thin lines between tiles that touch.
+priv fn snapped(v: f64, cut: bool) -> f64 { if cut { (v * PNG_SCALE).round() / PNG_SCALE } else { v } }
 
 // ---- Dashes
 

@@ -5,17 +5,23 @@ namespace bplot
 pub const PNG_SCALE: f64 = 2.0
 
 pub fn Scene.to_png(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
-    let w = (scene.width * PNG_SCALE).round().to_u64()
-    let h = (scene.height * PNG_SCALE).round().to_u64()
+    picture(scene.shapes, Panel { x: 0.0, y: 0.0, w: scene.width, h: scene.height }, scene.paper, scene.paper)?
+}
+
+/// Draws the part of the page inside `page` on `ground`, which can be see-through. Circles have edges in
+/// the color of `paper`.
+priv fn picture(shapes: [Shape], page: Panel, ground: u32, paper: u32) -> Vec<u8> fails { svg.Error, image.Error } {
+    let w = (page.w * PNG_SCALE).round().to_u64()
+    let h = (page.h * PNG_SCALE).round().to_u64()
     let canvas = svg.canvas_try_new(w, h)?
-    svg.canvas_clear(mut canvas, premultiplied(scene.paper))
+    svg.canvas_clear(mut canvas, premultiplied(ground))
     let scratch = svg.raster_scratch_new(w, h)
     let stroke = svg.stroke_scratch_new()
     let path = svg.path_buf_new(512)
     let line = svg.path_buf_new(4)
     let outline = svg.path_buf_new(64)
-    let zoom = svg.tf_scale(PNG_SCALE, PNG_SCALE)
-    for shape in scene.shapes {
+    let zoom = svg.tf_mul(svg.tf_scale(PNG_SCALE, PNG_SCALE), svg.tf_translate(0.0 - page.x, 0.0 - page.y))
+    for shape in shapes {
         path.clear()
         match shape {
             .Rect { x, y, w, h, fill } => {
@@ -27,7 +33,7 @@ pub fn Scene.to_png(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
                 svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(fill), mut scratch)
                 if edge > 0.0 {
                     svg.expand_stroke(path, stroke_style(edge), 0.1, mut stroke, mut outline)
-                    svg.raster_fill_solid(mut canvas, outline, zoom, .NonZero, premultiplied(scene.paper), mut scratch)
+                    svg.raster_fill_solid(mut canvas, outline, zoom, .NonZero, premultiplied(paper), mut scratch)
                 }
             }
             .Line { x1, y1, x2, y2, width, color } => {

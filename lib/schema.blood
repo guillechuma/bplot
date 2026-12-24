@@ -75,7 +75,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("set", part("set"), "Constants for this layer")
             key("stat", .Names { names: cli.Value.choices<Stat>() }, "What to work out before drawing")
             key("position", .Names { names: cli.Value.choices<Position>() }, "What to do with marks in the same place")
-            key("bins", .Whole { lo: 1, hi: 500 }, "How many equal bins, for a histogram")
+            key("bins", .Whole { lo: 1, hi: 500 }, "How many equal bins, for a histogram. For a `tile`, the most bins along each axis of numbers or dates")
             key("bin_width", .Number { lo: 0.0, hi: std.f64.INFINITY }, "Width of each bin instead, in the column's units: days for dates, seconds for durations")
             key("bandwidth", .Number { lo: 0.0, hi: std.f64.INFINITY }, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail")
         ]

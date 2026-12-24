@@ -26,7 +26,7 @@ bplot turns a CSV or TSV file and a small JSON spec into a PNG or SVG.
     "layers": [{"geom": "line"}],
     "labels": {"title": "Sales doubled in the north"}}
 
-3. `bplot draw plot.json -o plot.png` draws it and prints a report. `.svg` works too.
+3. `bplot draw plot.json -o plot.png` draws it and prints a report. `.svg` works too. Text in it stays text.
 4. Read the report's `warnings` and `notes`, then look at the picture.
 
 To change a spec, edit the file, or use `bplot edit plot.json labels.title="New title" legend=top -w`.
@@ -51,7 +51,7 @@ Add `--spec` to print the JSON those flags stand for.
 | To show | Use |
 |---|---|
 | How two numbers relate | `point` |
-| The trend in points | `trend` after `point`. It is straight with a 95% band, or bends with `"stat": "smooth"` |
+| The trend in points | `trend` after `point`. It is straight, or bends with `"stat": "smooth"`. Both have a 95% band |
 | Change over time or in order | `line` |
 | The name of each line at its end, instead of a legend | `text` after `line`, with nothing else |
 | An amount for each name | `bar`, with long names on `y` |
@@ -72,7 +72,8 @@ Add `--spec` to print the JSON those flags stand for.
 | Totals of stacked bars | `text` after `bar`, with `"stat": "sum", "set": {"color": "ink"}` |
 | Names on points | `text` after `point`, with `aes.label` |
 | A note | `text` with `"set": {"x": 5, "y": 20, "label": "Sale starts"}` |
-| A number for each pair of names (a heatmap) | `tile`, with names on `x` and `y` and the number as `color` |
+| A number for each pair of names, dates or steps (a heatmap) | `tile`, with the number as `color` |
+| Where thousands of points are | `tile` with only `x` and `y`, which counts the rows in each place |
 | Many groups at once | `facet` |
 
 ## Rules worth knowing
@@ -97,7 +98,7 @@ Add `--spec` to print the JSON those flags stand for.
   reach a little past the smallest and largest value.
 - **Trends** are fitted separately for each color. The report's `fits` has the slope, `slope_range`
   (95% confidence), `intercept` and `r2`. A smooth trend is loess, fitted around each place to the nearest 75%
-  of the points. It has no band, and the report lists five places on it.
+  of the points, and the report lists five places on it.
   On a log axis the line is straight on the page. For one trend over all colors, give
   it a constant color: `{"geom": "trend", "set": {"color": "ink"}}`.
 - **Ranges** without `low` and `high` hold the true mean with 95% confidence, worked out from the rows. For a
@@ -108,7 +109,8 @@ Add `--spec` to print the JSON those flags stand for.
   For seconds, for example from a `query`, use `"fields": {"time": "duration"}`. `bin_width` and the
   numbers in the report are in seconds.
 - **Tiles** count rows unless `color` has a number column. With several rows for a tile, set `stat`.
-  A tile without rows stays empty.
+  A tile without rows stays empty. On numbers and dates, evenly spaced values get a tile each. Others are
+  cut into round bins when tiles count or average. `"bins": 40` allows up to 40 along each axis.
 - **Points beside names** are spread out a little so they don't cover each other, unless the plot has a
   `line`. `"position": "identity"` keeps them in line.
 - **Titles** of the axes and legends are in `labels`: `x`, `y`, `color` and `size`. An empty one is left out.
@@ -116,7 +118,7 @@ Add `--spec` to print the JSON those flags stand for.
   first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
   On `y`, the first name is at the top.
 - **Meanings** are guessed from names and values, and listed under `guesses`. Correct them in `fields`:
-  `{"zip": "category", "load": "fraction"}`. `fraction` shows 0.15 as 15%. `delta` centers colors on zero. `rank` puts 1 at the top.
+  `{"store": "category", "load": "fraction"}`. Codes such as the zip code `01234` keep their zero. `fraction` shows 0.15 as 15%. `delta` centers colors on zero. `rank` puts 1 at the top.
   A date column marked `month` or `weekday` is grouped by it, with all years together.
 - **Units:** `{"mass": {"type": "number", "unit": "kg"}}` adds the unit to the axis title. A title you
   write in `labels` is used as it is.
@@ -168,7 +170,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 26] = [
+pub const RECIPES: [Recipe; 27] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -344,6 +346,12 @@ pub const RECIPES: [Recipe; 26] = [
   "aes": {"x": "day", "y": "city", "color": "visits"},
   "layers": [{"geom": "tile", "stat": "mean"}, {"geom": "text"}],
   "labels": {"x": "Month in 2024"}
+}"## }
+    Recipe { name: "binned", about: "Where most rows are, for two numbers (a 2D histogram). Best for thousands of rows", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "flipper_length_mm", "y": "body_mass_g"},
+  "layers": [{"geom": "tile", "bins": 15}],
+  "labels": {"title": "Most penguins weigh less than 5 kg", "color": "Penguins"}
 }"## }
     Recipe { name: "totals", about: "Stacked bars with the size of each part and the total", spec: r##"{
   "data": "sales.csv",
