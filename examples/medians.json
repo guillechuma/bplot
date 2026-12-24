@@ -16,7 +16,7 @@
       "geom": "dash",
       "stat": "median",
       "set": {
-        "color": "#1f2937"
+        "color": "ink"
       }
     }
   ]

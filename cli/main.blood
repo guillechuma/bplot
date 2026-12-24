@@ -68,6 +68,7 @@ pub struct DrawArgs {
     @cli.Command(help: "How many bins a histogram has") pub bins: Option<u64>
     @cli.Command(value_name: "COLUMN", help: "Column that splits the plot into panels") pub facet: Option<str>
     @cli.Command(help: "Where the legend goes", default: "right") pub legend: bplot.LegendPlace
+    @cli.Command(help: "The background", default: "light") pub theme: bplot.Theme
     @cli.Command(value_name: "TEXT", help: "Plot title") pub title: Option<str>
     @cli.Command(help: "Print the JSON spec for these options instead of drawing") pub spec: bool
     @cli.Command(help: "Print JSON") pub json: bool
@@ -163,6 +164,7 @@ priv fn spec_from(d: DrawArgs) -> bplot.Spec {
     spec.layers.push(move layer)
     if d.facet is .Some(name) { spec.facet = .Some(bplot.Facet { wrap: .Some(name.clone()) }) }
     spec.legend = d.legend
+    spec.theme = d.theme
     spec.labels.title = d.title.clone() ?? ""
     spec
 }

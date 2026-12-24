@@ -10,7 +10,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
     for i in 0..spec.layers.len() {
         let layer = spec.layers[i].clone()
         let opacity = layer.set.opacity ?? 1.0
-        let constant: Option<u32> = if layer.set.color is .Some(name) { read_color(name) } else { .None }
+        let constant: Option<u32> = if layer.set.color is .Some(name) { f.look.read(name) } else { .None }
         let (hidden, cut): (f64, u64) = (0.0, 0)
         let unsaid: Vec<u64> = []
         match layer.geom {
@@ -24,8 +24,8 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
             .Dash => cut = draw_dashes(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Box => cut = draw_boxes(spec, art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Density | .Trend => cut = draw_curves(art.palette, art.marks[i], f, layer, constant, mut shapes)
-            .Band => cut = draw_band(b, layer, f, constant ?? RULE, mut shapes, mut labels)
-            .Rule => cut = draw_rule(b, layer, f, faded(constant ?? RULE, opacity), mut shapes, mut labels)
+            .Band => cut = draw_band(b, layer, f, constant ?? f.look.rule, mut shapes, mut labels)
+            .Rule => cut = draw_rule(b, layer, f, faded(constant ?? f.look.rule, opacity), mut shapes, mut labels)
             .Text => {
                 let own_color = if layer.aes is .Some(a) { a.color is .Some(_) } else { false }
                 let note = layer.set.x is .Some(_) && layer.set.y is .Some(_)
@@ -56,8 +56,8 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
 priv fn draw_zero(f: Frame, up: bool, flat: bool, mut shapes: Vec<Shape>) {
     for i in 0..f.panels.len() {
         let p = f.panels[i]
-        if up { let y = p.y + p.h * f.y.depth(0.0); shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: AXIS }) }
-        if flat { let x = p.x + p.w * f.x.share(0.0); shapes.push(.Line { x1: x, y1: p.y, x2: x, y2: p.y + p.h, width: 1.0, color: AXIS }) }
+        if up { let y = p.y + p.h * f.y.depth(0.0); shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: f.look.axis }) }
+        if flat { let x = p.x + p.w * f.x.share(0.0); shapes.push(.Line { x1: x, y1: p.y, x2: x, y2: p.y + p.h, width: 1.0, color: f.look.axis }) }
     }
 }
 
@@ -72,7 +72,7 @@ priv fn draw_points(art: Art, m: Marks, f: Frame, layer: Layer, constant: Option
     let edge = if n <= 600 { 0.8 } else { 0.0 }
     for i in 0..n {
         let fill = constant ?? art.palette.of(if m.color.len() > 0 { m.color[i] } else { std.f64.NAN })
-        if constant is .None && m.color.len() == 0 { fill = CATEGORY_COLORS[0] }
+        if constant is .None && m.color.len() == 0 { fill = f.look.category(0) }
         let r = if layer.set.size is .Some(d) { d / 2.0 } else if m.size.len() > 0 { art.sizes.radius(m.size[i]) } else { 3.5 }
         shapes.push(.Circle { x: centers[i].0, y: centers[i].1, r, fill: faded(fill, opacity), edge })
     }
@@ -105,7 +105,7 @@ priv fn draw_lines(palette: Palette, m: Marks, f: Frame, layer: Layer, constant:
         let panel = m.panel_of(i)
         let end = i
         let run: Vec<(f64, f64)> = []
-        let fill = constant ?? if m.color.len() > 0 { palette.of(m.color[i]) } else { CATEGORY_COLORS[0] }
+        let fill = constant ?? if m.color.len() > 0 { palette.of(m.color[i]) } else { f.look.category(0) }
         let color = faded(fill, opacity)
         while end < m.len() && m.panel_of(end) == panel && (m.split.len() == 0 || m.split[end] == m.split[i]) {
             if m.y[end].is_nan() {
@@ -229,7 +229,7 @@ priv fn draw_bars(palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool
             if flat && x1 - x0 > 3.0 { if m.to[i] > 0.0 { x0 += 1.0 } else { x1 -= 1.0 } }
             if !flat && y1 - y0 > 3.0 { if m.to[i] > 0.0 { y1 -= 1.0 } else { y0 += 1.0 } }
         }
-        let fill = constant ?? if palette.column is .Some(_) && m.color.len() > 0 { palette.of(m.color[i]) } else { CATEGORY_COLORS[0] }
+        let fill = constant ?? if palette.column is .Some(_) && m.color.len() > 0 { palette.of(m.color[i]) } else { f.look.category(0) }
         shapes.push(.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0, fill: faded(fill, opacity) })
     }
     cut
@@ -318,7 +318,7 @@ priv fn draw_boxes(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Laye
         if value.contains(m.low[i]) { shapes.push(stroke_across(flat, middle - cap, at[0], middle + cap, at[0], 1.5, color)) }
         if value.contains(m.high[i]) { shapes.push(stroke_across(flat, middle - cap, at[4], middle + cap, at[4], 1.5, color)) }
         let corners: Vec<(f64, f64)> = if flat { [(at[1], a), (at[3], a), (at[3], z), (at[1], z)] } else { [(a, at[1]), (a, at[3]), (z, at[3]), (z, at[1])] }
-        shapes.push(.Area { points: corners.clone(), fill: faded(WHITE, opacity) })
+        shapes.push(.Area { points: corners.clone(), fill: faded(f.look.paper, opacity) })
         shapes.push(.Area { points: corners.clone(), fill: faded(color, PALE) })
         corners.push(corners[0])
         shapes.push(.Path { points: move corners, width: 1.5, color })
@@ -389,7 +389,7 @@ priv fn draw_band(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<
             shapes.push(.Rect { x: left, y: p.y, w: right - left, h: p.h, fill })
             // The words go inside if they fit, and beside the band otherwise.
             let at = if wide + 12.0 <= right - left { (left + right - wide) / 2.0 } else if right + 6.0 + wide <= p.x + p.w { right + 6.0 } else { left - 6.0 - wide }
-            if label != "" { push_label(at, p.y + TICK, label, darker(color), mut labels) }
+            if label != "" { push_label(at, p.y + TICK, label, f.look.legible(color), f.look.paper, mut labels) }
         }
     }
     if band_ends(layer.set.y, b.y, b.columns) is .Some(ends) {
@@ -399,7 +399,7 @@ priv fn draw_band(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<
             let (a, z) = (p.y + p.h * f.y.depth(from), p.y + p.h * f.y.depth(to))
             let (top, tall) = (a.min(z), (a - z).abs().max(1.0))
             shapes.push(.Rect { x: p.x, y: top, w: p.w, h: tall, fill })
-            if label != "" { push_label(p.x + p.w - 6.0 - wide, top + TICK + 2.0, label, darker(color), mut labels) }
+            if label != "" { push_label(p.x + p.w - 6.0 - wide, top + TICK + 2.0, label, f.look.legible(color), f.look.paper, mut labels) }
         }
     }
     0
@@ -424,7 +424,7 @@ priv fn draw_rule(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<
                 if at - 6.0 - wide >= p.x || spots.len() == 0 { spots.push((at - 6.0 - wide, y)) }
             }
             let (x, y) = free_spot(spots, wide, labels)
-            if label != "" { push_label(x, y, label, color, mut labels) }
+            if label != "" { push_label(x, y, label, color, f.look.paper, mut labels) }
         } else {
             let at = p.y + p.h * f.y.depth(y)
             shapes.push(.Line { x1: p.x, y1: at, x2: p.x + p.w, y2: at, width, color })
@@ -438,7 +438,7 @@ priv fn draw_rule(b: Bound, layer: Layer, f: Frame, color: u32, mut shapes: Vec<
                 if above && under + 4.0 <= p.y + p.h { spots.push((x, under)) }
             }
             let (x, y) = free_spot(spots, wide, labels)
-            if label != "" { push_label(x, y, label, color, mut labels) }
+            if label != "" { push_label(x, y, label, color, f.look.paper, mut labels) }
         }
     }
     0
@@ -459,27 +459,13 @@ priv fn free_spot(spots: Vec<(f64, f64)>, wide: f64, labels: Vec<Shape>) -> (f64
 }
 
 /// Words on a pale background, so they can be read on top of marks.
-priv fn push_label(x: f64, y: f64, label: str, color: u32, mut out: Vec<Shape>) {
+priv fn push_label(x: f64, y: f64, label: str, color: u32, paper: u32, mut out: Vec<Shape>) {
     let tall = TICK * font.CAP_HEIGHT
-    out.push(.Rect { x: x - 3.0, y: y - tall - 3.0, w: font.text_width(label, TICK, .Regular) + 6.0, h: tall + 6.0, fill: faded(WHITE, 0.8) })
+    out.push(.Rect { x: x - 3.0, y: y - tall - 3.0, w: font.text_width(label, TICK, .Regular) + 6.0, h: tall + 6.0, fill: faded(paper, 0.8) })
     out.push(text(x, y, label, TICK, color))
 }
 
 // ---- Words
-
-/// Whether white or dark words are easier to read on a color.
-priv fn ink_on(fill: u32) -> u32 {
-    let (r, g, b) = ((fill >> 24).to_f64(), ((fill >> 16) & 255).to_f64(), ((fill >> 8) & 255).to_f64())
-    if 0.299 * r + 0.587 * g + 0.114 * b > 150.0 { INK } else { WHITE }
-}
-
-/// The same hue, dark enough to read as words on white.
-priv fn darker(color: u32) -> u32 {
-    let (r, g, b) = ((color >> 24).to_f64(), ((color >> 16) & 255).to_f64(), ((color >> 8) & 255).to_f64())
-    let light = 0.299 * r + 0.587 * g + 0.114 * b
-    let share = if light > 115.0 { 115.0 / light } else { 1.0 }
-    ((r * share).to_u32() << 24) | ((g * share).to_u32() << 16) | ((b * share).to_u32() << 8) | (color & 255)
-}
 
 /// The center of words on one side of a box.
 priv fn beside(side: WordSide, x0: f64, y0: f64, x1: f64, y1: f64, wide: f64, tall: f64) -> (f64, f64) {
@@ -520,7 +506,7 @@ priv fn draw_names(palette: Palette, m: Marks, f: Frame, layer: Layer, constant:
         }
         for (x, y, i) in spots {
             let wide = font.text_width(m.words[i], size, .Regular)
-            let color = constant ?? if palette.column is .Some(_) && !m.color[i].is_nan() { darker(palette.of(m.color[i])) } else { INK }
+            let color = constant ?? if palette.column is .Some(_) && !m.color[i].is_nan() { f.look.legible(palette.of(m.color[i])) } else { f.look.ink }
             boxes.push(Panel { x: x + NAME_GAP, y: y - tall / 2.0, w: wide, h: tall })
             shapes.push(.Text { x: x + NAME_GAP, y: y + tall / 2.0, text: m.words[i].clone(), size, weight: .Regular, align: .Start, angle: 0.0, color: faded(color, layer.set.opacity ?? 1.0) })
         }
@@ -540,7 +526,7 @@ priv fn draw_words(
     for i in 0..m.words.len() {
         if m.words[i] == "" { continue }
         let wide = font.text_width(m.words[i], size, .Regular)
-        let color = constant ?? if own_color { darker(palette.of(m.color[i])) } else { INK }
+        let color = constant ?? if own_color { f.look.legible(palette.of(m.color[i])) } else { f.look.ink }
         // Centers to try, best first.
         let spots: Vec<(f64, f64)> = []
         if m.to.len() > 0 {
@@ -549,7 +535,7 @@ priv fn draw_words(
             if within {
                 if x1 - x0 < wide + 4.0 || y1 - y0 < tall + 4.0 { unsaid.push(i); continue }
                 spots.push(((x0 + x1) / 2.0, (y0 + y1) / 2.0))
-                if constant is .None && !own_color { color = ink_on(palette.of(m.color[i])) }
+                if constant is .None && !own_color { color = f.look.ink_on(palette.of(m.color[i])) }
             } else if layer.set.side is .Some(side) { spots.push(beside(side, x0, y0, x1, y1, wide, tall)) }
             // Above a lying box there is more room than between its median and its end.
             else if flat && m.from[i] == m.to[i] && m.to[i] != 0.0 && !m.split_bars { spots.push(beside(.Above, x0, y0, x1, y1, wide, tall)) }
@@ -561,7 +547,7 @@ priv fn draw_words(
             if m.x[i].is_nan() || m.y[i].is_nan() || !f.x.contains(m.x[i]) || !f.y.contains(m.y[i]) { unsaid.push(i); continue }
             let (x, y) = f.at(m.panel_of(i), m.x[i], m.y[i])
             let (across, down) = if m.size.len() > 0 && !m.size[i].is_nan() { let r = sizes.radius(m.size[i]); (r, r) } else { reach ?? (0.0, 0.0) }
-            if on_tiles && constant is .None { color = ink_on(palette.of(m.color[i])) }
+            if on_tiles && constant is .None { color = f.look.ink_on(palette.of(m.color[i])) }
             let sides: Vec<WordSide> = if layer.set.side is .Some(side) { [side] } else if reach is .None { [.Center] } else if across > down { [.Right, .Left, .Above, .Below] } else { [.Above, .Below, .Right, .Left] }
             for side in sides { spots.push(beside(side, x - across, y - down, x + across, y + down, wide, tall)) }
         }

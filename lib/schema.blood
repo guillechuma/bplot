@@ -56,6 +56,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("facet", part("facet"), "Repeat the plot for each value of a column")
             key("labels", part("labels"), "Titles. Axis titles come from column names if left out")
             key("legend", .Names { names: cli.Value.choices<LegendPlace>() }, "Where the legend goes")
+            key("theme", .Names { names: cli.Value.choices<Theme>() }, "The background, with colors that suit it")
             key("size", .Size, "`small` (480×360), `medium` (720×480), `wide` (960×480) or `[width, height]`. Chosen to fit if left out")
         ]
         "aes" => [
@@ -77,7 +78,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("bandwidth", .Number { lo: 0.0, hi: std.f64.INFINITY }, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail")
         ]
         "set" => [
-            key("color", .Color, "A color, such as `#0072b2` or `steelblue`")
+            key("color", .Color, "A color, such as `#0072b2` or `steelblue`, or `ink` for the color of the theme's words")
             key("size", .Number { lo: 0.5, hi: 100.0 }, "Pixels: a point's diameter, a line's width or a text's height")
             key("opacity", .Number { lo: 0.0, hi: 1.0 }, "From 0 to 1")
             key("x", .Place, "A place on the x axis, for `rule` and `text`. For `band`, both ends: `[10, 20]`")

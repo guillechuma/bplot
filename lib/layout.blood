@@ -1,12 +1,6 @@
 /// Placing everything: text is measured first, and the panels get the space that is left.
 namespace bplot
 
-priv const INK: u32 = 0x1F29_37FF
-priv const SOFT_INK: u32 = 0x5B65_73FF
-priv const GRID: u32 = 0xE8EA_EEFF
-priv const AXIS: u32 = 0x9AA3_AFFF
-priv const NO_VALUE: u32 = 0xB5BB_C4FF
-priv const RULE: u32 = 0x4B55_63FF
 
 priv const MARGIN: f64 = 20.0
 priv const TITLE: f64 = 18.0
@@ -128,6 +122,7 @@ struct Frame {
     panels: Vec<Panel>
     width: f64
     height: f64
+    look: Look
 }
 
 fn Frame.at(f: Frame, panel: u64, x: f64, y: f64) -> (f64, f64) {
@@ -143,17 +138,18 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     let shapes: Vec<Shape> = []
     let labels = spec.labels.clone()
     let grid = b.grid.clone()
+    let look = spec.theme.look()
 
     let top = MARGIN
     if labels.title.len() > 0 {
         for line in wrapped(labels.title, TITLE, .Semibold, width - 2.0 * MARGIN) {
-            shapes.push(.Text { x: MARGIN, y: top + TITLE * 0.8, text: line.clone(), size: TITLE, weight: .Semibold, align: .Start, angle: 0.0, color: INK })
+            shapes.push(.Text { x: MARGIN, y: top + TITLE * 0.8, text: line.clone(), size: TITLE, weight: .Semibold, align: .Start, angle: 0.0, color: look.ink })
             top += TITLE + 6.0
         }
     }
     if labels.subtitle.len() > 0 {
         for line in wrapped(labels.subtitle, SUBTITLE, .Regular, width - 2.0 * MARGIN) {
-            shapes.push(text(MARGIN, top + SUBTITLE * 0.85, line, SUBTITLE, SOFT_INK))
+            shapes.push(text(MARGIN, top + SUBTITLE * 0.85, line, SUBTITLE, look.soft_ink))
             top += SUBTITLE + 6.0
         }
     }
@@ -162,7 +158,7 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     if labels.caption.len() > 0 {
         let lines = wrapped(labels.caption, CAPTION, .Regular, width - 2.0 * MARGIN)
         for k in 0..lines.len() {
-            shapes.push(text(MARGIN, bottom, lines[lines.len() - 1 - k], CAPTION, SOFT_INK))
+            shapes.push(text(MARGIN, bottom, lines[lines.len() - 1 - k], CAPTION, look.soft_ink))
             bottom -= CAPTION + if k + 1 == lines.len() { 10.0 } else { 5.0 }
         }
     }
@@ -238,11 +234,11 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
         let y_lines = !(bars_flat && !bars_up) && !tiles
         for tick in y_scale.ticks {
             let y = p.y + p.h * y_scale.depth(tick.value)
-            if y_lines { shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: GRID }) }
+            if y_lines { shapes.push(.Line { x1: p.x, y1: y, x2: p.x + p.w, y2: y, width: 1.0, color: look.grid }) }
             if i % grid.across != 0 { continue }
             shapes.push(.Text {
                 x: p.x - TICK_GAP, y: y + TICK * font.CAP_HEIGHT / 2.0, text: fitted(tick.label, TICK, .Regular, y_label_room + 0.5)
-                size: TICK, weight: .Regular, align: .End, angle: 0.0, color: SOFT_INK
+                size: TICK, weight: .Regular, align: .End, angle: 0.0, color: look.soft_ink
             })
         }
         let lowest = i + grid.across >= grid.count
@@ -250,7 +246,7 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
         for k in 0..x_scale.ticks.len() {
             let tick = x_scale.ticks[k].clone()
             let x = p.x + p.w * x_scale.share(tick.value)
-            if x_lines { shapes.push(.Line { x1: x, y1: p.y, x2: x, y2: base, width: 1.0, color: GRID }) }
+            if x_lines { shapes.push(.Line { x1: x, y1: p.y, x2: x, y2: base, width: 1.0, color: look.grid }) }
             if !lowest || k % every != 0 || tick.label == "" { continue }
             let label = if tilted { fitted(tick.label, TICK, .Regular, ((x_label_room - TICK) / tilt.sin() + 0.5).min((x - 6.0) / tilt.cos())) } else { tick.label.clone() }
             // Labels stay on the page, and out of the next panel's way.
@@ -260,26 +256,26 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
             let at = if tilted { x } else { x.min(most) }
             shapes.push(.Text {
                 x: at, y: base + TICK_GAP + TICK * font.CAP_HEIGHT, text: label, size: TICK, weight: .Regular
-                align: if tilted { .End } else { .Middle }, angle: if tilted { 0.0 - TILT } else { 0.0 }, color: SOFT_INK
+                align: if tilted { .End } else { .Middle }, angle: if tilted { 0.0 - TILT } else { 0.0 }, color: look.soft_ink
             })
         }
-        if !bars_flat && !bars_up && !tiles { shapes.push(.Line { x1: p.x, y1: base, x2: p.x + p.w, y2: base, width: 1.0, color: AXIS }) }
-        if i < grid.top.len() { shapes.push(.Text { x: p.x, y: p.y - 8.0, text: fitted(grid.top[i], TICK, .Semibold, p.w), size: TICK, weight: .Semibold, align: .Start, angle: 0.0, color: INK }) }
+        if !bars_flat && !bars_up && !tiles { shapes.push(.Line { x1: p.x, y1: base, x2: p.x + p.w, y2: base, width: 1.0, color: look.axis }) }
+        if i < grid.top.len() { shapes.push(.Text { x: p.x, y: p.y - 8.0, text: fitted(grid.top[i], TICK, .Semibold, p.w), size: TICK, weight: .Semibold, align: .Start, angle: 0.0, color: look.ink }) }
         if grid.side.len() > 0 && i % grid.across == grid.across - 1 {
-            shapes.push(.Text { x: p.x + p.w + name_room + 10.0, y: p.y + p.h / 2.0, text: fitted(grid.side[i / grid.across], TICK, .Semibold, p.h), size: TICK, weight: .Semibold, align: .Middle, angle: 90.0, color: INK })
+            shapes.push(.Text { x: p.x + p.w + name_room + 10.0, y: p.y + p.h / 2.0, text: fitted(grid.side[i / grid.across], TICK, .Semibold, p.h), size: TICK, weight: .Semibold, align: .Middle, angle: 90.0, color: look.ink })
         }
     }
     let whole_w = right - left - name_room
     shapes.push(.Text {
         x: left + whole_w / 2.0, y: bottom - 2.0, text: fitted(labels.x ?? "", AXIS_TITLE, .Regular, whole_w), size: AXIS_TITLE
-        weight: .Regular, align: .Middle, angle: 0.0, color: INK
+        weight: .Regular, align: .Middle, angle: 0.0, color: look.ink
     })
     shapes.push(.Text {
         x: MARGIN + AXIS_TITLE * 0.8, y: (panels_top + panels_bottom) / 2.0, text: fitted(labels.y ?? "", AXIS_TITLE, .Regular, panels_bottom - panels_top), size: AXIS_TITLE
-        weight: .Regular, align: .Middle, angle: -90.0, color: INK
+        weight: .Regular, align: .Middle, angle: -90.0, color: look.ink
     })
 
-    let f = Frame { x: x_scale, y: y_scale, panels, width, height }
+    let f = Frame { x: x_scale, y: y_scale, panels, width, height, look }
     let placed = draw_layers(spec, b, art, f, bars_up, bars_flat, mut shapes)
     placed.squeezed = every > 1 || (for t in f.x.ticks { if t.label == "" { break true } } else { false })
     let across_page = width - 2.0 * MARGIN
@@ -295,7 +291,7 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     legend.draw(if sideways { MARGIN } else { width - MARGIN - legend.width }, if sideways { legend_y } else { panels_top }, panels_bottom - panels_top, mut shapes)
 
     let title = if labels.title.len() > 0 { labels.title.clone() } else { "${labels.y ?? ""} by ${labels.x ?? ""}" }
-    (Scene { width, height, title: move title, shapes: move shapes }, move placed)
+    (Scene { width, height, title: move title, shapes: move shapes, paper: look.paper }, move placed)
 }
 
 priv fn y_ticks(height: f64) -> u64 { (height / 55.0).max(3.0).to_u64() }

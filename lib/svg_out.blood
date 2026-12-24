@@ -9,13 +9,13 @@ pub fn Scene.to_svg(scene: Scene) -> std.bytes.Bytes {
     let h = short(scene.height)
     out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$w\" height=\"$h\" viewBox=\"0 0 $w $h\" role=\"img\" font-family=\"$FONTS\">\n<title>")
     push_escaped(mut out, scene.title)
-    out.push_str("</title>\n<rect width=\"$w\" height=\"$h\" fill=\"#ffffff\"/>\n")
-    for shape in scene.shapes { push_shape(mut out, shape) }
+    out.push_str("</title>\n<rect width=\"$w\" height=\"$h\" fill=\"${written(scene.paper)}\"/>\n")
+    for shape in scene.shapes { push_shape(mut out, shape, scene.paper) }
     out.push_str("</svg>\n")
     out
 }
 
-priv fn push_shape(mut out: std.bytes.Bytes, shape: Shape) {
+priv fn push_shape(mut out: std.bytes.Bytes, shape: Shape, paper: u32) {
     match shape {
         .Rect { x, y, w, h, fill } => {
             out.push_str("<rect")
@@ -33,7 +33,7 @@ priv fn push_shape(mut out: std.bytes.Bytes, shape: Shape) {
             attribute(mut out, "r", r)
             paint(mut out, "fill", fill)
             if edge > 0.0 {
-                paint(mut out, "stroke", WHITE)
+                paint(mut out, "stroke", paper)
                 attribute(mut out, "stroke-width", edge)
             }
             out.push_str("/>\n")

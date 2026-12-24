@@ -1,7 +1,6 @@
 # bplot design
 
-Status: agreed on 2026-12-24. Steps 1 to 3 and 5 of the [plan](#plan) are built, and step 4 is under way. Themes
-are not built, so what this says about them is still a plan.
+Status: agreed on 2026-12-24. Steps 1 to 3 and 5 of the [plan](#plan) are built, and step 4 is under way.
 
 `bplot` turns a small JSON spec and a data file into a good-looking plot. It is a single command-line
 program written in Blood. Agents are the main users, and people can use it directly too.
@@ -72,7 +71,7 @@ Only `data`, `aes` and `layers` are required.
 | `facet` | `wrap` with one column and optionally `columns`, or `rows` and `cols` |
 | `labels` | `title`, `subtitle`, `caption`, and a name for any channel |
 | `legend` | `right`, `bottom`, `top` or `none` |
-| `theme` | A theme name (not built yet) |
+| `theme` | `light` or `dark` |
 | `size` | `small`, `medium`, `wide`, or a width and height. Chosen to fit names and panels if left out |
 
 `lib/schema.blood` lists every key once. The reader, the JSON Schema and `bplot guide keys` all use it.
@@ -274,7 +273,12 @@ I found no statistics library, so means, medians, bins and later smoothing are o
 
 ## The look
 
-- One light theme first: white background, light grid, no box around panels, clear text sizes.
+- Two themes, `light` and `dark`: a quiet grid, no box around panels, clear text sizes. `lib/look.blood` holds
+  every color that doesn't come from the spec, so a new theme is one more case there.
+- The dark theme has its own colors with the same hues, chosen by searching for the six that stay furthest apart
+  for color-blind readers on its background. Names of lines and numbers on bars are checked for contrast.
+- `ink` is a color name for the theme's words, so a spec works in both themes. A chosen color that almost
+  disappears into the background is a warning.
 - Categorical colors: Okabe-Ito, chosen for color-blind readers. Sequential: viridis. Diverging: blue
   to orange through a neutral middle.
 - More than eight categories is a warning that suggests facets or grouping the rest as "other".
@@ -319,7 +323,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 3. Data (done) | The `query` key, with one or more files |
 | 4. Agent tests | `edit` (done), and the 50 requests (30 so far), with agents looking at their PNGs, and fixes from what they show |
 | 5. Spread and trends (done) | Boxes, densities, violins, trends, durations |
-| 6. More | Dark theme, Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
+| 6. More | Dark theme (built), Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
 
 ## Risks
 

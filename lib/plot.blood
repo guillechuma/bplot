@@ -256,6 +256,7 @@ priv fn titled(c: Column) -> str { title_for(c.name, c.unit) }
 // ---- Defaults
 
 priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
+    let look = spec.theme.look()
     spec.scales.x.kind = .Some(b.x.kind)
     spec.scales.y.kind = .Some(b.y.kind)
     if b.x.reversed { spec.scales.x.reverse = .Some(true) }
@@ -296,19 +297,19 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
             }
             .Dash => {
                 if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(3.0) }
-                if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("#1f2937") }
+                if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("ink") }
             }
             .Trend => {
                 if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(2.5) }
-                if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("#1f2937") }
+                if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("ink") }
             }
             .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box => {}
             .Density => {
                 let on_bars = for l in spec.layers { if l.stat is .Some(.Bin) { break true } } else { false }
-                if on_bars && spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("#1f2937") }
+                if on_bars && spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("ink") }
             }
         }
-        if spec.layers[i].set.color is .None && b.layers[i].color is .None && !(spec.layers[i].geom is .Rule | .Text | .Band) { spec.layers[i].set.color = .Some("#0072b2") }
+        if spec.layers[i].set.color is .None && b.layers[i].color is .None && !(spec.layers[i].geom is .Rule | .Text | .Band) { spec.layers[i].set.color = .Some(written(look.category(0))) }
     }
 }
 
@@ -330,6 +331,23 @@ priv fn natural_size(b: Bound) -> Vec<f64> {
 }
 
 // ---- Report
+
+/// Whether layer `i` is drawn over filled shapes instead of the background. Words with a constant color go past
+/// the end of bars, unless the spec says where they go.
+priv fn over_fills(layers: [Layer], i: u64) -> bool {
+    let words = layers[i].geom is .Text && layers[i].set.side is .None && layers[i].set.x is .None
+    for j in 0..i {
+        match layers[j].geom {
+            .Tile => return true
+            .Bar | .Histogram | .Box | .Density | .Band => if !words { return true }
+            .Point | .Line | .Rule | .Dash | .Trend | .Text => {}
+        }
+    }
+    false
+}
+
+/// Below this, a color almost disappears into the background.
+priv const LEAST_CONTRAST: f64 = 1.4
 
 /// Worked-out values listed for each layer.
 priv const MOST_VALUES: u64 = 30
@@ -372,6 +390,14 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     }
     if placed.squeezed {
         warnings.push(Problem { code: "crowded_labels", at: "aes.x", message: "some labels on the x axis were left out because they don't fit", suggest: "swap `x` and `y`, or use a wider `size`" })
+    }
+    let look = asked.theme.look()
+    let chosen: Vec<(str, str)> = [("layers[$i].set.color", asked.layers[i].set.color.clone() ?? "") for i in 0..asked.layers.len() if !over_fills(asked.layers, i)]
+    for name in asked.scales.color.values.keys() { chosen.push(("scales.color.values.$name", asked.scales.color.values.lookup(name) ?? "")) }
+    for (at, text) in chosen {
+        let color = look.read(text) ?? continue
+        if contrast(color, look.paper) >= LEAST_CONTRAST { continue }
+        warnings.push(Problem { code: "low_contrast", at: at.clone(), message: "`$text` is hard to see on the ${name_of(asked.theme)} background", suggest: "ink" })
     }
     for name in placed.cut_titles {
         warnings.push(Problem { code: "cut_title", at: "labels.$name", message: "this is too long for the plot, so its end was cut off", suggest: "shorten it, or use a larger `size`" })

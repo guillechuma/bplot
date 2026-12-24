@@ -13,10 +13,11 @@ struct Palette {
     log: bool
     diverging: bool
     reversed: bool
+    look: Look
 }
 
 priv fn palette_for(b: Bound, spec: Spec, rows: [u64]) -> Palette {
-    let out = Palette { column: b.color(), names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: spec.scales.color.reverse ?? false }
+    let out = Palette { column: b.color(), names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: spec.scales.color.reverse ?? false, look: spec.theme.look() }
     let at = out.column ?? return out
     let c = b.columns[at].clone()
     if c.meaning.is_names() {
@@ -24,9 +25,9 @@ priv fn palette_for(b: Bound, spec: Spec, rows: [u64]) -> Palette {
         let n = c.levels.len()
         for i in 0..n {
             let k = if out.reversed { n - 1 - i } else { i }
-            // Names with an order go from dark to light, stopping before the yellow that is hard to see.
-            let usual = if c.meaning.is_ordered() && n > 1 { smooth_color(0.88 * k.to_f64() / (n - 1).to_f64(), false) } else { CATEGORY_COLORS[k % CATEGORY_COLORS.len()] }
-            out.colors.push(if spec.scales.color.values.lookup(c.levels[i]) is .Some(text) { read_color(text) ?? usual } else { usual })
+            // Names with an order go from dark to light.
+            let usual = if c.meaning.is_ordered() && n > 1 { out.look.ordered(k, n) } else { out.look.category(k) }
+            out.colors.push(if spec.scales.color.values.lookup(c.levels[i]) is .Some(text) { out.look.read(text) ?? usual } else { usual })
         }
         return out
     }
@@ -51,14 +52,14 @@ fn Palette.kind(p: Palette) -> ScaleKind { if p.log { .Log } else { .Linear } }
 
 /// The color of one value of the column.
 fn Palette.of(p: Palette, x: f64) -> u32 {
-    if p.column is .None { return CATEGORY_COLORS[0] }
-    if x.is_nan() { return NO_VALUE }
+    if p.column is .None { return p.look.category(0) }
+    if x.is_nan() { return p.look.no_value }
     if p.names { return p.colors[x.to_u64()] }
     let k = p.kind()
     p.along((k.even(x) - k.even(p.lo)) / (k.even(p.hi) - k.even(p.lo)))
 }
 
-fn Palette.along(p: Palette, share: f64) -> u32 { smooth_color(if p.reversed { 1.0 - share } else { share }, p.diverging) }
+fn Palette.along(p: Palette, share: f64) -> u32 { p.look.smooth(if p.reversed { 1.0 - share } else { share }, p.diverging) }
 
 /// The values and radii at the two ends of a size scale.
 @derive(Copy)
@@ -138,7 +139,7 @@ priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, s
             let gap = for i in 0..layers.len() {
                 if b.layers[i].color is .Some(_) { for x in layers[i].color { if x.is_nan() { break } } else { continue }; break true }
             } else { false }
-            if gap { out.entries.push(("No value", NO_VALUE)) }
+            if gap { out.entries.push(("No value", palette.look.no_value)) }
             if shown < levels.len() { out.entries.push(("and ${levels.len() - shown} more", 0)) }
         } else {
             let meaning = b.columns[c].meaning
@@ -199,8 +200,8 @@ priv fn Legend.flow(mut l: Legend, room: f64) {
     }
 }
 
-priv fn heading(x: f64, y: f64, text: str) -> Shape {
-    .Text { x, y, text: text.clone(), size: AXIS_TITLE, weight: .Semibold, align: .Start, angle: 0.0, color: INK }
+priv fn heading(x: f64, y: f64, text: str, color: u32) -> Shape {
+    .Text { x, y, text: text.clone(), size: AXIS_TITLE, weight: .Semibold, align: .Start, angle: 0.0, color }
 }
 
 /// Draws a swatch in the row that starts at `x`, `y`.
@@ -216,14 +217,15 @@ priv fn draw_swatch(kind: Swatch, x: f64, y: f64, color: u32, mut shapes: Vec<Sh
 
 /// Draws the legend with its top left corner at `x`, `y`. `tall` is the height of the panels.
 fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
+    let ink = l.palette.look.ink
     let half = TICK * font.CAP_HEIGHT / 2.0
     let y = top
     if l.place is .Top | .Bottom {
-        if l.title.len() > 0 { shapes.push(heading(x, y + l.lower + ROW / 2.0 + AXIS_TITLE * font.CAP_HEIGHT / 2.0, l.title)) }
+        if l.title.len() > 0 { shapes.push(heading(x, y + l.lower + ROW / 2.0 + AXIS_TITLE * font.CAP_HEIGHT / 2.0, l.title, ink)) }
         for i in 0..l.entries.len() {
             let (dx, dy) = (l.spots[i].0, l.spots[i].1 + l.lower)
             draw_swatch(l.swatch, x + dx, y + dy, l.entries[i].1, mut shapes)
-            shapes.push(text(x + dx + SWATCH, y + dy + ROW / 2.0 + half, l.entries[i].0, TICK, INK))
+            shapes.push(text(x + dx + SWATCH, y + dy + ROW / 2.0 + half, l.entries[i].0, TICK, ink))
         }
         if l.bar is .Some(s) {
             let from = x + font.text_width(l.title, AXIS_TITLE, .Semibold) + ENTRY_GAP
@@ -234,28 +236,28 @@ fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
             }
             for t in s.ticks {
                 let at = from + BAR_LENGTH * s.share(t.value)
-                shapes.push(.Text { x: at, y: y + BAR_WIDTH + 16.0, text: t.label.clone(), size: TICK, weight: .Regular, align: .Middle, angle: 0.0, color: INK })
+                shapes.push(.Text { x: at, y: y + BAR_WIDTH + 16.0, text: t.label.clone(), size: TICK, weight: .Regular, align: .Middle, angle: 0.0, color: ink })
             }
         }
         if l.sizes.len() > 0 {
             let first = l.entries.len()
-            shapes.push(heading(x + l.spots[first].0, y + l.spots[first].1 + AXIS_TITLE * font.CAP_HEIGHT / 2.0, l.size_title))
+            shapes.push(heading(x + l.spots[first].0, y + l.spots[first].1 + AXIS_TITLE * font.CAP_HEIGHT / 2.0, l.size_title, ink))
             for i in 0..l.sizes.len() {
                 let (dx, dy) = l.spots[first + 1 + i]
                 let r = l.sizes[i].1
-                shapes.push(.Circle { x: x + dx, y: y + dy, r, fill: NO_VALUE, edge: 0.0 })
-                shapes.push(text(x + dx + r + 6.0, y + dy + half, l.sizes[i].0, TICK, INK))
+                shapes.push(.Circle { x: x + dx, y: y + dy, r, fill: l.palette.look.no_value, edge: 0.0 })
+                shapes.push(text(x + dx + r + 6.0, y + dy + half, l.sizes[i].0, TICK, ink))
             }
         }
         return
     }
     if l.title.len() > 0 {
-        shapes.push(heading(x, y + AXIS_TITLE * 0.8, l.title))
+        shapes.push(heading(x, y + AXIS_TITLE * 0.8, l.title, ink))
         y += AXIS_TITLE + 10.0
     }
     for (label, color) in l.entries {
         draw_swatch(l.swatch, x, y, color, mut shapes)
-        shapes.push(text(x + SWATCH, y + ROW / 2.0 + half, label, TICK, INK))
+        shapes.push(text(x + SWATCH, y + ROW / 2.0 + half, label, TICK, ink))
         y += ROW
     }
     if l.bar is .Some(s) {
@@ -269,18 +271,18 @@ fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
         for t in s.ticks {
             let at = y + h * (1.0 - s.share(t.value))
             shapes.push(.Line { x1: x + BAR_WIDTH - 4.0, y1: at, x2: x + BAR_WIDTH, y2: at, width: 1.0, color: WHITE })
-            shapes.push(text(x + BAR_WIDTH + 8.0, at + half, t.label, TICK, INK))
+            shapes.push(text(x + BAR_WIDTH + 8.0, at + half, t.label, TICK, ink))
         }
         y += h
     }
     if l.sizes.len() == 0 { return }
     if l.title.len() > 0 { y += 18.0 }
-    shapes.push(heading(x, y + AXIS_TITLE * 0.8, l.size_title))
+    shapes.push(heading(x, y + AXIS_TITLE * 0.8, l.size_title, ink))
     y += AXIS_TITLE + 10.0
     for (label, r) in l.sizes {
         let row = ROW.max(2.0 * r + 4.0)
-        shapes.push(.Circle { x: x + 14.0, y: y + row / 2.0, r, fill: NO_VALUE, edge: 0.0 })
-        shapes.push(text(x + 36.0, y + row / 2.0 + half, label, TICK, INK))
+        shapes.push(.Circle { x: x + 14.0, y: y + row / 2.0, r, fill: l.palette.look.no_value, edge: 0.0 })
+        shapes.push(text(x + 36.0, y + row / 2.0 + half, label, TICK, ink))
         y += row
     }
 }

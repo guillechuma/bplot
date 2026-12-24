@@ -189,6 +189,7 @@ pub struct Spec {
     @std.Json(omit_empty) pub facet: Option<Facet> = .None
     pub labels: Labels
     pub legend: LegendPlace
+    pub theme: Theme
     /// Width and height in pixels. PNGs have twice as many, so they stay sharp.
     @std.Json(omit_empty) pub size: Option<Vec<f64>> = .None
 }
@@ -200,7 +201,7 @@ pub fn Spec.new(data: str) -> Spec {
     Spec {
         data: .Str { value: data.clone() }, fields: Map.new(), aes: Aes {}, layers: []
         scales: Scales { x: Axis {}, y: Axis {}, color: ColorScale { values: Map.new() } }
-        labels: Labels {}, legend: .Right
+        labels: Labels {}, legend: .Right, theme: .Light
     }
 }
 
@@ -358,7 +359,7 @@ priv fn Reader.text(mut r: Reader, node: std.json.DocNode, at: str, key: str) ->
     let value = node.get(key)?
     if value.as_str() is .Some(text) { return .Some(text) }
     let empty = value.encode() == "null"
-    let suggest = if !empty { "\"${value.encode()}\"" } else if at.starts_with("layers") && key == "color" { "a constant in the layer's `set`, such as {\"color\": \"#1f2937\"}, so that it isn't split by color" } else { "leave out `$key`" }
+    let suggest = if !empty { "\"${value.encode()}\"" } else if at.starts_with("layers") && key == "color" { "a constant in the layer's `set`, such as {\"color\": \"ink\"}, so that it isn't split by color" } else { "leave out `$key`" }
     r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be text", suggest })
     .None
 }
@@ -441,7 +442,7 @@ priv fn Reader.ends(mut r: Reader, node: std.json.DocNode, at: str) -> Option<Ve
 }
 
 priv fn Reader.color(mut r: Reader, name: str, at: str) {
-    if read_color(name) is .None {
+    if Theme.Light.look().read(name) is .None {
         r.problems.push(Problem { code: "unknown_color", at: at.clone(), message: "`$name` isn't a color. To color by a column, use `aes.color`", suggest: "#0072b2" })
     }
 }
@@ -523,6 +524,7 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
             }
         }
     }
+    spec.theme = r.choice<Theme>(root, "", "theme") ?? .Light
     spec.legend = r.choice<LegendPlace>(root, "", "legend") ?? .Right
     if root.get("size") is .Some(node) { spec.size = r.size(node) }
     spec

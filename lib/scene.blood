@@ -7,7 +7,7 @@ pub enum Align { Start, Middle, End }
 /// Colors are `0xRRGGBBAA`. Later shapes cover earlier ones.
 pub enum Shape {
     Rect { x: f64, y: f64, w: f64, h: f64, fill: u32 }
-    /// `edge` is the width of a white outline that keeps touching circles apart.
+    /// `edge` is the width of an outline in the background's color that keeps touching circles apart.
     Circle { x: f64, y: f64, r: f64, fill: u32, edge: f64 }
     Line { x1: f64, y1: f64, x2: f64, y2: f64, width: f64, color: u32 }
     /// Straight pieces with round corners, drawn in one go so that see-through lines don't show joints.
@@ -24,6 +24,8 @@ pub struct Scene {
     /// Read aloud by screen readers.
     pub title: str
     pub shapes: Vec<Shape>
+    pub paper: u32 = WHITE
 }
 
 pub const WHITE: u32 = 0xFFFF_FFFF
+pub const DARK_INK: u32 = 0x1F29_37FF

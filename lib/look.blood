@@ -1,0 +1,103 @@
+/// Themes: every color that doesn't come from the spec.
+namespace bplot
+
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum Theme {
+    Light
+    Dark
+}
+
+@derive(Copy)
+struct Look {
+    theme: Theme
+    /// The background, which also keeps touching points apart.
+    paper: u32
+    ink: u32
+    soft_ink: u32
+    grid: u32
+    axis: u32
+    rule: u32
+    no_value: u32
+}
+
+fn Theme.look(t: Theme) -> Look {
+    match t {
+        .Light => Look { theme: t, paper: WHITE, ink: DARK_INK, soft_ink: 0x5B65_73FF, grid: 0xE8EA_EEFF, axis: 0x9AA3_AFFF, rule: 0x4B55_63FF, no_value: 0xB5BB_C4FF }
+        .Dark => Look { theme: t, paper: 0x1618_1DFF, ink: 0xE8EA_EDFF, soft_ink: 0xA9B0_BBFF, grid: 0x2B2F_37FF, axis: 0x6670_7DFF, rule: 0xB8BE_C8FF, no_value: 0x6B73_80FF }
+    }
+}
+
+/// Reads a color from a spec. `ink` is the color of the theme's own words.
+fn Look.read(l: Look, text: str) -> Option<u32> { if text == "ink" { .Some(l.ink) } else { read_color(text) } }
+
+/// The color of name `i`. Both themes give a name the same hue.
+fn Look.category(l: Look, i: u64) -> u32 {
+    if l.theme is .Dark { DARK_CATEGORY_COLORS[i % DARK_CATEGORY_COLORS.len()] } else { CATEGORY_COLORS[i % CATEGORY_COLORS.len()] }
+}
+
+/// The color of ordered name `i` of `n`, without the end of the scale that is close to the background.
+fn Look.ordered(l: Look, i: u64, n: u64) -> u32 {
+    let share = i.to_f64() / (n - 1).to_f64()
+    if l.theme is .Dark { smooth_color(0.3 + 0.7 * share, false) } else { smooth_color(0.88 * share, false) }
+}
+
+/// The color `share` of the way along a smooth scale, from 0 to 1.
+fn Look.smooth(l: Look, share: f64, diverging: bool) -> u32 {
+    if l.theme is .Light { return smooth_color(share, diverging) }
+    if diverging { blend(DARK_DIVERGING, share) } else { smooth_color(0.15 + 0.85 * share, false) }
+}
+
+/// The contrast that small words need.
+priv const READABLE: f64 = 4.5
+
+/// The same hue, moved away from the background until words in it can be read.
+fn Look.legible(l: Look, color: u32) -> u32 {
+    let end: u32 = if l.theme is .Light { 0x0000_00FF } else { WHITE }
+    for step in 0..20 {
+        let c = toward(color, end, step.to_f64() * 0.05)
+        if contrast(c, l.paper) >= READABLE { return c }
+    }
+    l.ink
+}
+
+/// White or dark, whichever is easier to read on `fill`.
+fn Look.ink_on(l: Look, fill: u32) -> u32 {
+    let dark = if l.theme is .Light { brightness(fill) > 150.0 } else { contrast(DARK_INK, fill) > contrast(WHITE, fill) }
+    if dark { DARK_INK } else { WHITE }
+}
+
+/// `color` moved a `share` of the way to `end`, with its own opacity.
+priv fn toward(color: u32, end: u32, share: f64) -> u32 {
+    let out = color & 255
+    for shift in [24u32, 16, 8] {
+        let (a, b) = (((color >> shift) & 255).to_f64(), ((end >> shift) & 255).to_f64())
+        out = out | ((a + (b - a) * share).to_u32() << shift)
+    }
+    out
+}
+
+/// How light a color looks, from 0 to 255.
+priv fn brightness(color: u32) -> f64 {
+    0.299 * (color >> 24).to_f64() + 0.587 * ((color >> 16) & 255).to_f64() + 0.114 * ((color >> 8) & 255).to_f64()
+}
+
+/// How far apart two colors are in lightness, from 1 to 21, as the web's accessibility rules count it.
+priv fn contrast(a: u32, b: u32) -> f64 {
+    let (p, q) = (luminance(a), luminance(b))
+    (p.max(q) + 0.05) / (p.min(q) + 0.05)
+}
+
+priv fn luminance(color: u32) -> f64 {
+    let parts: Vec<f64> = [((color >> shift) & 255).to_f64() / 255.0 for shift in [24u32, 16, 8]]
+    let even: Vec<f64> = [if c <= 0.04045 { c / 12.92 } else { std.f64.pow((c + 0.055) / 1.055, 2.4) } for c in parts]
+    0.2126 * even[0] + 0.7152 * even[1] + 0.0722 * even[2]
+}
+
+/// A color as it is written in a spec.
+priv fn written(color: u32) -> str {
+    let out = std.bytes.Bytes.with_capacity(7)
+    out.push_byte('#')
+    out.push_hex((color >> 8).to_u64(), 6, .Lower)
+    std.text.from_utf8_lossy(out.view_of())
+}

@@ -65,7 +65,7 @@ Add `--spec` to print the JSON those flags stand for.
 | A period or a range | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
 | A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}` |
 | Values on bars or tiles, or the medians of boxes | `text` after them, with nothing else |
-| Totals of stacked bars | `text` after `bar`, with `"stat": "sum", "set": {"color": "#1f2937"}` |
+| Totals of stacked bars | `text` after `bar`, with `"stat": "sum", "set": {"color": "ink"}` |
 | Names on points | `text` after `point`, with `aes.label` |
 | A note | `text` with `"set": {"x": 5, "y": 20, "label": "Sale starts"}` |
 | A number for each pair of names (a heatmap) | `tile`, with names on `x` and `y` and the number as `color` |
@@ -95,7 +95,7 @@ Add `--spec` to print the JSON those flags stand for.
   (95% confidence), `intercept` and `r2`. A smooth trend is loess, fitted around each place to the nearest 75%
   of the points. It has no band, and the report lists five places on it.
   On a log axis the line is straight on the page. For one trend over all colors, give
-  it a constant color: `{"geom": "trend", "set": {"color": "#1f2937"}}`.
+  it a constant color: `{"geom": "trend", "set": {"color": "ink"}}`.
 - **Durations** such as `5:30` or `1:06:28` are read as they are, and `set`, `domain` and `ticks` take them too.
   For seconds, for example from a `query`, use `"fields": {"time": "duration"}`. `bin_width` and the
   numbers in the report are in seconds.
@@ -114,6 +114,8 @@ Add `--spec` to print the JSON those flags stand for.
 - **Dates** in a spec are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`. Files can also
   have `25/12/2024`, and semicolons with decimal commas. `describe` says how it read them, and a `query`
   gets the dates year first and the numbers with points.
+- **`"theme": "dark"`** suits dark slides and pages, and keeps each name's hue. `"color": "ink"` is the color of
+  the theme's words, dark on `light` and light on `dark`, so prefer it to a fixed black or white.
 - **Titles** go on up to three lines, and margins and ticks are handled for you. Leave out `size` unless asked.
   A PNG has twice as many pixels as `size`, so that it looks sharp. For labels at
   chosen places, use `"scales": {"x": {"ticks": [0, 2, 4, 8, 12]}}`. An empty title, `"x": ""`, leaves no space.
@@ -154,7 +156,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 23] = [
+pub const RECIPES: [Recipe; 24] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -251,12 +253,23 @@ pub const RECIPES: [Recipe; 23] = [
   ],
   "labels": {"x": ""}
 }"## }
+    Recipe { name: "dark", about: "For a dark slide or page", spec: r##"{
+  "data": "visits.csv",
+  "aes": {"x": "day", "y": "visits", "color": "city"},
+  "layers": [
+    {"geom": "point", "set": {"opacity": 0.5}},
+    {"geom": "trend", "stat": "smooth"},
+    {"geom": "text"}
+  ],
+  "labels": {"title": "Visits grew in every city", "x": ""},
+  "theme": "dark"
+}"## }
     Recipe { name: "medians", about: "Every row, with a line at the median of each name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "species", "y": "body_mass_g", "color": "species"},
   "layers": [
     {"geom": "point", "set": {"opacity": 0.5}},
-    {"geom": "dash", "stat": "median", "set": {"color": "#1f2937"}}
+    {"geom": "dash", "stat": "median", "set": {"color": "ink"}}
   ]
 }"## }
     Recipe { name: "pyramid", about: "Two sides, without minus signs", spec: r##"{
@@ -309,7 +322,7 @@ pub const RECIPES: [Recipe; 23] = [
     Recipe { name: "totals", about: "Stacked bars with the size of each part and the total", spec: r##"{
   "data": "sales.csv",
   "aes": {"x": "revenue", "y": "product", "color": "quarter"},
-  "layers": [{"geom": "bar"}, {"geom": "text"}, {"geom": "text", "stat": "sum", "set": {"color": "#1f2937"}}],
+  "layers": [{"geom": "bar"}, {"geom": "text"}, {"geom": "text", "stat": "sum", "set": {"color": "ink"}}],
   "scales": {"y": {"sort": "descending"}},
   "legend": "top"
 }"## }
