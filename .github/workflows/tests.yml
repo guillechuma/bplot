@@ -1,0 +1,55 @@
+name: tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces a run that hasn't finished.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # To upgrade, copy the checksum of linux-x86_64 from SHA256SUMS.txt in Blood's release.
+  BLOOD_VERSION: 0.0.22
+  BLOOD_SHA256: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
+
+jobs:
+  test:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: bplot
+            run: |
+              blood pkg fetch
+              blood test
+              blood build --release bplot_cli.main -o target/bplot
+              python3 tools/test_help.py
+          - part: viewer
+            run: tools/view.sh test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Blood
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          echo "$BLOOD_SHA256  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/blood"
+          tar xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      - name: Test
+        run: ${{ matrix.run }}
+      - name: Examples are up to date
+        if: matrix.part == 'bplot'
+        run: |
+          tools/update_examples.sh
+          git status --short
+          test -z "$(git status --porcelain)"

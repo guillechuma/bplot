@@ -38,6 +38,10 @@ fi
 rsync -a --delete lib cli view target/view/
 cp view/workspace.blood view/package.lock target/view/
 cd target/view
+# Blood doesn't download packages by itself when it builds or tests.
+if [ "$verb" != lock ] && ! cmp -s package.lock fetched.lock; then
+    blood pkg fetch && cp package.lock fetched.lock
+fi
 case "$verb" in
     build)
         if [ ! -e "$prefix/include/webgpu/webgpu.h" ]; then
