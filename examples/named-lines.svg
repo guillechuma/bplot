@@ -2,27 +2,27 @@
 <title>Visits by </title>
 <rect width="720" height="480" fill="#ffffff"/>
 <line x1="74.6" y1="394.02" x2="674.76" y2="394.02" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="398.38" font-size="12" text-anchor="end" fill="#5b6573">100</text>
+<text x="66.6" y="398.16" font-size="12" text-anchor="end" fill="#5b6573">100</text>
 <line x1="74.6" y1="331.71" x2="674.76" y2="331.71" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="336.07" font-size="12" text-anchor="end" fill="#5b6573">120</text>
+<text x="66.6" y="335.85" font-size="12" text-anchor="end" fill="#5b6573">120</text>
 <line x1="74.6" y1="269.39" x2="674.76" y2="269.39" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="273.75" font-size="12" text-anchor="end" fill="#5b6573">140</text>
+<text x="66.6" y="273.53" font-size="12" text-anchor="end" fill="#5b6573">140</text>
 <line x1="74.6" y1="207.07" x2="674.76" y2="207.07" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="211.44" font-size="12" text-anchor="end" fill="#5b6573">160</text>
+<text x="66.6" y="211.21" font-size="12" text-anchor="end" fill="#5b6573">160</text>
 <line x1="74.6" y1="144.76" x2="674.76" y2="144.76" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="149.12" font-size="12" text-anchor="end" fill="#5b6573">180</text>
+<text x="66.6" y="148.9" font-size="12" text-anchor="end" fill="#5b6573">180</text>
 <line x1="74.6" y1="82.44" x2="674.76" y2="82.44" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="86.8" font-size="12" text-anchor="end" fill="#5b6573">200</text>
+<text x="66.6" y="86.58" font-size="12" text-anchor="end" fill="#5b6573">200</text>
 <line x1="74.6" y1="20.12" x2="674.76" y2="20.12" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="24.49" font-size="12" text-anchor="end" fill="#5b6573">220</text>
+<text x="66.6" y="24.26" font-size="12" text-anchor="end" fill="#5b6573">220</text>
 <line x1="155.22" y1="20" x2="155.22" y2="444" stroke="#e8eaee" stroke-width="1"/>
-<text x="155.22" y="460.72" font-size="12" text-anchor="middle" fill="#5b6573">Apr 2024</text>
+<text x="155.22" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Apr 2024</text>
 <line x1="326.65" y1="20" x2="326.65" y2="444" stroke="#e8eaee" stroke-width="1"/>
-<text x="326.65" y="460.72" font-size="12" text-anchor="middle" fill="#5b6573">Jul</text>
+<text x="326.65" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Jul</text>
 <line x1="499.95" y1="20" x2="499.95" y2="444" stroke="#e8eaee" stroke-width="1"/>
-<text x="499.95" y="460.72" font-size="12" text-anchor="middle" fill="#5b6573">Oct</text>
+<text x="499.95" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Oct</text>
 <line x1="673.26" y1="20" x2="673.26" y2="444" stroke="#e8eaee" stroke-width="1"/>
-<text x="673.26" y="460.72" font-size="12" text-anchor="middle" fill="#5b6573">Jan 2025</text>
+<text x="673.26" y="460.28" font-size="12" text-anchor="middle" fill="#5b6573">Jan 2025</text>
 <line x1="74.6" y1="444" x2="674.76" y2="444" stroke="#9aa3af" stroke-width="1"/>
 <text x="374.68" y="458" font-size="13" text-anchor="middle" fill="#1f2937"></text>
 <text x="30.4" y="232" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 232)" fill="#1f2937">Visits</text>
@@ -31,9 +31,9 @@
 <polyline points="96.83,428.3 106.25,415.83 115.67,378.44 125.08,387.79 134.5,356.63 143.92,337.94 153.34,306.78 162.76,369.1 172.18,306.78 181.6,316.13 191.02,344.17 200.43,337.94 209.85,356.63 219.27,331.71 228.69,362.86 238.11,375.33 247.53,381.56 256.95,384.67 266.37,381.56 275.78,387.79 285.2,334.82" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#e69f00" stroke-width="2"/>
 <polyline points="341.72,269.39 351.13,250.69 360.55,225.77 369.97,200.84 379.39,210.19 388.81,200.84 398.23,160.34 407.65,179.03 417.07,203.96 426.48,157.22 435.9,188.38 445.32,216.42 454.74,235.12 464.16,219.54 473.58,244.46 483,253.81 492.42,260.04 501.83,247.58 511.25,216.42 520.67,235.12 530.09,238.23 539.51,191.49 548.93,185.26 558.35,154.1 567.77,129.18 577.18,132.29 586.6,113.6 596.02,91.79 605.44,94.9 614.86,54.4 624.28,35.7 633.7,48.17 643.12,51.28 652.53,51.28" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#e69f00" stroke-width="2"/>
 <polyline points="96.83,250.69 106.25,235.12 115.67,216.42 125.08,210.19 134.5,191.49 143.92,203.96 153.34,169.68 162.76,172.8 172.18,194.61 181.6,219.54 191.02,191.49 200.43,185.26 209.85,225.77 219.27,235.12 228.69,250.69 238.11,241.35 247.53,275.62 256.95,250.69 266.37,275.62 275.78,256.93 285.2,266.27 294.62,263.16 304.04,272.51 313.46,247.58 322.88,228.88 332.3,197.73 341.72,191.49 351.13,191.49 360.55,160.34 369.97,141.64 379.39,150.99 388.81,150.99 398.23,147.87 407.65,132.29 417.07,141.64 426.48,172.8 435.9,163.45 445.32,188.38 454.74,207.07 464.16,188.38 473.58,207.07 483,238.23 492.42,235.12 501.83,232 511.25,250.69 520.67,238.23 530.09,219.54 539.51,247.58 548.93,203.96 558.35,182.15 567.77,172.8 577.18,185.26 586.6,144.76 596.02,150.99 605.44,116.71 614.86,107.37 624.28,110.48 633.7,122.95 643.12,122.95 652.53,104.25" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#009e73" stroke-width="2"/>
-<text x="660.53" y="55.64" font-size="12" fill="#956700">Lima</text>
-<text x="660.53" y="80.57" font-size="12" fill="#0072b2">Oslo</text>
-<text x="660.53" y="108.61" font-size="12" fill="#008661">Cairo</text>
-<rect x="561.35" y="20.28" width="63.6" height="14.72" fill="#ffffff" fill-opacity="0.8"/>
+<text x="660.53" y="55.42" font-size="12" fill="#956700">Lima</text>
+<text x="660.53" y="80.35" font-size="12" fill="#0072b2">Oslo</text>
+<text x="660.53" y="108.39" font-size="12" fill="#008661">Cairo</text>
+<rect x="561.35" y="20.72" width="63.6" height="14.28" fill="#ffffff" fill-opacity="0.8"/>
 <text x="564.35" y="32" font-size="12" fill="#4b5563">Campaign</text>
 </svg>

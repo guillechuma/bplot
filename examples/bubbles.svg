@@ -2,23 +2,23 @@
 <title>Life expectancy by GDP per person (USD)</title>
 <rect width="720" height="480" fill="#ffffff"/>
 <line x1="67.4" y1="313.81" x2="700" y2="313.81" stroke="#e8eaee" stroke-width="1"/>
-<text x="59.4" y="318.17" font-size="12" text-anchor="end" fill="#5b6573">60</text>
+<text x="59.4" y="317.95" font-size="12" text-anchor="end" fill="#5b6573">60</text>
 <line x1="67.4" y1="199.38" x2="700" y2="199.38" stroke="#e8eaee" stroke-width="1"/>
-<text x="59.4" y="203.74" font-size="12" text-anchor="end" fill="#5b6573">70</text>
+<text x="59.4" y="203.52" font-size="12" text-anchor="end" fill="#5b6573">70</text>
 <line x1="67.4" y1="84.95" x2="700" y2="84.95" stroke="#e8eaee" stroke-width="1"/>
-<text x="59.4" y="89.31" font-size="12" text-anchor="end" fill="#5b6573">80</text>
+<text x="59.4" y="89.09" font-size="12" text-anchor="end" fill="#5b6573">80</text>
 <line x1="83.2" y1="20" x2="83.2" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
-<text x="83.2" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">2,000</text>
+<text x="83.2" y="399.62" font-size="12" text-anchor="middle" fill="#5b6573">2,000</text>
 <line x1="226.45" y1="20" x2="226.45" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
-<text x="226.45" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">5,000</text>
+<text x="226.45" y="399.62" font-size="12" text-anchor="middle" fill="#5b6573">5,000</text>
 <line x1="334.81" y1="20" x2="334.81" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
-<text x="334.81" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">10,000</text>
+<text x="334.81" y="399.62" font-size="12" text-anchor="middle" fill="#5b6573">10,000</text>
 <line x1="443.18" y1="20" x2="443.18" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
-<text x="443.18" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">20,000</text>
+<text x="443.18" y="399.62" font-size="12" text-anchor="middle" fill="#5b6573">20,000</text>
 <line x1="586.43" y1="20" x2="586.43" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
-<text x="586.43" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">50,000</text>
+<text x="586.43" y="399.62" font-size="12" text-anchor="middle" fill="#5b6573">50,000</text>
 <line x1="694.79" y1="20" x2="694.79" y2="383.34" stroke="#e8eaee" stroke-width="1"/>
-<text x="688.8" y="400.06" font-size="12" text-anchor="middle" fill="#5b6573">100,000</text>
+<text x="688.8" y="399.62" font-size="12" text-anchor="middle" fill="#5b6573">100,000</text>
 <line x1="67.4" y1="383.34" x2="700" y2="383.34" stroke="#9aa3af" stroke-width="1"/>
 <text x="383.7" y="422.34" font-size="13" text-anchor="middle" fill="#1f2937">GDP per person (USD)</text>
 <text x="30.4" y="201.67" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 201.67)" fill="#1f2937">Life expectancy</text>
@@ -50,18 +50,18 @@
 <text x="401.3" y="70.52" font-size="12" text-anchor="middle" fill="#1f2937">Chile</text>
 <text x="111.71" y="260.13" font-size="12" text-anchor="middle" fill="#1f2937">Ghana</text>
 <text x="559.17" y="48.8" font-size="12" text-anchor="middle" fill="#1f2937">France</text>
-<text x="20" y="450.9" font-size="13" font-weight="700" fill="#1f2937">Region</text>
+<text x="20" y="450.65" font-size="13" font-weight="700" fill="#1f2937">Region</text>
 <circle cx="87.8" cy="446.17" r="5" fill="#0072b2"/>
-<text x="100.8" y="450.53" font-size="12" fill="#1f2937">Europe</text>
+<text x="100.8" y="450.31" font-size="12" fill="#1f2937">Europe</text>
 <circle cx="165" cy="446.17" r="5" fill="#e69f00"/>
-<text x="178" y="450.53" font-size="12" fill="#1f2937">Americas</text>
+<text x="178" y="450.31" font-size="12" fill="#1f2937">Americas</text>
 <circle cx="256.6" cy="446.17" r="5" fill="#009e73"/>
-<text x="269.6" y="450.53" font-size="12" fill="#1f2937">Africa</text>
+<text x="269.6" y="450.31" font-size="12" fill="#1f2937">Africa</text>
 <circle cx="333.8" cy="446.17" r="5" fill="#cc79a7"/>
-<text x="346.8" y="450.53" font-size="12" fill="#1f2937">Asia</text>
-<text x="391.6" y="450.9" font-size="13" font-weight="700" fill="#1f2937">Population</text>
+<text x="346.8" y="450.31" font-size="12" fill="#1f2937">Asia</text>
+<text x="391.6" y="450.65" font-size="13" font-weight="700" fill="#1f2937">Population</text>
 <circle cx="494.06" cy="446.17" r="8.46" fill="#b5bbc4"/>
-<text x="508.52" y="450.53" font-size="12" fill="#1f2937">0.5B</text>
+<text x="508.52" y="450.31" font-size="12" fill="#1f2937">0.5B</text>
 <circle cx="565.15" cy="446.17" r="11.83" fill="#b5bbc4"/>
-<text x="582.98" y="450.53" font-size="12" fill="#1f2937">1.0B</text>
+<text x="582.98" y="450.31" font-size="12" fill="#1f2937">1.0B</text>
 </svg>

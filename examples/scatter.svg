@@ -2,27 +2,27 @@
 <title>Body mass (g) by Flipper length (mm)</title>
 <rect width="720" height="480" fill="#ffffff"/>
 <line x1="81.8" y1="373.44" x2="593.2" y2="373.44" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="377.8" font-size="12" text-anchor="end" fill="#5b6573">3000</text>
+<text x="73.8" y="377.58" font-size="12" text-anchor="end" fill="#5b6573">3000</text>
 <line x1="81.8" y1="270.81" x2="593.2" y2="270.81" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="275.17" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
+<text x="73.8" y="274.95" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
 <line x1="81.8" y1="168.19" x2="593.2" y2="168.19" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="172.55" font-size="12" text-anchor="end" fill="#5b6573">5000</text>
+<text x="73.8" y="172.33" font-size="12" text-anchor="end" fill="#5b6573">5000</text>
 <line x1="81.8" y1="65.56" x2="593.2" y2="65.56" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="69.93" font-size="12" text-anchor="end" fill="#5b6573">6000</text>
+<text x="73.8" y="69.7" font-size="12" text-anchor="end" fill="#5b6573">6000</text>
 <line x1="84.69" y1="20" x2="84.69" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="84.69" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">170</text>
+<text x="84.69" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">170</text>
 <line x1="164.95" y1="20" x2="164.95" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="164.95" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">180</text>
+<text x="164.95" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">180</text>
 <line x1="245.2" y1="20" x2="245.2" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="245.2" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">190</text>
+<text x="245.2" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">190</text>
 <line x1="325.46" y1="20" x2="325.46" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="325.46" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
+<text x="325.46" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
 <line x1="405.72" y1="20" x2="405.72" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="405.72" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">210</text>
+<text x="405.72" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">210</text>
 <line x1="485.98" y1="20" x2="485.98" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="485.98" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">220</text>
+<text x="485.98" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">220</text>
 <line x1="566.23" y1="20" x2="566.23" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="566.23" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">230</text>
+<text x="566.23" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">230</text>
 <line x1="81.8" y1="419" x2="593.2" y2="419" stroke="#9aa3af" stroke-width="1"/>
 <text x="337.5" y="458" font-size="13" text-anchor="middle" fill="#1f2937">Flipper length (mm)</text>
 <text x="30.4" y="219.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 219.5)" fill="#1f2937">Body mass (g)</text>
@@ -370,9 +370,9 @@
 <circle cx="309.41" cy="293.9" r="3.5" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
 <text x="617.2" y="30.4" font-size="13" font-weight="700" fill="#1f2937">Species</text>
 <circle cx="622.2" cy="53" r="5" fill="#0072b2"/>
-<text x="635.2" y="57.36" font-size="12" fill="#1f2937">Adelie</text>
+<text x="635.2" y="57.14" font-size="12" fill="#1f2937">Adelie</text>
 <circle cx="622.2" cy="73" r="5" fill="#e69f00"/>
-<text x="635.2" y="77.36" font-size="12" fill="#1f2937">Gentoo</text>
+<text x="635.2" y="77.14" font-size="12" fill="#1f2937">Gentoo</text>
 <circle cx="622.2" cy="93" r="5" fill="#009e73"/>
-<text x="635.2" y="97.36" font-size="12" fill="#1f2937">Chinstrap</text>
+<text x="635.2" y="97.14" font-size="12" fill="#1f2937">Chinstrap</text>
 </svg>

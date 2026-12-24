@@ -21,6 +21,21 @@ test "every glyph replays to a closed outline" {
     assert drawn >= 2 * (CHARS.len() - 4)
 }
 
+test "the capital height is the one of the bundled font" {
+    let glyph = find_glyph(72) ?? 0
+    let data = REGULAR_OUTLINES[REGULAR_STARTS[glyph].to_u64()..REGULAR_STARTS[glyph + 1].to_u64()]
+    let top: f64 = 0.0
+    let at: u64 = 0
+    while at < data.len() {
+        assert data[at] != 2
+        if data[at] == 3 { at += 1 } else {
+            top = top.max(coord(data, at + 3))
+            at += 5
+        }
+    }
+    assert (top / UNITS_PER_EM - CAP_HEIGHT).abs() < 0.001
+}
+
 test "width adds up over characters and scales with size" (seed: u64, mut random: std.Tape) {
     let text = ""
     for _ in 0..random.pick(20) { text.push(str_of(CHARS[random.pick(CHARS.len())])) }

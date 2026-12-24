@@ -2,29 +2,29 @@
 <title>Total visits by Month in 2024</title>
 <rect width="720" height="480" fill="#ffffff"/>
 <line x1="81.8" y1="419" x2="622" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="423.36" font-size="12" text-anchor="end" fill="#5b6573">0</text>
+<text x="73.8" y="423.14" font-size="12" text-anchor="end" fill="#5b6573">0</text>
 <line x1="81.8" y1="360.48" x2="622" y2="360.48" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="364.84" font-size="12" text-anchor="end" fill="#5b6573">500</text>
+<text x="73.8" y="364.62" font-size="12" text-anchor="end" fill="#5b6573">500</text>
 <line x1="81.8" y1="301.96" x2="622" y2="301.96" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="306.32" font-size="12" text-anchor="end" fill="#5b6573">1000</text>
+<text x="73.8" y="306.1" font-size="12" text-anchor="end" fill="#5b6573">1000</text>
 <line x1="81.8" y1="243.44" x2="622" y2="243.44" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="247.8" font-size="12" text-anchor="end" fill="#5b6573">1500</text>
+<text x="73.8" y="247.58" font-size="12" text-anchor="end" fill="#5b6573">1500</text>
 <line x1="81.8" y1="184.92" x2="622" y2="184.92" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="189.28" font-size="12" text-anchor="end" fill="#5b6573">2000</text>
+<text x="73.8" y="189.06" font-size="12" text-anchor="end" fill="#5b6573">2000</text>
 <line x1="81.8" y1="126.4" x2="622" y2="126.4" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="130.76" font-size="12" text-anchor="end" fill="#5b6573">2500</text>
+<text x="73.8" y="130.54" font-size="12" text-anchor="end" fill="#5b6573">2500</text>
 <line x1="81.8" y1="67.88" x2="622" y2="67.88" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="72.24" font-size="12" text-anchor="end" fill="#5b6573">3000</text>
-<text x="113.58" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Mar</text>
-<text x="166.54" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Apr</text>
-<text x="219.5" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">May</text>
-<text x="272.46" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Jun</text>
-<text x="325.42" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Jul</text>
-<text x="378.38" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Aug</text>
-<text x="431.34" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Sep</text>
-<text x="484.3" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Oct</text>
-<text x="537.26" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Nov</text>
-<text x="590.22" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Dec</text>
+<text x="73.8" y="72.02" font-size="12" text-anchor="end" fill="#5b6573">3000</text>
+<text x="113.58" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Mar</text>
+<text x="166.54" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Apr</text>
+<text x="219.5" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">May</text>
+<text x="272.46" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Jun</text>
+<text x="325.42" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Jul</text>
+<text x="378.38" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Aug</text>
+<text x="431.34" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Sep</text>
+<text x="484.3" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Oct</text>
+<text x="537.26" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Nov</text>
+<text x="590.22" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Dec</text>
 <text x="351.9" y="458" font-size="13" text-anchor="middle" fill="#1f2937">Month in 2024</text>
 <text x="30.4" y="219.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 219.5)" fill="#1f2937">Total visits</text>
 <rect x="93.45" y="89.77" width="40.25" height="110.77" fill="#1f3a5f"/>
@@ -60,9 +60,9 @@
 <line x1="81.8" y1="419" x2="622" y2="419" stroke="#9aa3af" stroke-width="1"/>
 <text x="646" y="30.4" font-size="13" font-weight="700" fill="#1f2937">City</text>
 <rect x="646" y="47.5" width="11" height="11" fill="#1f3a5f"/>
-<text x="664" y="57.36" font-size="12" fill="#1f2937">Oslo</text>
+<text x="664" y="57.14" font-size="12" fill="#1f2937">Oslo</text>
 <rect x="646" y="67.5" width="11" height="11" fill="#e07a5f"/>
-<text x="664" y="77.36" font-size="12" fill="#1f2937">Lima</text>
+<text x="664" y="77.14" font-size="12" fill="#1f2937">Lima</text>
 <rect x="646" y="87.5" width="11" height="11" fill="#e9c46a"/>
-<text x="664" y="97.36" font-size="12" fill="#1f2937">Cairo</text>
+<text x="664" y="97.14" font-size="12" fill="#1f2937">Cairo</text>
 </svg>

@@ -2,16 +2,16 @@
 <title>Body mass (g) by Species</title>
 <rect width="720" height="480" fill="#ffffff"/>
 <line x1="81.8" y1="373.44" x2="700" y2="373.44" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="377.8" font-size="12" text-anchor="end" fill="#5b6573">3000</text>
+<text x="73.8" y="377.58" font-size="12" text-anchor="end" fill="#5b6573">3000</text>
 <line x1="81.8" y1="270.81" x2="700" y2="270.81" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="275.17" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
+<text x="73.8" y="274.95" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
 <line x1="81.8" y1="168.19" x2="700" y2="168.19" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="172.55" font-size="12" text-anchor="end" fill="#5b6573">5000</text>
+<text x="73.8" y="172.33" font-size="12" text-anchor="end" fill="#5b6573">5000</text>
 <line x1="81.8" y1="65.56" x2="700" y2="65.56" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="69.93" font-size="12" text-anchor="end" fill="#5b6573">6000</text>
-<text x="197.71" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Adelie</text>
-<text x="390.9" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Gentoo</text>
-<text x="584.09" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Chinstrap</text>
+<text x="73.8" y="69.7" font-size="12" text-anchor="end" fill="#5b6573">6000</text>
+<text x="197.71" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Adelie</text>
+<text x="390.9" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Gentoo</text>
+<text x="584.09" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Chinstrap</text>
 <line x1="81.8" y1="419" x2="700" y2="419" stroke="#9aa3af" stroke-width="1"/>
 <text x="390.9" y="458" font-size="13" text-anchor="middle" fill="#1f2937">Species</text>
 <text x="30.4" y="219.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 219.5)" fill="#1f2937">Body mass (g)</text>

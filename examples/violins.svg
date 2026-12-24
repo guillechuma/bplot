@@ -2,18 +2,18 @@
 <title>Body mass (g) by Species</title>
 <rect width="720" height="480" fill="#ffffff"/>
 <line x1="81.8" y1="346.95" x2="700" y2="346.95" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="351.32" font-size="12" text-anchor="end" fill="#5b6573">3000</text>
+<text x="73.8" y="351.09" font-size="12" text-anchor="end" fill="#5b6573">3000</text>
 <line x1="81.8" y1="265.23" x2="700" y2="265.23" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="269.59" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
+<text x="73.8" y="269.37" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
 <line x1="81.8" y1="183.51" x2="700" y2="183.51" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="187.87" font-size="12" text-anchor="end" fill="#5b6573">5000</text>
+<text x="73.8" y="187.65" font-size="12" text-anchor="end" fill="#5b6573">5000</text>
 <line x1="81.8" y1="101.78" x2="700" y2="101.78" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="106.14" font-size="12" text-anchor="end" fill="#5b6573">6000</text>
+<text x="73.8" y="105.92" font-size="12" text-anchor="end" fill="#5b6573">6000</text>
 <line x1="81.8" y1="20.06" x2="700" y2="20.06" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="24.42" font-size="12" text-anchor="end" fill="#5b6573">7000</text>
-<text x="197.71" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Adelie</text>
-<text x="390.9" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Gentoo</text>
-<text x="584.09" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Chinstrap</text>
+<text x="73.8" y="24.2" font-size="12" text-anchor="end" fill="#5b6573">7000</text>
+<text x="197.71" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Adelie</text>
+<text x="390.9" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Gentoo</text>
+<text x="584.09" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Chinstrap</text>
 <line x1="81.8" y1="419" x2="700" y2="419" stroke="#9aa3af" stroke-width="1"/>
 <text x="390.9" y="458" font-size="13" text-anchor="middle" fill="#1f2937">Species</text>
 <text x="30.4" y="219.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 219.5)" fill="#1f2937">Body mass (g)</text>

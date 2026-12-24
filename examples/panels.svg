@@ -2,9 +2,9 @@
 <title>Body mass (g) by Flipper length (mm)</title>
 <rect width="960" height="480" fill="#ffffff"/>
 <line x1="81.8" y1="146.03" x2="348.53" y2="146.03" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="150.4" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
+<text x="73.8" y="150.17" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
 <line x1="81.8" y1="60.9" x2="348.53" y2="60.9" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="65.26" font-size="12" text-anchor="end" fill="#5b6573">6000</text>
+<text x="73.8" y="65.04" font-size="12" text-anchor="end" fill="#5b6573">6000</text>
 <line x1="104.24" y1="42" x2="104.24" y2="207.5" stroke="#e8eaee" stroke-width="1"/>
 <line x1="208.89" y1="42" x2="208.89" y2="207.5" stroke="#e8eaee" stroke-width="1"/>
 <line x1="313.54" y1="42" x2="313.54" y2="207.5" stroke="#e8eaee" stroke-width="1"/>
@@ -26,33 +26,33 @@
 <text x="651.27" y="34" font-size="12" font-weight="700" fill="#1f2937">Dream</text>
 <text x="928" y="124.75" font-size="12" font-weight="700" text-anchor="middle" transform="rotate(90 928 124.75)" fill="#1f2937">male</text>
 <line x1="81.8" y1="329.53" x2="348.53" y2="329.53" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="333.9" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
+<text x="73.8" y="333.67" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
 <line x1="81.8" y1="244.4" x2="348.53" y2="244.4" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="248.76" font-size="12" text-anchor="end" fill="#5b6573">6000</text>
+<text x="73.8" y="248.54" font-size="12" text-anchor="end" fill="#5b6573">6000</text>
 <line x1="104.24" y1="225.5" x2="104.24" y2="391" stroke="#e8eaee" stroke-width="1"/>
-<text x="104.24" y="407.72" font-size="12" text-anchor="middle" fill="#5b6573">175</text>
+<text x="104.24" y="407.28" font-size="12" text-anchor="middle" fill="#5b6573">175</text>
 <line x1="208.89" y1="225.5" x2="208.89" y2="391" stroke="#e8eaee" stroke-width="1"/>
-<text x="208.89" y="407.72" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
+<text x="208.89" y="407.28" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
 <line x1="313.54" y1="225.5" x2="313.54" y2="391" stroke="#e8eaee" stroke-width="1"/>
-<text x="313.54" y="407.72" font-size="12" text-anchor="middle" fill="#5b6573">225</text>
+<text x="313.54" y="407.28" font-size="12" text-anchor="middle" fill="#5b6573">225</text>
 <line x1="81.8" y1="391" x2="348.53" y2="391" stroke="#9aa3af" stroke-width="1"/>
 <line x1="366.53" y1="329.53" x2="633.27" y2="329.53" stroke="#e8eaee" stroke-width="1"/>
 <line x1="366.53" y1="244.4" x2="633.27" y2="244.4" stroke="#e8eaee" stroke-width="1"/>
 <line x1="388.97" y1="225.5" x2="388.97" y2="391" stroke="#e8eaee" stroke-width="1"/>
-<text x="388.97" y="407.72" font-size="12" text-anchor="middle" fill="#5b6573">175</text>
+<text x="388.97" y="407.28" font-size="12" text-anchor="middle" fill="#5b6573">175</text>
 <line x1="493.62" y1="225.5" x2="493.62" y2="391" stroke="#e8eaee" stroke-width="1"/>
-<text x="493.62" y="407.72" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
+<text x="493.62" y="407.28" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
 <line x1="598.27" y1="225.5" x2="598.27" y2="391" stroke="#e8eaee" stroke-width="1"/>
-<text x="598.27" y="407.72" font-size="12" text-anchor="middle" fill="#5b6573">225</text>
+<text x="598.27" y="407.28" font-size="12" text-anchor="middle" fill="#5b6573">225</text>
 <line x1="366.53" y1="391" x2="633.27" y2="391" stroke="#9aa3af" stroke-width="1"/>
 <line x1="651.27" y1="329.53" x2="918" y2="329.53" stroke="#e8eaee" stroke-width="1"/>
 <line x1="651.27" y1="244.4" x2="918" y2="244.4" stroke="#e8eaee" stroke-width="1"/>
 <line x1="673.7" y1="225.5" x2="673.7" y2="391" stroke="#e8eaee" stroke-width="1"/>
-<text x="673.7" y="407.72" font-size="12" text-anchor="middle" fill="#5b6573">175</text>
+<text x="673.7" y="407.28" font-size="12" text-anchor="middle" fill="#5b6573">175</text>
 <line x1="778.35" y1="225.5" x2="778.35" y2="391" stroke="#e8eaee" stroke-width="1"/>
-<text x="778.35" y="407.72" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
+<text x="778.35" y="407.28" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
 <line x1="883" y1="225.5" x2="883" y2="391" stroke="#e8eaee" stroke-width="1"/>
-<text x="883" y="407.72" font-size="12" text-anchor="middle" fill="#5b6573">225</text>
+<text x="883" y="407.28" font-size="12" text-anchor="middle" fill="#5b6573">225</text>
 <line x1="651.27" y1="391" x2="918" y2="391" stroke="#9aa3af" stroke-width="1"/>
 <text x="928" y="308.25" font-size="12" font-weight="700" text-anchor="middle" transform="rotate(90 928 308.25)" fill="#1f2937">female</text>
 <text x="499.9" y="430" font-size="13" text-anchor="middle" fill="#1f2937">Flipper length (mm)</text>
@@ -390,11 +390,11 @@
 <circle cx="749.05" cy="155.61" r="3.5" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
 <circle cx="820.21" cy="141.78" r="3.5" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
 <circle cx="769.98" cy="339.11" r="3.5" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<text x="20" y="454.73" font-size="13" font-weight="700" fill="#1f2937">Species</text>
+<text x="20" y="454.49" font-size="13" font-weight="700" fill="#1f2937">Species</text>
 <circle cx="95.6" cy="450" r="5" fill="#0072b2"/>
-<text x="108.6" y="454.36" font-size="12" fill="#1f2937">Adelie</text>
+<text x="108.6" y="454.14" font-size="12" fill="#1f2937">Adelie</text>
 <circle cx="172.8" cy="450" r="5" fill="#e69f00"/>
-<text x="185.8" y="454.36" font-size="12" fill="#1f2937">Gentoo</text>
+<text x="185.8" y="454.14" font-size="12" fill="#1f2937">Gentoo</text>
 <circle cx="250" cy="450" r="5" fill="#009e73"/>
-<text x="263" y="454.36" font-size="12" fill="#1f2937">Chinstrap</text>
+<text x="263" y="454.14" font-size="12" fill="#1f2937">Chinstrap</text>
 </svg>

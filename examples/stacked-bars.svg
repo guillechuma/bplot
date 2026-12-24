@@ -2,20 +2,20 @@
 <title>Revenue by Product</title>
 <rect width="720" height="480" fill="#ffffff"/>
 <line x1="74.6" y1="419" x2="621.4" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="423.36" font-size="12" text-anchor="end" fill="#5b6573">0</text>
+<text x="66.6" y="423.14" font-size="12" text-anchor="end" fill="#5b6573">0</text>
 <line x1="74.6" y1="328.64" x2="621.4" y2="328.64" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="333.01" font-size="12" text-anchor="end" fill="#5b6573">100</text>
+<text x="66.6" y="332.78" font-size="12" text-anchor="end" fill="#5b6573">100</text>
 <line x1="74.6" y1="238.29" x2="621.4" y2="238.29" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="242.65" font-size="12" text-anchor="end" fill="#5b6573">200</text>
+<text x="66.6" y="242.43" font-size="12" text-anchor="end" fill="#5b6573">200</text>
 <line x1="74.6" y1="147.93" x2="621.4" y2="147.93" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="152.29" font-size="12" text-anchor="end" fill="#5b6573">300</text>
+<text x="66.6" y="152.07" font-size="12" text-anchor="end" fill="#5b6573">300</text>
 <line x1="74.6" y1="57.57" x2="621.4" y2="57.57" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="61.94" font-size="12" text-anchor="end" fill="#5b6573">400</text>
-<text x="137.69" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Chairs</text>
-<text x="242.85" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Desk lamps</text>
-<text x="348" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Notebooks</text>
-<text x="453.15" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Bags</text>
-<text x="558.31" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Pens</text>
+<text x="66.6" y="61.71" font-size="12" text-anchor="end" fill="#5b6573">400</text>
+<text x="137.69" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Chairs</text>
+<text x="242.85" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Desk lamps</text>
+<text x="348" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Notebooks</text>
+<text x="453.15" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Bags</text>
+<text x="558.31" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Pens</text>
 <text x="348" y="458" font-size="13" text-anchor="middle" fill="#1f2937">Product</text>
 <text x="30.4" y="219.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 219.5)" fill="#1f2937">Revenue</text>
 <rect x="97.73" y="35.35" width="79.92" height="107.34" fill="#0072b2"/>
@@ -41,11 +41,11 @@
 <line x1="74.6" y1="419" x2="621.4" y2="419" stroke="#9aa3af" stroke-width="1"/>
 <text x="645.4" y="30.4" font-size="13" font-weight="700" fill="#1f2937">Quarter</text>
 <rect x="645.4" y="47.5" width="11" height="11" fill="#0072b2"/>
-<text x="663.4" y="57.36" font-size="12" fill="#1f2937">Q1</text>
+<text x="663.4" y="57.14" font-size="12" fill="#1f2937">Q1</text>
 <rect x="645.4" y="67.5" width="11" height="11" fill="#e69f00"/>
-<text x="663.4" y="77.36" font-size="12" fill="#1f2937">Q2</text>
+<text x="663.4" y="77.14" font-size="12" fill="#1f2937">Q2</text>
 <rect x="645.4" y="87.5" width="11" height="11" fill="#009e73"/>
-<text x="663.4" y="97.36" font-size="12" fill="#1f2937">Q3</text>
+<text x="663.4" y="97.14" font-size="12" fill="#1f2937">Q3</text>
 <rect x="645.4" y="107.5" width="11" height="11" fill="#cc79a7"/>
-<text x="663.4" y="117.36" font-size="12" fill="#1f2937">Q4</text>
+<text x="663.4" y="117.14" font-size="12" fill="#1f2937">Q4</text>
 </svg>

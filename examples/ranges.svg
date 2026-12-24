@@ -4,18 +4,18 @@
 <text x="20" y="34.4" font-size="18" font-weight="700" fill="#1f2937">Males are heavier in every species</text>
 <text x="20" y="460" font-size="11" fill="#5b6573">Dots are means. Lines are their 95% confidence intervals.</text>
 <line x1="81.8" y1="357.9" x2="614.8" y2="357.9" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="362.27" font-size="12" text-anchor="end" fill="#5b6573">3500</text>
+<text x="73.8" y="362.04" font-size="12" text-anchor="end" fill="#5b6573">3500</text>
 <line x1="81.8" y1="287.41" x2="614.8" y2="287.41" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="291.77" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
+<text x="73.8" y="291.55" font-size="12" text-anchor="end" fill="#5b6573">4000</text>
 <line x1="81.8" y1="216.91" x2="614.8" y2="216.91" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="221.27" font-size="12" text-anchor="end" fill="#5b6573">4500</text>
+<text x="73.8" y="221.05" font-size="12" text-anchor="end" fill="#5b6573">4500</text>
 <line x1="81.8" y1="146.41" x2="614.8" y2="146.41" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="150.77" font-size="12" text-anchor="end" fill="#5b6573">5000</text>
+<text x="73.8" y="150.55" font-size="12" text-anchor="end" fill="#5b6573">5000</text>
 <line x1="81.8" y1="75.91" x2="614.8" y2="75.91" stroke="#e8eaee" stroke-width="1"/>
-<text x="73.8" y="80.27" font-size="12" text-anchor="end" fill="#5b6573">5500</text>
-<text x="181.74" y="414.72" font-size="12" text-anchor="middle" fill="#5b6573">Adelie</text>
-<text x="348.3" y="414.72" font-size="12" text-anchor="middle" fill="#5b6573">Gentoo</text>
-<text x="514.86" y="414.72" font-size="12" text-anchor="middle" fill="#5b6573">Chinstrap</text>
+<text x="73.8" y="80.05" font-size="12" text-anchor="end" fill="#5b6573">5500</text>
+<text x="181.74" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">Adelie</text>
+<text x="348.3" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">Gentoo</text>
+<text x="514.86" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">Chinstrap</text>
 <line x1="81.8" y1="398" x2="614.8" y2="398" stroke="#9aa3af" stroke-width="1"/>
 <text x="348.3" y="437" font-size="13" text-anchor="middle" fill="#1f2937">Species</text>
 <text x="30.4" y="226" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 226)" fill="#1f2937">Mean body mass (g)</text>
@@ -45,7 +45,7 @@
 <circle cx="532.27" cy="354.07" r="4.5" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
 <text x="638.8" y="64.4" font-size="13" font-weight="700" fill="#1f2937">Sex</text>
 <circle cx="643.8" cy="87" r="5" fill="#0072b2"/>
-<text x="656.8" y="91.36" font-size="12" fill="#1f2937">male</text>
+<text x="656.8" y="91.14" font-size="12" fill="#1f2937">male</text>
 <circle cx="643.8" cy="107" r="5" fill="#e69f00"/>
-<text x="656.8" y="111.36" font-size="12" fill="#1f2937">female</text>
+<text x="656.8" y="111.14" font-size="12" fill="#1f2937">female</text>
 </svg>

@@ -6,7 +6,7 @@ namespace bplot.font
 pub enum Weight { Regular, Semibold }
 
 /// Height of a capital letter, as a share of the text size.
-pub const CAP_HEIGHT: f64 = 0.727
+pub const CAP_HEIGHT: f64 = 0.69
 
 /// Stands in for characters the font doesn't have.
 priv const REPLACEMENT: u32 = 0xFFFD

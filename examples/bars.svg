@@ -2,21 +2,21 @@
 <title>Chairs bring in the most</title>
 <rect width="720" height="310" fill="#ffffff"/>
 <text x="20" y="34.4" font-size="18" font-weight="700" fill="#1f2937">Chairs bring in the most</text>
-<text x="117" y="80.86" font-size="12" text-anchor="end" fill="#5b6573">Chairs</text>
-<text x="117" y="118.36" font-size="12" text-anchor="end" fill="#5b6573">Desk lamps</text>
-<text x="117" y="155.86" font-size="12" text-anchor="end" fill="#5b6573">Notebooks</text>
-<text x="117" y="193.36" font-size="12" text-anchor="end" fill="#5b6573">Bags</text>
-<text x="117" y="230.86" font-size="12" text-anchor="end" fill="#5b6573">Pens</text>
+<text x="117" y="80.64" font-size="12" text-anchor="end" fill="#5b6573">Chairs</text>
+<text x="117" y="118.14" font-size="12" text-anchor="end" fill="#5b6573">Desk lamps</text>
+<text x="117" y="155.64" font-size="12" text-anchor="end" fill="#5b6573">Notebooks</text>
+<text x="117" y="193.14" font-size="12" text-anchor="end" fill="#5b6573">Bags</text>
+<text x="117" y="230.64" font-size="12" text-anchor="end" fill="#5b6573">Pens</text>
 <line x1="125" y1="54" x2="125" y2="249" stroke="#e8eaee" stroke-width="1"/>
-<text x="125" y="265.72" font-size="12" text-anchor="middle" fill="#5b6573">0</text>
+<text x="125" y="265.28" font-size="12" text-anchor="middle" fill="#5b6573">0</text>
 <line x1="247" y1="54" x2="247" y2="249" stroke="#e8eaee" stroke-width="1"/>
-<text x="247" y="265.72" font-size="12" text-anchor="middle" fill="#5b6573">100</text>
+<text x="247" y="265.28" font-size="12" text-anchor="middle" fill="#5b6573">100</text>
 <line x1="369" y1="54" x2="369" y2="249" stroke="#e8eaee" stroke-width="1"/>
-<text x="369" y="265.72" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
+<text x="369" y="265.28" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
 <line x1="491" y1="54" x2="491" y2="249" stroke="#e8eaee" stroke-width="1"/>
-<text x="491" y="265.72" font-size="12" text-anchor="middle" fill="#5b6573">300</text>
+<text x="491" y="265.28" font-size="12" text-anchor="middle" fill="#5b6573">300</text>
 <line x1="613.01" y1="54" x2="613.01" y2="249" stroke="#e8eaee" stroke-width="1"/>
-<text x="613.01" y="265.72" font-size="12" text-anchor="middle" fill="#5b6573">400</text>
+<text x="613.01" y="265.28" font-size="12" text-anchor="middle" fill="#5b6573">400</text>
 <text x="412.5" y="288" font-size="13" text-anchor="middle" fill="#1f2937">Total revenue</text>
 <text x="30.4" y="151.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 151.5)" fill="#1f2937">Product</text>
 <rect x="125" y="62.25" width="518.02" height="28.5" fill="#0072b2"/>
@@ -25,9 +25,9 @@
 <rect x="125" y="174.75" width="155.19" height="28.5" fill="#0072b2"/>
 <rect x="125" y="212.25" width="127.25" height="28.5" fill="#0072b2"/>
 <line x1="125" y1="54" x2="125" y2="249" stroke="#9aa3af" stroke-width="1"/>
-<text x="667.02" y="80.86" font-size="12" text-anchor="middle" fill="#1f2937">424.6</text>
-<text x="477.43" y="118.36" font-size="12" text-anchor="middle" fill="#1f2937">269.2</text>
-<text x="361.65" y="155.86" font-size="12" text-anchor="middle" fill="#1f2937">174.3</text>
-<text x="304.19" y="193.36" font-size="12" text-anchor="middle" fill="#1f2937">127.2</text>
-<text x="276.25" y="230.86" font-size="12" text-anchor="middle" fill="#1f2937">104.3</text>
+<text x="667.02" y="80.64" font-size="12" text-anchor="middle" fill="#1f2937">424.6</text>
+<text x="477.43" y="118.14" font-size="12" text-anchor="middle" fill="#1f2937">269.2</text>
+<text x="361.65" y="155.64" font-size="12" text-anchor="middle" fill="#1f2937">174.3</text>
+<text x="304.19" y="193.14" font-size="12" text-anchor="middle" fill="#1f2937">127.2</text>
+<text x="276.25" y="230.64" font-size="12" text-anchor="middle" fill="#1f2937">104.3</text>
 </svg>

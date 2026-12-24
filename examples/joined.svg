@@ -3,19 +3,19 @@
 <rect width="720" height="480" fill="#ffffff"/>
 <text x="20" y="34.4" font-size="18" font-weight="700" fill="#1f2937">Oslo has the most visits for its size</text>
 <line x1="74.6" y1="410.33" x2="622" y2="410.33" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="414.7" font-size="12" text-anchor="end" fill="#5b6573">0</text>
+<text x="66.6" y="414.47" font-size="12" text-anchor="end" fill="#5b6573">0</text>
 <line x1="74.6" y1="299.45" x2="622" y2="299.45" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="303.81" font-size="12" text-anchor="end" fill="#5b6573">50</text>
+<text x="66.6" y="303.59" font-size="12" text-anchor="end" fill="#5b6573">50</text>
 <line x1="74.6" y1="188.57" x2="622" y2="188.57" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="192.93" font-size="12" text-anchor="end" fill="#5b6573">100</text>
+<text x="66.6" y="192.71" font-size="12" text-anchor="end" fill="#5b6573">100</text>
 <line x1="74.6" y1="77.68" x2="622" y2="77.68" stroke="#e8eaee" stroke-width="1"/>
-<text x="66.6" y="82.05" font-size="12" text-anchor="end" fill="#5b6573">150</text>
+<text x="66.6" y="81.82" font-size="12" text-anchor="end" fill="#5b6573">150</text>
 <line x1="152.01" y1="54" x2="152.01" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="152.01" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Apr 2024</text>
+<text x="152.01" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Apr 2024</text>
 <line x1="319.73" y1="54" x2="319.73" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="319.73" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Jul</text>
+<text x="319.73" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Jul</text>
 <line x1="489.3" y1="54" x2="489.3" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="489.3" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Oct</text>
+<text x="489.3" y="435.28" font-size="12" text-anchor="middle" fill="#5b6573">Oct</text>
 <line x1="74.6" y1="419" x2="622" y2="419" stroke="#9aa3af" stroke-width="1"/>
 <text x="348.3" y="458" font-size="13" text-anchor="middle" fill="#1f2937">Month</text>
 <text x="30.4" y="236.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 236.5)" fill="#1f2937">Visits per 100,000 residents</text>
@@ -54,9 +54,9 @@
 <circle cx="601.73" cy="90.35" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
 <text x="646" y="64.4" font-size="13" font-weight="700" fill="#1f2937">City</text>
 <circle cx="651" cy="87" r="5" fill="#0072b2"/>
-<text x="664" y="91.36" font-size="12" fill="#1f2937">Cairo</text>
+<text x="664" y="91.14" font-size="12" fill="#1f2937">Cairo</text>
 <circle cx="651" cy="107" r="5" fill="#e69f00"/>
-<text x="664" y="111.36" font-size="12" fill="#1f2937">Lima</text>
+<text x="664" y="111.14" font-size="12" fill="#1f2937">Lima</text>
 <circle cx="651" cy="127" r="5" fill="#009e73"/>
-<text x="664" y="131.36" font-size="12" fill="#1f2937">Oslo</text>
+<text x="664" y="131.14" font-size="12" fill="#1f2937">Oslo</text>
 </svg>
