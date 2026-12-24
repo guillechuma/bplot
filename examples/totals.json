@@ -1,5 +1,6 @@
 {
   "data": "sales.csv",
+  "size": "wide",
   "aes": {
     "x": "revenue",
     "y": "product",

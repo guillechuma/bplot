@@ -360,6 +360,7 @@ pub const RECIPES: [Recipe; 27] = [
 }"## }
     Recipe { name: "totals", about: "Stacked bars with the size of each part and the total", spec: r##"{
   "data": "sales.csv",
+  "size": "wide",
   "aes": {"x": "revenue", "y": "product", "color": "quarter"},
   "layers": [{"geom": "bar"}, {"geom": "text"}, {"geom": "text", "stat": "sum", "set": {"color": "ink"}}],
   "scales": {"y": {"sort": "descending"}},
