@@ -148,7 +148,7 @@ priv fn quoted(name: str) -> str { "\"${name.replace("\"", "\"\"")}\"" }
 
 // ---- Errors
 
-priv const LIMITS: str = "leave out `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`, and functions SQLite doesn't have. For a median, use a layer's `stat`"
+priv const LIMITS: str = "leave out `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`, a `JOIN` inside a subquery that uses the outer row, and functions SQLite doesn't have. For a median, use a layer's `stat`"
 
 priv fn not_a_select(sources: Vec<Source>) -> bplot.Problem {
     bplot.Problem { code: "bad_sql", at: "query", message: "this must be one `SELECT`", suggest: "SELECT * FROM ${sources[0].name}" }

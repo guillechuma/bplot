@@ -62,10 +62,10 @@
 <text x="265.89" y="123.64" font-size="12" text-anchor="middle" fill="#ffffff">110.5</text>
 <text x="315.03" y="123.64" font-size="12" text-anchor="middle" fill="#ffffff">152.2</text>
 <text x="364.17" y="123.64" font-size="12" text-anchor="middle" fill="#ffffff">168.2</text>
-<text x="413.31" y="123.64" font-size="12" text-anchor="middle" fill="#ffffff">150</text>
+<text x="413.31" y="123.64" font-size="12" text-anchor="middle" fill="#ffffff">150.0</text>
 <text x="462.44" y="123.64" font-size="12" text-anchor="middle" fill="#ffffff">156.2</text>
 <text x="511.58" y="123.64" font-size="12" text-anchor="middle" fill="#1f2937">188.2</text>
-<text x="560.72" y="123.64" font-size="12" text-anchor="middle" fill="#1f2937">211</text>
+<text x="560.72" y="123.64" font-size="12" text-anchor="middle" fill="#1f2937">211.0</text>
 <text x="118.48" y="185.83" font-size="12" text-anchor="middle" fill="#ffffff">158.7</text>
 <text x="167.62" y="185.83" font-size="12" text-anchor="middle" fill="#ffffff">162.8</text>
 <text x="216.76" y="185.83" font-size="12" text-anchor="middle" fill="#ffffff">144.7</text>
@@ -73,9 +73,9 @@
 <text x="315.03" y="185.83" font-size="12" text-anchor="middle" fill="#ffffff">171.2</text>
 <text x="364.17" y="185.83" font-size="12" text-anchor="middle" fill="#ffffff">177.8</text>
 <text x="413.31" y="185.83" font-size="12" text-anchor="middle" fill="#ffffff">158.8</text>
-<text x="462.44" y="185.83" font-size="12" text-anchor="middle" fill="#ffffff">152</text>
+<text x="462.44" y="185.83" font-size="12" text-anchor="middle" fill="#ffffff">152.0</text>
 <text x="511.58" y="185.83" font-size="12" text-anchor="middle" fill="#ffffff">175.5</text>
-<text x="560.72" y="185.83" font-size="12" text-anchor="middle" fill="#1f2937">190</text>
+<text x="560.72" y="185.83" font-size="12" text-anchor="middle" fill="#1f2937">190.0</text>
 <text x="614.2" y="30.4" font-size="13" font-weight="700" fill="#1f2937">Mean visits</text>
 <rect x="614.2" y="43" width="14" height="99.5" fill="#f7e626"/>
 <rect x="614.2" y="44.55" width="14" height="97.95" fill="#ebe329"/>

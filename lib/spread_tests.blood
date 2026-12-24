@@ -28,7 +28,7 @@ test "text after boxes names the medians without starting at zero" {
     let p = spread_plot(r#""aes":{"x":"who","y":"v"},"layers":[{"geom":"box"},{"geom":"text"}]"#)?
     let words: Vec<str> = []
     for s in p.scene.shapes { if s is .Text { text, .. } { words.push(text.clone()) } }
-    assert words.contains("3.5") && words.contains("7") && p.report.layers[1].marks == 2
+    assert words.contains("3.5") && words.contains("7.0") && p.report.layers[1].marks == 2
     // Side by side, each box gets its own median.
     let pairs = plot_of(r#"{"data":"d","aes":{"x":"k","y":"v","color":"c"},"layers":[{"geom":"box"},{"geom":"text","stat":"median","set":{"color":"black"}}]}"#, "k,c,v\na,p,1\na,p,3\na,q,11\na,q,13\n")?
     let medians: Vec<str> = []

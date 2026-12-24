@@ -77,7 +77,7 @@ priv const CHARTS: str = """
 | How two numbers relate | `point` |
 | The trend in points | `trend` after `point`. It is straight, or bends with `"stat": "smooth"`. Both have a 95% band |
 | Change over time or in order | `line` |
-| The name of each line at its end, instead of a legend | `text` after `line`, with nothing else |
+| The name of each line at its end, instead of a legend | `text` after `line`, with nothing else. With a `stat`, it writes values instead |
 | An amount for each name | `bar`, with long names on `y` |
 | How many rows each name has | `bar` with only `x` or only `y` |
 | Parts of a whole | `bar` with `color` and `"position": "fill"` |
@@ -90,6 +90,7 @@ priv const CHARTS: str = """
 | A range you already have, or a schedule | `range` with `aes.low` and `aes.high`, and names or `x` for its place |
 | Studies with their intervals (a forest plot) | the same with `y` for the names, then `point` with `aes.x`, and a `rule` at no effect |
 | The same around a line, as a shaded area | `range` before `line` |
+| The area under a line | the same, with `low` from a column of zeros: `SELECT day, total, 0 AS zero FROM data` |
 | A period or a stretch of an axis | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
 | A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}`, or a date such as `"x": "2025-09-15"` |
 | Values on bars or tiles, or the medians of boxes | `text` after them, with nothing else |
@@ -98,7 +99,7 @@ priv const CHARTS: str = """
 | A note | `text` with `"set": {"x": 5, "y": 20, "label": "Sale starts"}` |
 | A number for each pair of names, dates or steps (a heatmap) | `tile`, with the number as `color` |
 | Where thousands of points are | `tile` with only `x` and `y`, which counts the rows in each place |
-| Many groups at once | `facet` |
+| Many groups at once | `facet`. All panels share the same axes. When their sizes differ a lot, plot each as a share of its own largest value, worked out in `query` |
 
 """
 
@@ -146,7 +147,7 @@ priv const STYLE: str = """
 ## Labels, scales and colors
 
 - **Titles** of the axes and legends are in `labels`: `x`, `y`, `color` and `size`. An empty one is left out.
-- **Order of names:** first appearance, which also decides their colors. `"scales": {"y": {"sort": "descending"}}` puts the largest
+- **Order of names:** first appearance, which also decides their colors, even when they are sorted. `"scales": {"y": {"sort": "descending"}}` puts the largest
   first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
   On `y`, the first name is at the top.
 - **Meanings** are guessed from names and values, and listed under `guesses`. Correct them in `fields`:
@@ -199,7 +200,11 @@ All the named palettes suit the common kinds of color blindness. On `dark` with 
 priv const THEMES_END: str = """
 Shades for amounts also work for names with an order, such as small, medium and large. Shades that would vanish into
 the background are left out. Palettes with a middle put it at zero when there are values on both sides. For another
-middle, such as 100, set `domain` to two ends that are equally far from it: `[80, 120]`.
+middle, such as 100, set `domain` to two ends that are equally far from it: `[80, 120]`. The colors of a list of
+your own are evenly spaced over `domain`, so with five colors the third is in the middle.
+
+To make one line or bar stand out, name its color and give the others a quiet one:
+`"scales": {"color": {"values": {"Oslo": "#d55e00", "Lima": "#b8bec8", "Quito": "#b8bec8"}}}`.
 """
 
 priv fn themes_text() -> str {
@@ -251,7 +256,8 @@ the table `data`. To use several, name them:
 - Name worked-out columns with `AS`. Put names with spaces, or that are SQL words, in double quotes.
 - `printf('%.1f', x)`, `sqrt(x)` and window functions work, such as `sum(n) OVER (ORDER BY day)` for a running total.
 - Leave plain sums, means and counts to `stat`. It knows about colors and stacking.
-- Not supported: `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`.
+- Not supported: `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`, and a `JOIN` inside a subquery
+  that uses the outer row. Work that part out in a `WITH` first.
 
 """
 

@@ -109,7 +109,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("domain", .Ends, "The two ends, smaller first. Dates are text: `[\"2024-01-01\", \"2024-12-31\"]`")
             key("reverse", .Bool, "Swap the two ends")
             key("sort", .Names { names: cli.Value.choices<Sort>() }, "Order names by their value on the other axis: what a layer shows for each, such as the total of a bar or the median of a `box`")
-            key("ticks", .Places, "Where the labels go, such as `[0, 2, 4, 8]` or `[\"2024-01-01\", \"2024-07-01\"]`. Round numbers if left out")
+            key("ticks", .Places, "Where the labels go, such as `[0, 2, 4, 8]` or `[\"2024-01-01\", \"2024-07-01\"]`. Round numbers if left out, and none with `[]`")
             key("signs", .Bool, "`false` hides minus and plus signs, for plots with two sides such as a population pyramid")
         ]
         "color_scale" => [
@@ -170,7 +170,7 @@ priv fn key_schema(k: Key) -> str {
         .Whole { lo, hi } => "{\"type\":\"integer\",\"minimum\":$lo,\"maximum\":$hi,$about}"
         .Names { names } => "{\"enum\":${std.json.encode(names)},$about}"
         .Place => "{\"anyOf\":[$place,{\"type\":\"array\",\"items\":$place,\"minItems\":2,\"maxItems\":2}],$about}"
-        .Places => "{\"type\":\"array\",\"items\":$place,\"minItems\":1,$about}"
+        .Places => "{\"type\":\"array\",\"items\":$place,$about}"
         .Ends => "{\"type\":\"array\",\"items\":$place,\"minItems\":2,\"maxItems\":2,$about}"
         .Size => "{\"anyOf\":[{\"enum\":[\"small\",\"medium\",\"wide\"]},{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2}],$about}"
         .Part { part } => object_schema(part, "$about,")

@@ -97,6 +97,8 @@ pub struct Column {
     pub strays: Vec<str>
     /// Numbers as the data writes them, when a label column has them ready to show, like `+3.9`.
     pub written: Vec<str>
+    /// Where each name was before [[Column.reorder]], or empty. Names keep the colors of that order.
+    pub first: Vec<u64>
 }
 
 /// The smallest and largest values in `rows`.
@@ -126,7 +128,7 @@ pub fn Table.column(t: Table, at: u64, field: Field) -> Column {
     let column = Column {
         name, meaning, guessed: field.meaning is .None && field.levels.len() == 0
         unit: if field.unit == "" && meaning is .Number { unit_in_name(t.names[at]) } else { field.unit.clone() }
-        values: Vec.with_capacity<f64>(t.rows), levels: field.levels.clone(), missing: 0, unreadable: 0, strays: [], written: []
+        values: Vec.with_capacity<f64>(t.rows), levels: field.levels.clone(), missing: 0, unreadable: 0, strays: [], written: [], first: []
     }
     match meaning {
         .Number | .Count | .Fraction | .Percent | .Delta | .Year | .Rank => read_cells(mut column, t, at, { cell => read_number(cell) })
@@ -202,6 +204,7 @@ pub fn Column.reorder(mut c: Column, order: Vec<u64>) {
     let place = Vec.filled<f64>(order.len(), 0.0)
     for i in 0..order.len() { place[order[i]] = i.to_f64() }
     c.levels = [c.levels[old].clone() for old in order]
+    c.first = [if c.first.len() > 0 { c.first[old] } else { old } for old in order]
     for i in 0..c.values.len() {
         if !c.values[i].is_nan() { c.values[i] = place[c.values[i].to_u64()] }
     }

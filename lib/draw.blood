@@ -601,6 +601,7 @@ priv fn draw_words(
         let inside = false
         // Centers to try, best first.
         let spots: Vec<(f64, f64)> = []
+        let mark = (std.f64.NAN, std.f64.NAN)
         if m.to.len() > 0 {
             let (x0, y0, x1, y1) = bar_box(m, i, f, flat, tight)
             if m.past.len() > 0 && !m.past[i].is_nan() {
@@ -627,17 +628,23 @@ priv fn draw_words(
             let (x, y) = f.at(m.panel_of(i), if f.x.kind is .Category { nearer(m.x[i], pull) } else { m.x[i] }, if f.y.kind is .Category { nearer(m.y[i], pull) } else { m.y[i] })
             let (across, down) = if m.size.len() > 0 && !m.size[i].is_nan() { let r = sizes.radius(m.size[i]); (r, r) } else { reach ?? (0.0, 0.0) }
             inside = on_tiles
+            mark = (x, y)
             let sides: Vec<WordSide> = if layer.set.side is .Some(side) { [side] } else if reach is .None { [.Center] } else if across > down { [.Right, .Left, .Above, .Below] } else { [.Above, .Below, .Right, .Left] }
             for side in sides { spots.push(beside(side, x - across, y - down, x + across, y + down, wide, tall)) }
         }
         if inside && constant is .None && !own_color { color = f.look.ink_on(behind) }
+        // Without a free place, the one that covers least. The range these words belong to matters less
+        // than one of a neighbor, whose point may be there too.
         let second: Option<Panel> = .None
+        let fewest = std.u64.MAX
         let found: Option<Panel> = for (x, y) in spots {
             let spot = Panel { x: x - wide / 2.0, y: y - tall / 2.0, w: wide, h: tall }
             let on_page = spot.x >= 2.0 && spot.x + wide <= f.width - 2.0 && spot.y >= 2.0 && spot.y + tall <= f.height - 2.0
             if on_page && !(for other in boxes { if touching(spot, other) { break true } } else { false }) {
-                if spots.len() == 1 || !(for bar in bars { if touching(spot, bar) { break true } } else { false }) { break .Some(spot) }
-                if second is .None { second = .Some(spot) }
+                let covered: u64 = 0
+                for bar in bars { if touching(spot, bar) { covered += if touching(Panel { x: mark.0, y: mark.1, w: 0.0, h: 0.0 }, bar) { 1 } else { 10 } } }
+                if spots.len() == 1 || covered == 0 { break .Some(spot) }
+                if covered < fewest { fewest = covered; second = .Some(spot) }
             }
         } else { second }
         if found is .Some(spot) {

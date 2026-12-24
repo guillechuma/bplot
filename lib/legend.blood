@@ -29,7 +29,11 @@ priv fn palette_for(b: Bound, spec: Spec, rows: [u64]) -> Palette {
         out.names = true
         let n = c.levels.len()
         for i in 0..n {
-            let k = if out.reversed { n - 1 - i } else { i }
+            // Sorting moves names, but each keeps its color, so that it has the same one in every plot.
+            // Colors that show an order follow the new one.
+            let keeps = c.first.len() == n && !c.meaning.is_ordered() && !(if out.ramp is .Some(r) { r.is_smooth() } else { false })
+            let at = if keeps { c.first[i] } else { i }
+            let k = if out.reversed { n - 1 - at } else { at }
             // Names with an order go from dark to light.
             let usual = if out.ramp is .Some(r) { r.of_name(k, n, out.part) } else if c.meaning.is_ordered() && n > 1 { out.look.ordered(k, n) } else { out.look.category(k) }
             out.colors.push(if spec.scales.color.values.lookup(c.levels[i]) is .Some(text) { out.look.read(text) ?? usual } else { usual })

@@ -689,8 +689,9 @@ priv fn Binder.side(mut k: Binder, layers: Vec<Uses>, spec: Spec, is_x: bool) ->
         if domain is .Some(d) { if bars && (d.0 > 0.0 || d.1 < 0.0) { k.add(Problem { code: "out_of_range", at: "$at.domain", message: "bars start at zero, so the range has to include it", suggest: "use `point` instead of `bar`" }) } }
     }
     if axis.ticks is .Some(ticks) {
+        if holds is .Names { k.add(Problem { code: "wrong_scale", at: "$at.ticks", message: "$first holds names, and each one already has a label" }) }
         for t in ticks {
-            if holds is .Names { k.add(Problem { code: "wrong_scale", at: "$at.ticks", message: "$first holds names, and each one already has a label" }); break }
+            if holds is .Names { break }
             let x = place_of(t, holds is .Times, meaning is .Duration)
             if x.is_nan() { k.add(Problem { code: "wrong_type", at: "$at.ticks", message: "${t.encode()} isn't a ${if holds is .Times { "date" } else { "number" }}" }); break }
             if kind is .Log && x <= 0.0 { k.add(Problem { code: "out_of_range", at: "$at.ticks", message: "a log scale only has numbers above zero" }); break }

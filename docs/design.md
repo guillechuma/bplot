@@ -342,7 +342,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 1. One plot, end to end (done) | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
 | 2. First version (done) | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
 | 3. Data (done) | The `query` key, with one or more files |
-| 4. Agent tests | `edit` (done), and the 50 requests (30 so far), with agents looking at their PNGs, and fixes from what they show |
+| 4. Agent tests | `edit`, and 50 requests with agents looking at their PNGs, and fixes from what they show (done with one model). Most missed in the last 20: number formats, dashed lines, a scale for each panel, PDF |
 | 5. Spread and trends (done) | Boxes, densities, violins, trends, durations |
 | 6. More | Dark theme, live window, palettes and themes (built), Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
 

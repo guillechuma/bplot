@@ -538,3 +538,34 @@ test "a theme file fills in what the spec leaves out, and its mistakes name the 
         assert got == [want.clone()]
     }
 }
+
+/// The color of each item's bar, from the first item on the axis to the last.
+priv fn bar_colors(scales: str) -> Vec<u32> fails { Problems } {
+    let p = sales("\"aes\":{\"x\":\"item\",\"y\":\"n\",\"color\":\"item\"},\"layers\":[{\"geom\":\"bar\",\"stat\":\"sum\"}],\"legend\":\"none\",\"scales\":$scales")?
+    let bars: Vec<(f64, u32)> = [(x, fill) for s in p.scene.shapes if s is .Rect { x, fill, .. }]
+    bars.sort_by({ (a: (f64, u32), b: (f64, u32)) -> std.Ordering => if a.0 < b.0 { .Less } else { .Greater } })
+    [b.1 for b in bars if CATEGORY_COLORS[0] == b.1 || CATEGORY_COLORS[1] == b.1 || CATEGORY_COLORS[2] == b.1]
+}
+
+test "sorted names keep the colors they have in other plots" {
+    let c = CATEGORY_COLORS
+    // Pen adds up to 2, Cup to 10 and Bag to 4.
+    assert bar_colors("{}")? == [c[0], c[1], c[2]]
+    assert bar_colors(r#"{"x":{"sort":"descending"}}"#)? == [c[1], c[2], c[0]]
+    assert bar_colors(r##"{"x":{"sort":"descending"},"color":{"palette":["#009e73","#0072b2","#e69f00"]}}"##)? == [c[0], c[1], c[2]]
+}
+
+test "an empty list of ticks leaves an axis without labels, unless it holds names" {
+    let bare = sales(r#""aes":{"x":"item","y":"n"},"layers":[{"geom":"bar","stat":"sum"}],"scales":{"y":{"ticks":[]}}"#)?
+    let words = [text.clone() for s in bare.scene.shapes if s is .Text { text, .. }]
+    assert !words.contains("0") && words.len() > 0
+    let why: Vec<str> = try { let _ = sales(r#""aes":{"x":"item","y":"n"},"layers":[{"geom":"bar","stat":"sum"}],"scales":{"x":{"ticks":[]}}"#)?; [] } catch { Problems { list } => [p.code.clone() for p in list] }
+    assert why == ["wrong_scale"]
+}
+
+test "values read together have the same decimals, but never more than they need" {
+    assert value_labels([2.0, 2.13, 9.25], .Number) == ["2.00", "2.13", "9.25"] && value_labels([0.23, 0.219], .Fraction) == ["23.0%", "21.9%"]
+    assert value_labels([2.0, 40.0], .Number) == ["2", "40"] && value_labels([-14.0, 2.5], .Delta) == ["−14.0", "+2.5"]
+    assert value_labels([0.0581, 3.0], .Number) == ["0.0581", "3"] && value_labels([1204.3, 2.13], .Number)[1] == "2.13"
+    assert rounded_ends(2.1e-8, 1.0) == (2.1e-8, 1.0)
+}

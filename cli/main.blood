@@ -39,7 +39,7 @@ pub enum Bplot {
         @cli.Command(positional: true, value_name: "SPEC", help: "JSON spec") spec: str
         @cli.Command(help: "Print JSON") json: bool
     }
-    /// Change parts of a spec, such as `labels.title="New title"`. Checks the result.
+    /// Change parts of a spec, such as `labels.title="New title"`. Only `check` compares it with the data
     Edit {
         @cli.Command(positional: true, value_name: "SPEC", help: "JSON spec, or - for standard input") spec: str
         @cli.Command(positional: true, value_name: "PATH=VALUE", help: "What to change, such as layers[0].set.size=3. Without a value, the key is removed. layers[+]={...} adds a layer") changes: Vec<str>
@@ -189,10 +189,10 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
             fail only(bplot.Problem { code: "bad_save_spec", at: "--save-spec", message: "use a .json path and omit --spec, which only prints" })
         }
     }
-    if d.spec { return std.json.encode_pretty(spec) }
+    if d.spec { return tidy(std.json.encode_pretty(spec)) }
     let svg = d.output.ends_with(".svg")
     if !svg && !d.output.ends_with(".png") {
-        fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png or .svg", suggest: "plot.png" })
+        fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png or .svg", suggest: if d.output.ends_with(".pdf") || d.output.ends_with(".eps") { "${d.output[0..d.output.len() - 4]}.svg" } else { "plot.png" } })
     }
     let data = load_data(spec, base)?
     let plot = bplot.draw(themed(spec, base)?, data.table)?
@@ -241,7 +241,34 @@ priv fn portable_spec(spec: bplot.Spec, base: str, path: str) -> str needs { std
         saved = spec.with_base(std.path.relative(folder, source))
     }
     saved.data = if spec.data.is_object() { .Object { keys: move keys, values: move values } } else { values[0].clone() }
-    std.json.encode_pretty(saved)
+    tidy(std.json.encode_pretty(saved))
+}
+
+/// A spec without the parts that are empty.
+priv fn tidy(spec: str) -> str {
+    let value = std.json.Value.parse(spec) ?? return spec.clone()
+    let full = std.json.Value.parse(without_empty(value, true)) ?? return spec.clone()
+    std.json.encode_pretty(full)
+}
+
+/// `aes` is required, so it stays.
+priv fn without_empty(value: std.json.Value, top: bool) -> str {
+    match value {
+        .Object { keys, values } => {
+            let parts: Vec<str> = []
+            for i in 0..keys.len() {
+                let inside = without_empty(values[i], false)
+                if inside != "{}" || (top && keys[i] == "aes") { parts.push("${std.json.encode(keys[i])}:$inside") }
+            }
+            "{${std.text.join(parts, ",")}}"
+        }
+        .List { items } => {
+            let parts: Vec<str> = []
+            for i in 0..items.len() { parts.push(without_empty(items[i], false)) }
+            "[${std.text.join(parts, ",")}]"
+        }
+        _ => std.json.encode(value)
+    }
 }
 
 priv fn exists(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { _ => false } }

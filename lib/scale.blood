@@ -307,6 +307,25 @@ pub fn value_label(x: f64, meaning: Meaning) -> str {
     number_label(rounded, step_decimals(rounded), meaning)
 }
 
+/// Values that are read together, such as those on bars, with the same decimals: `2.0` beside `2.1`. Values
+/// that need more than two decimals, or are large enough to round to whole numbers, are written one by one.
+pub fn value_labels(xs: Vec<f64>, meaning: Meaning) -> Vec<str> {
+    let alone = [if x.is_nan() { "" } else { value_label(x, meaning) } for x in xs]
+    if meaning is .Duration { return alone }
+    let most: u64 = 0
+    for i in 0..xs.len() {
+        if xs[i].is_nan() { continue }
+        if !(xs[i].abs() * (if meaning is .Fraction { 100.0 } else { 1.0 }) < 1000.0) { return alone }
+        let digits = alone[i].replace("%", "")
+        let after: u64 = try { digits.len() - digits.find(".")? - 1 } catch { std.NotFound { .. } => 0 }
+        if after > 2 || digits.contains("×") { return alone }
+        most = std.num.max(most, after)
+    }
+    if most == 0 { return alone }
+    let shown = if meaning is .Fraction { 100.0 } else { 1.0 }
+    [if x.is_nan() { "" } else { number_label(x * shown, most.to_u8(), meaning) } for x in xs]
+}
+
 /// A number as people read it: `12,500`, `−0.5`, `40%`. Changes always show their sign.
 pub fn number_label(x: f64, decimals: u8, meaning: Meaning) -> str {
     if meaning is .Duration { return duration_label(x) }

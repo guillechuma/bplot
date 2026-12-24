@@ -475,9 +475,9 @@ priv fn Reader.ticks(mut r: Reader, node: std.json.DocNode, at: str) -> Option<V
     if value.is_array() {
         let items = value.elems()
         while items.next(value) is .Some(item) { if !r.fits_page(item, "$at.ticks") { return .None }; if item.is_number() || item.is_str() { out.push(item.to_value()) } }
-        if out.len() > 0 && out.len() == value.len() { return .Some(out) }
+        if out.len() == value.len() { return .Some(out) }
     }
-    r.problems.push(Problem { code: "wrong_type", at: "$at.ticks", message: "this must be a list of numbers or dates", suggest: "[0, 50, 100]" })
+    r.problems.push(Problem { code: "wrong_type", at: "$at.ticks", message: "this must be a list of numbers or dates, or `[]` for none", suggest: "[0, 50, 100]" })
     .None
 }
 

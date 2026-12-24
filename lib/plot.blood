@@ -213,7 +213,7 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
         fixed = true
     }
     AxisPlan {
-        names, is_names: side.names is .Some(_), ticks, signs: axis.signs ?? true, blank: is_density(spec, b, is_x)
+        names, is_names: side.names is .Some(_), ticks, signs: axis.signs ?? true, blank: is_density(spec, b, is_x) || (axis.ticks is .Some(_) && ticks.len() == 0)
         range: Range {
             lo, hi, kind: side.kind, meaning: axis_meaning(spec, b, is_x), fixed, from_zero: bars
             headroom: if words_past_bars { if is_x { 0.07 } else { 0.03 } } else { 0.0 }, reversed: side.reversed, whole: holds_whole(spec, b, is_x)

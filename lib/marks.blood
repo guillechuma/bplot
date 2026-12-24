@@ -194,10 +194,11 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         let percent = if measure is .Some(c) { b.columns[c].unit == "%" && !(position is .Fill) } else { false }
         let meaning = measured_meaning(b, u, stat, position)
         let words: Vec<str> = []
+        let all: Vec<f64> = [if position is .Fill { m.to[k] - m.from[k] } else { m.value[k] } for k in 0..m.value.len()]
+        let numbers = value_labels([if percent { tenth(x) } else { x } for x in all], meaning)
         for k in 0..m.value.len() {
-            let shown = if position is .Fill { m.to[k] - m.from[k] } else { m.value[k] }
             words.push(if u.label is .Some(c) && m.row.len() > 0 { label_words(b.columns[c], m.row[k]) } else if layer.set.label is .Some(text) { text.clone() } else {
-                let word = value_label(if percent { tenth(shown) } else { shown }, meaning)
+                let word = numbers[k].clone()
                 "${if signs { word } else { unsigned(word) }}${if percent { "%" } else { "" }}"
             })
         }
@@ -276,6 +277,13 @@ priv fn label_of(c: Column, x: f64) -> str {
     if c.meaning.is_names() { c.levels[x.to_u64()].clone() } else if c.meaning.is_time() { iso(x) } else if c.unit == "%" && !(c.meaning is .Percent | .Fraction) { "${value_label(tenth(x), c.meaning)}%" } else { value_label(x, c.meaning) }
 }
 
+/// The words for values of one column that are read together.
+priv fn labels_of(c: Column, xs: Vec<f64>) -> Vec<str> {
+    if c.meaning.is_names() || c.meaning.is_time() { return [label_of(c, x) for x in xs] }
+    if c.unit == "%" && !(c.meaning is .Percent | .Fraction) { return [if l == "" { "" } else { "$l%" } for l in value_labels([tenth(x) for x in xs], c.meaning)] }
+    value_labels(xs, c.meaning)
+}
+
 /// The words a label column has in a row.
 priv fn label_words(c: Column, row: u64) -> str { if c.written.len() > 0 { c.written[row].clone() } else { label_of(c, c.values[row]) } }
 
@@ -309,7 +317,7 @@ priv fn plain_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>) -> Marks {
     if layer.geom is .Text {
         m.words = if u.label is .Some(c) { [label_words(b.columns[c], r) for r in order] } else if layer.set.label is .Some(text) {
             Vec.filled<str>(order.len(), text.clone())
-        } else if u.y is .Some(c) { [label_of(b.columns[c], b.columns[c].values[r]) for r in order] } else { [] }
+        } else if u.y is .Some(c) { labels_of(b.columns[c], m.y) } else { [] }
         if u.x is .None && u.y is .None {
             // A note at a fixed place shows once, not once per row.
             m.x = [fixed_x]
@@ -367,6 +375,7 @@ priv fn tile_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> M
         m.row.push(r)
         if layer.geom is .Text { m.words.push(if u.label is .Some(_) || layer.set.label is .Some(_) { words } else { label_of(b.columns[color], b.columns[color].values[r]) }) }
     }
+    if layer.geom is .Text && u.label is .None && layer.set.label is .None { m.words = labels_of(b.columns[color], m.value) }
     if u.label is .None { match_commas(mut m.words) }
     m
 }
@@ -400,7 +409,7 @@ priv fn work_out_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails 
     let meaning: Meaning = if u.color is .Some(c) { b.columns[c].meaning } else { .Count }
     if meaning.is_whole() && stat is .Mean | .Median { meaning = .Number }
     let name = if u.color is .Some(c) { worked_title(stat, titled(b.columns[c])) } else { "Count" }
-    b.columns.push(Column { name, meaning, guessed: false, unit: "", values: move values, levels: [], missing: 0, unreadable: 0, strays: [], written: [] })
+    b.columns.push(Column { name, meaning, guessed: false, unit: "", values: move values, levels: [], missing: 0, unreadable: 0, strays: [], written: [], first: [] })
     b.worked = .Some(b.columns.len() - 1)
     for j in 0..b.layers.len() { if b.layers[j].tile { b.layers[j].color = b.worked } }
 }
