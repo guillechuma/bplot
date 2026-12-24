@@ -12,6 +12,7 @@ Examples:
   bplot describe penguins.csv
   bplot draw penguins.csv --x flipper --y mass --color species -o plot.png
   bplot draw penguins.csv --geom bar --x island --color species
+  bplot draw sales.csv --query "SELECT * FROM data WHERE year = 2024" --x month --y revenue
   bplot draw plot.json -o plot.svg
 
 Exit codes: 0 done, 1 a problem in the spec or data, 2 wrong command-line use.
@@ -20,7 +21,8 @@ Output is text in a terminal, and JSON when piped or with --json.
 pub enum Bplot {
     /// List a data file's columns, what they mean, and their values.
     Describe {
-        @cli.Command(positional: true, value_name: "FILE", help: "CSV or TSV file, or - for standard input") file: str
+        @cli.Command(positional: true, value_name: "FILE", help: "CSV or TSV file, - for standard input, or a JSON spec to see what its query returns") file: str
+        @cli.Command(value_name: "SQL", help: "Describe what this SELECT returns. The file is the table `data`") query: Option<str>
         @cli.Command(help: "Print JSON") json: bool
     }
     /// Check a spec against its data without drawing it.
@@ -46,6 +48,7 @@ pub struct DrawArgs {
     pub file: str
     @cli.Command(short: "o", value_name: "PATH", help: "Where to write the plot, ending in .png or .svg", default: "plot.png")
     pub output: str
+    @cli.Command(value_name: "SQL", help: "SELECT that makes the rows to plot. The file is the table `data`") pub query: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column for the x axis") pub x: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column for the y axis") pub y: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column that sets the color") pub color: Option<str>
@@ -62,12 +65,12 @@ pub struct DrawArgs {
     @cli.Command(help: "Print JSON") pub json: bool
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
     cli.run_as<Bplot>("bplot", VERSION, { args => run(args)? })
 }
 
 /// Runs one command. Returns the exit code.
-pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
     let json = !std.sys.Stdio.is_tty(1) || match args {
         .Describe { json, .. } => json
         .Check { json, .. } => json
@@ -85,15 +88,19 @@ pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sy
     code
 }
 
-priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     match args {
-        .Describe { file, .. } => {
-            let found = load_table(file, "")?.describe()
+        .Describe { file, query, .. } => {
+            let (spec, base) = if file.ends_with(".json") { load_spec(file)? } else { (bplot.Spec.new(file), "") }
+            if query is .Some(sql) { spec.query = checked(sql)? }
+            let found = load_data(spec, base)?.table.describe()
             if json { std.json.encode(found) } else { describe_text(found) }
         }
         .Check { spec, resolved, .. } => {
             let (spec, base) = load_spec(spec)?
-            let plot = bplot.draw(spec, load_table(spec.data, base)?)?
+            let data = load_data(spec, base)?
+            let plot = bplot.draw(spec, data.table)?
+            plot.report.tables = data.rows
             if resolved { std.json.encode_pretty(plot.resolved) } else if json { std.json.encode(plot.report) } else { report_text(plot.report) }
         }
         .Draw(d) => draw(d, json)?
@@ -102,14 +109,17 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
     }
 }
 
-priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let (spec, base) = if is_spec(d.file) { load_spec(d.file)? } else { (spec_from(d), "") }
+    if d.query is .Some(sql) { spec.query = checked(sql)? }
     if d.spec { return std.json.encode_pretty(spec) }
     let svg = d.output.ends_with(".svg")
     if !svg && !d.output.ends_with(".png") {
         fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png or .svg", suggest: "plot.png" })
     }
-    let plot = bplot.draw(spec, load_table(spec.data, base)?)?
+    let data = load_data(spec, base)?
+    let plot = bplot.draw(spec, data.table)?
+    plot.report.tables = data.rows
     let image: Vec<u8> = if svg { plot.scene.to_svg().view_of().to_vec() } else {
         try { plot.scene.to_png()? } catch { _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }) }
     }
@@ -118,6 +128,12 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio }
     }
     plot.report.output = d.output.clone()
     if json { std.json.encode(plot.report) } else { report_text(plot.report) }
+}
+
+/// The value of `--query`. An empty one is probably a mistake in a script.
+priv fn checked(sql: str) -> str fails { bplot.Problems } {
+    if sql.trim() == "" { fail only(bplot.Problem { code: "empty_query", at: "--query", message: "the query is empty", suggest: "SELECT * FROM data" }) }
+    sql.clone()
 }
 
 priv fn is_spec(file: str) -> bool { file == "-" || file.ends_with(".json") }
@@ -153,10 +169,31 @@ priv fn load_spec(path: str) -> (bplot.Spec, str) needs { std.sys.Fs, std.sys.St
     (bplot.Spec.parse(text)?, path[0..folder_end].clone())
 }
 
+/// The rows to plot, and how many rows each file had when a query made them.
+struct Loaded {
+    table: bplot.Table
+    rows: Map<str, u64>
+}
+
+/// Reads a spec's files, and runs its query if it has one.
+priv fn load_data(spec: bplot.Spec, base: str) -> Loaded needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+    let rows: Map<str, u64> = Map.new()
+    let sources: Vec<Source> = []
+    for (name, path) in spec.files() {
+        let table = load_table(path, base)?
+        if spec.query == "" { return Loaded { table: move table, rows } }
+        rows.insert(name.clone(), table.rows)
+        sources.push(Source { name: name.clone(), table: move table })
+    }
+    Loaded { table: run_query(spec.query, sources)?, rows }
+}
+
 priv fn load_table(path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
     let full = if path == "-" || path.starts_with("/") { path.clone() } else { "$base$path" }
     let data = read(full)?
-    try { bplot.Table.parse(move data)? } catch { p => fail bplot.Problems { list: [p] } }
+    try { bplot.Table.parse(move data)? } catch {
+        p => fail only(bplot.Problem { code: p.code.clone(), at: path.clone(), message: p.message.clone(), suggest: p.suggest.clone() })
+    }
 }
 
 // ---- Text for people
@@ -179,6 +216,10 @@ priv fn end(v: std.json.Value) -> str { if v.as_f64() is .Some(x) { number(x) } 
 priv fn report_text(r: bplot.Report) -> str {
     let lines: Vec<str> = []
     if r.output.len() > 0 { lines.push("wrote ${r.output}") }
+    if !r.tables.is_empty() {
+        let read = ["${r.tables.lookup(name) ?? 0} rows in `$name`" for name in r.tables.keys()]
+        lines.push("query: ${std.text.join(read, ", ")}, ${r.rows.read} rows returned")
+    }
     lines.push("${r.rows.drawn} of ${r.rows.read} rows drawn")
     for s in r.scales {
         let range = if s.domain is .Some(ends) { "${end(ends[0])} to ${end(ends[1])}" } else { few(s.levels, s.levels.len()) }

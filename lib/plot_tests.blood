@@ -197,3 +197,11 @@ test "characters the font can't draw are reported" {
     let p = sales(r#""aes":{"x":"item"},"layers":[{"geom":"bar"}],"labels":{"title":"売上 café"}"#)?
     assert p.report.warnings.len() == 1 && p.report.warnings[0].message.contains("売 上")
 }
+
+test "several files need names and a query" {
+    let part = r#""aes":{"x":"a"},"layers":[{"geom":"bar"}]}"#
+    assert problems_of("{\"data\":{\"a\":\"a.csv\"},$part")[0].starts_with("missing_key")
+    assert problems_of("{\"data\":{},$part")[0].starts_with("wrong_type")
+    assert problems_of("{\"data\":{\"a\":\"a.csv\",\"A\":\"b.csv\"},\"query\":\"SELECT 1\",$part")[0].starts_with("bad_table_name")
+    assert problems_of("{\"data\":\"a.csv\",\"query\":\" \",$part")[0].starts_with("empty_query")
+}

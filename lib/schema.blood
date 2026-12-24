@@ -4,6 +4,8 @@ namespace bplot
 
 pub enum KeyType {
     Text
+    /// A path, or an object with a path for each table name.
+    Data
     Color
     Number { lo: f64, hi: f64 }
     Whole { lo: u64, hi: u64 }
@@ -43,7 +45,8 @@ pub const PARTS: [str; 10] = ["spec", "aes", "layer", "set", "field", "scales", 
 pub fn keys_of(name: str) -> Vec<Key> {
     match name {
         "spec" => [
-            Key { required: true, ..key("data", .Text, "Path to a CSV or TSV file, relative to the spec. `-` is standard input") }
+            Key { required: true, ..key("data", .Data, "Path to a CSV or TSV file, relative to the spec. `-` is standard input. With `query`, it can name several: `{\"visits\": \"visits.csv\", \"stores\": \"stores.csv\"}`") }
+            key("query", .Text, "One SQLite `SELECT` that makes the rows to plot. A single file is the table `data`")
             Key { required: true, ..key("aes", part("aes"), "Which column each channel shows") }
             Key { required: true, ..key("layers", .PartList { part: "layer" }, "What to draw, bottom first") }
             key("fields", .Fields, "What columns mean, when the guess is wrong. A meaning, or an object")
@@ -138,6 +141,7 @@ priv fn key_schema(k: Key) -> str {
     let place = "{\"type\":[\"number\",\"string\"]}"
     match k.holds {
         .Text | .Color | .Column => "{\"type\":\"string\",$about}"
+        .Data => "{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"},\"minProperties\":1}],$about}"
         .Bool => "{\"type\":\"boolean\",$about}"
         .Number { lo, hi } => "{\"type\":\"number\",\"minimum\":$lo${if hi.is_finite() { ",\"maximum\":$hi" } else { "" }},$about}"
         .Whole { lo, hi } => "{\"type\":\"integer\",\"minimum\":$lo,\"maximum\":$hi,$about}"

@@ -12,6 +12,12 @@ bplot draw plot.json -o plot.svg
 
 ![Lines with a target](examples/lines.png)
 
+Files can be joined and filtered with SQL first:
+
+```sh
+bplot draw sales.csv --query "SELECT * FROM data WHERE quarter = 'Q4'" --geom bar --x product --y revenue
+```
+
 It draws points, lines, bars, histograms, reference lines and text, in one plot or in panels. The
 [examples](examples) show what each looks like with its spec.
 

@@ -1,0 +1,34 @@
+/// Checks the SQL engine against real SQLite. `tools/update_sqlite_answers.py` saved the answers.
+namespace bplot_cli
+
+@derive(std.Json)
+struct Answer {
+    sql: str
+    rows: Vec<Vec<std.json.Value>>
+}
+
+/// Whether a cell holds the same text, or a number that only differs by rounding.
+priv fn same_value(cell: str, want: std.json.Value) -> bool {
+    let x: f64 = want.as_f64() ?? return cell == (want.as_str() ?? "?")
+    let y: f64 = std.num.parse_f64(cell) ?? return false
+    (x - y).abs() <= 1.0e-9 * x.abs().max(1.0)
+}
+
+test "queries give the answers real SQLite gives" {
+    provide { std.sys.Host } {
+        let answers = std.json.decode<Vec<Answer>>(std.text.from_utf8_lossy(std.sys.Fs.read("cli/sqlite_answers.json")?))?
+        assert answers.len() > 300
+        let sources = [Source { name: name.clone(), table: load_table("$name.csv", "examples/")? } for name in ["cities", "countries", "penguins", "sales", "survey", "visits"]]
+        let wrong: u64 = 0
+        for a in answers {
+            let same = try {
+                let t = run_query(a.sql, sources)?
+                let all = t.rows == a.rows.len()
+                if all { for r in 0..t.rows { for c in 0..t.names.len() { if !same_value(t.text(r, c), a.rows[r][c]) { all = false } } } }
+                all
+            } catch { bplot.Problems { list } => { std.sys.Stdio.eprintln(list[0].message); false } }
+            if !same { wrong += 1; std.sys.Stdio.eprintln("DIFFERS ${a.sql}") }
+        }
+        assert wrong == 0
+    }
+}

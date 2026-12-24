@@ -20,13 +20,7 @@ pub fn Table.parse(move data: Vec<u8>) -> Table fails { Problem } {
         names = [field_text(data, s).trim() for s in spans]
     }
     if names.len() == 0 { fail Problem { code: "empty_data", message: "the data has no header row" } }
-    for i in 0..names.len() {
-        for j in 0..i {
-            if names[i] == names[j] {
-                fail Problem { code: "duplicate_column", message: "two columns are called `${names[i]}`", suggest: "rename one of them" }
-            }
-        }
-    }
+    check_names(names)?
     let fields: Vec<csv.FieldSpan> = []
     let rows: u64 = 0
     while next_row(mut cursor, data, options, mut spans)? is .Some(row) {
@@ -43,6 +37,29 @@ pub fn Table.parse(move data: Vec<u8>) -> Table fails { Problem } {
         rows += 1
     }
     Table { names: move names, rows, data: move data, fields: move fields }
+}
+
+/// A table without rows, to fill with [[Table.push]]. Columns need different names, which
+/// [[check_names]] tells.
+pub fn Table.new(move names: Vec<str>) -> Table { Table { names: move names, rows: 0, data: [], fields: [] } }
+
+/// Adds the next cell, row by row. An empty cell is a missing value.
+pub fn Table.push(mut t: Table, cell: [u8]) {
+    let start = t.data.len()
+    t.data.push_bytes(cell)
+    t.fields.push(csv.FieldSpan { start, end: t.data.len(), quoting: .Plain })
+    t.rows = t.fields.len() / t.names.len()
+}
+
+/// Fails when two columns have the same name.
+pub fn check_names(names: Vec<str>) fails { Problem } {
+    for i in 0..names.len() {
+        for j in 0..i {
+            if names[i] == names[j] {
+                fail Problem { code: "duplicate_column", message: "two columns are called `${names[i]}`", suggest: "rename one of them" }
+            }
+        }
+    }
 }
 
 priv fn next_row(mut cursor: csv.Cursor, data: [u8], options: csv.Options, mut spans: Vec<csv.FieldSpan>) -> Option<csv.Row> fails { Problem } {
@@ -88,6 +105,9 @@ pub fn Table.find(t: Table, name: str) -> Option<u64> {
 pub fn Table.text(t: Table, row: u64, column: u64) -> str {
     field_text(t.data, t.fields[row * t.names.len() + column])
 }
+
+/// Whether a cell is empty or a word for a missing value, such as `NA`.
+pub fn Table.is_missing(t: Table, row: u64, column: u64) -> bool { is_missing(t.raw(row, column)) }
 
 /// The bytes of one cell without outer spaces. Doubled quotes are left as they are.
 pub fn Table.raw(t: Table, row: u64, column: u64) -> [u8] {

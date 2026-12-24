@@ -2,5 +2,5 @@ Package {
     name: "bplot_cli"
     version: "0.1.0"
     entry: "bplot_cli.main"
-    deps: [Dep { name: "bplot", source: .Path { path: "../lib" }, caps: [] }]
+    deps: [Dep { name: "bplot", source: .Path { path: "../lib" }, caps: [] }, Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }]
 }

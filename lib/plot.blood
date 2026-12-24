@@ -328,6 +328,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     }
     let guesses: Vec<Guess> = [Guess { column: c.name.clone(), meaning: c.meaning } for c in b.columns if c.guessed]
     Report {
+        tables: Map.new()
         rows, size: spec.size.clone() ?? [], panels: if b.grid.count > 1 { .Some(b.grid.count) } else { .None }, layers: move layers
         scales: move scales, guesses, notes: move notes, warnings: move warnings
     }

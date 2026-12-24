@@ -140,7 +140,10 @@ pub struct Labels {
 
 @derive(Eq, Show, std.Json)
 pub struct Spec {
-    pub data: str
+    /// A path, or an object with a path for each table name. See [[Spec.files]].
+    pub data: std.json.Value
+    /// SQL that makes the rows to plot. The caller runs it, because this package has no files.
+    @std.Json(omit_empty) pub query: str = ""
     pub fields: Map<str, Field>
     pub aes: Aes
     pub layers: Vec<Layer>
@@ -157,10 +160,20 @@ pub const SIZES: [(str, f64, f64); 3] = [("small", 480.0, 360.0), ("medium", 720
 
 pub fn Spec.new(data: str) -> Spec {
     Spec {
-        data: data.clone(), fields: Map.new(), aes: Aes {}, layers: []
+        data: .Str { value: data.clone() }, fields: Map.new(), aes: Aes {}, layers: []
         scales: Scales { x: Axis {}, y: Axis {}, color: ColorScale { values: Map.new() } }
         labels: Labels {}, legend: .Right
     }
+}
+
+/// The table names a query can use, each with its path. A single file is called `data`.
+pub fn Spec.files(spec: Spec) -> Vec<(str, str)> {
+    if spec.data.as_str() is .Some(path) { return [("data", path.clone())] }
+    let files: Vec<(str, str)> = []
+    if spec.data is .Object { keys, values } {
+        for i in 0..keys.len() { files.push((keys[i].clone(), values[i].as_str() ?? "")) }
+    }
+    files
 }
 
 // ---- What goes with what
@@ -257,6 +270,7 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
             if key is "title" | "subtitle" | "caption" { return .Some("\"labels\": {\"$key\": $written}") }
             if key is "x" | "y" | "color" { return .Some("\"aes\": {\"$key\": $written}") }
             if key is "geom" | "mark" | "layer" { return .Some(LAYERS_EXAMPLE) }
+            if key == "sql" || key == "filter" || key == "where" { return .Some("\"query\": \"SELECT * FROM data WHERE ...\"") }
             if key == "width" || key == "height" { return .Some("\"size\": [720, 480]") }
             .None
         }
@@ -358,13 +372,47 @@ priv fn Reader.color(mut r: Reader, name: str, at: str) {
     }
 }
 
+priv fn quoted_first(spec: Spec) -> str {
+    let files = spec.files()
+    if files.len() > 0 { files[0].0.clone() } else { "data" }
+}
+
+priv fn Reader.data(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
+    if node.as_str() is .Some(path) { spec.data = .Str { value: path }; return }
+    let first = node.fields()
+    if !node.is_object() || first.next(node) is .None {
+        r.problems.push(Problem { code: "wrong_type", at: "data", message: "this must be a path, or an object that names files", suggest: DATA_EXAMPLE })
+        return
+    }
+    let names: Vec<str> = []
+    let fields = node.fields()
+    while fields.next(node) is .Some(field) {
+        let name = field.key_str()
+        if !field.value.is_str() { r.problems.push(Problem { code: "wrong_type", at: child("data", name), message: "this must be a path", suggest: DATA_EXAMPLE }) }
+        // Table names in SQL ignore case.
+        if name.trim() == "" || names.contains(std.text.ascii_lower_str(name)) {
+            r.problems.push(Problem { code: "bad_table_name", at: "data", message: "each file needs its own name, and upper and lower case count as the same" })
+        }
+        names.push(std.text.ascii_lower_str(name))
+    }
+    spec.data = std.json.Value.parse(node.encode()) ?? return
+}
+
+priv const DATA_EXAMPLE: str = "{\"visits\": \"visits.csv\", \"stores\": \"stores.csv\"}"
+
 priv fn Reader.spec(mut r: Reader, root: std.json.DocNode) -> Spec {
     let spec = Spec.new("")
     if !r.object(root, "", "spec") { return spec }
     for (key, example) in [("data", "\"data.csv\""), ("aes", "{\"x\": \"column\", \"y\": \"column\"}"), ("layers", LAYERS_EXAMPLE)] {
         if root.get(key) is .None { r.problems.push(Problem { code: "missing_key", at: key.clone(), message: "`$key` is required", suggest: example.clone() }) }
     }
-    spec.data = r.text(root, "", "data") ?? ""
+    if root.get("data") is .Some(node) { r.data(node, mut spec) }
+    if r.text(root, "", "query") is .Some(sql) {
+        if sql.trim() == "" { r.problems.push(Problem { code: "empty_query", at: "query", message: "the query is empty", suggest: "leave `query` out to plot the file as it is" }) }
+        spec.query = sql
+    } else if spec.data is .Object { .. } && root.get("query") is .None {
+        r.problems.push(Problem { code: "missing_key", at: "query", message: "named files need a `query` that says how to use them", suggest: "SELECT * FROM ${quoted_first(spec)}" })
+    }
     if root.get("fields") is .Some(node) { r.fields(node, mut spec) }
     if root.get("aes") is .Some(node) { spec.aes = r.aes(node, "aes") }
     if root.get("layers") is .Some(node) { r.layers(node, mut spec) }

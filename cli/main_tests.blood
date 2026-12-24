@@ -3,14 +3,14 @@ namespace bplot_cli
 priv const DATA: str = "height,mass,kind\n1.5,60,a\n1.8,82,b\n1.7,75,a\n"
 
 /// Runs `bplot` with `args`. Returns the exit code and what it printed.
-priv fn bplot_with(args: Vec<str>) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl } fails { std.sys.IoError, std.Malformed, cli.Usage } {
+priv fn bplot_with(args: Vec<str>) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock } fails { std.sys.IoError, std.Malformed, cli.Usage } {
     std.sys.Stdio.Capture.clear_stdout()
     let code = run(cli.parse<Bplot>(args.clone())?)?
     (code, std.sys.Stdio.Capture.stdout_text()?)
 }
 
 test "draws PNG and SVG files from flags" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         let (code, out) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "-o", "p.png"])?
         assert code == 0
@@ -22,7 +22,7 @@ test "draws PNG and SVG files from flags" {
 }
 
 test "the spec printed for flags draws, and finds data beside itself" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
         std.sys.Fs.create_dir("plots")?
         std.sys.Fs.write("plots/d.csv", std.bytes.of_str(DATA))?
         let (_, spec) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--color", "kind", "--spec"])?
@@ -33,7 +33,7 @@ test "the spec printed for flags draws, and finds data beside itself" {
 }
 
 test "problems exit with 1 and say what to do" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         let (missing, why) = bplot_with(["describe", "nope.csv"])?
         assert missing == 1 && why.contains("cannot_read")
@@ -45,10 +45,95 @@ test "problems exit with 1 and say what to do" {
 }
 
 test "terminals get text" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         std.sys.Stdio.Capture.set_tty(true)
         let (_, out) = bplot_with(["describe", "d.csv"])?
         assert out == "3 rows, 3 columns\n  height  number    1.5 to 1.8\n  mass    number    60 to 82\n  kind    category  a, b\n"
+    }
+}
+
+priv const VISITS: str = "city,day,n\nOslo,2024-01-05,3\nLima,2024-01-06,4\nOslo,2024-02-01,NA\nLima,2024-02-02,6\n"
+priv const CITIES: str = "city,zip,group\nOslo,01234,north\nLima,00042,south\n"
+
+/// The columns and rows `sql` returns from the two tables, or the problem's code and suggestion.
+priv fn asked(sql: str) -> str needs { std.sys.Fs, std.sys.Clock } {
+    let t = try {
+        run_query(sql, [
+            Source { name: "visits", table: bplot.Table.parse(std.bytes.of_str(VISITS)) ?? return "bad test data" }
+            Source { name: "cities", table: bplot.Table.parse(std.bytes.of_str(CITIES)) ?? return "bad test data" }
+        ])?
+    } catch { bplot.Problems { list } => return "${list[0].code}: ${list[0].suggest}" }
+    let rows = [std.text.join([t.text(r, c) for c in 0..t.names.len()], ",") for r in 0..t.rows]
+    "${std.text.join(t.names, ",")}|${std.text.join(rows, "|")}"
+}
+
+test "a query joins, filters and groups" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        assert asked("SELECT c.\"group\", sum(v.n) AS total FROM visits v JOIN cities c ON c.city = v.city GROUP BY 1") == "group,total|north,3|south,10"
+        assert asked("SELECT city, n FROM visits WHERE n IS NULL") == "city,n|Oslo,"
+        assert asked("SELECT zip FROM cities ORDER BY zip") == "zip|00042|01234"
+        assert asked("SELECT strftime('%Y-%m', day) AS month, avg(n) AS mean, 7/2 AS half FROM visits GROUP BY 1;") == "month,mean,half|2024-01,3.5,3|2024-02,6,3"
+        assert asked("SELECT date('now') AS today") == "today|1970-01-01"
+    }
+}
+
+test "a wrong query says what to change" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        for (sql, want) in [
+            ("SELECT citty FROM visits", "unknown_name: city")
+            ("SELECT v.dya FROM visits AS v", "unknown_name: day")
+            ("SELECT * FROM data", "unknown_name: visits")
+            ("WITH t AS (SELECT sum(n) AS total FROM visits) SELECT totl FROM t", "unknown_name: total")
+            ("SELECT city FROM visits JOIN cities ON visits.city = cities.city", "unclear_name: write it as `table.column`")
+            ("SELECT n, n FROM visits", "duplicate_column: name each column with `AS`")
+            ("SELECT n FROM visits WHERE", "bad_sql: ")
+            ("DELETE FROM visits", "bad_sql: SELECT * FROM visits")
+            ("SELECT 1 AS a; DROP TABLE visits", "bad_sql: SELECT * FROM visits")
+        ] { assert asked(sql) == want }
+        assert asked("SELECT n FROM visits WHERE n > 100").starts_with("no_rows")
+        assert asked("SELECT median(n) AS m FROM visits").starts_with("bad_sql: leave out")
+    }
+}
+
+test "named files and --query reach the plot, and the report counts their rows" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+        std.sys.Fs.write("v.csv", std.bytes.of_str(VISITS))?
+        std.sys.Fs.write("c.csv", std.bytes.of_str(CITIES))?
+        std.sys.Fs.write("s.json", std.bytes.of_str(r#"{"data":{"visits":"v.csv","cities":"c.csv"},"query":"SELECT v.day, v.n, c.zip FROM visits v JOIN cities c ON c.city = v.city","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}]}"#))?
+        let (code, out) = bplot_with(["check", "s.json"])?
+        assert code == 0 && out.contains(r#""tables":{"visits":4,"cities":2},"rows":{"read":4,"drawn":3"#)
+        let (_, columns) = bplot_with(["describe", "s.json"])?
+        assert columns.contains(r#""name":"zip""#)
+        let (_, one) = bplot_with(["draw", "v.csv", "--query", "SELECT * FROM data WHERE city = 'Lima'", "--x", "day", "--y", "n"])?
+        assert one.contains(r#""tables":{"data":4},"rows":{"read":2,"drawn":2}"#)
+        let (_, spec) = bplot_with(["draw", "v.csv", "--query", "SELECT 1 AS a", "--x", "a", "--geom", "bar", "--spec"])?
+        assert spec.contains(r#""query": "SELECT 1 AS a""#)
+        let (empty, why) = bplot_with(["describe", "v.csv", "--query", " "])?
+        assert empty == 1 && why.contains("empty_query")
+    }
+}
+
+// A property test can't use the database engine, so this makes its own random tables.
+test "selecting everything gives back the same cells" {
+    let words = ["a", "it's", "two words", "x\"y", "p,q", "é", ""]
+    let random = std.rand.seeded(7)
+    for _ in 0..60 {
+        let rows = random.below(300) + 1
+        let data = "word,whole,part\n"
+        for _ in 0..rows {
+            let word = words[random.below(words.len())].replace("\"", "\"\"")
+            let whole = if random.below(9) == 0 { "" } else { "${random.range_i64(-50000, 50000)}" }
+            data.push("\"$word\",$whole,${random.below(4000).to_f64() / 16.0}\n")
+        }
+        provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+            let before = bplot.Table.parse(std.bytes.of_str(data))?
+            let after = run_query("SELECT * FROM data", [Source { name: "data", table: bplot.Table.parse(std.bytes.of_str(data))? }])?
+            assert after.rows == rows
+            for r in 0..rows {
+                assert after.text(r, 0) == before.text(r, 0) && after.text(r, 1) == before.text(r, 1)
+                assert std.num.parse_f64(after.text(r, 2))? == std.num.parse_f64(before.text(r, 2))?
+            }
+        }
     }
 }

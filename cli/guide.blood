@@ -73,8 +73,28 @@ Add `--spec` to print the JSON those flags stand for.
   A date column marked `month` or `weekday` is grouped by it.
 - **Dates** are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`.
 - **Long titles, sizes, margins and ticks** are handled for you. Leave out `size` unless asked.
-- bplot doesn't join, filter or reshape. Do that first, and give it a tidy file: one row for each
-  thing, one column for each kind of value.
+- bplot plots tidy data: one row for each thing, one column for each kind of value. Join, filter and
+  reshape with your own tools or with `query`.
+
+## Joins and filters with `query`
+
+`query` is one SQLite `SELECT`. `aes` and `fields` then use the columns it returns. A single file is
+the table `data`. To use several, name them:
+
+   {"data": {"visits": "visits.csv", "cities": "cities.csv"},
+    "query": "SELECT v.day, c.country, v.visits FROM visits v JOIN cities c ON c.city = v.city",
+    "aes": {"x": "day", "y": "visits", "color": "country"},
+    "layers": [{"geom": "line"}]}
+
+- `bplot describe plot.json` lists what the query returns. For one file, so does
+  `bplot describe data.csv --query "SELECT ..."`. `draw` takes `--query` too.
+- The report's `tables` has the rows in each file, and `rows.read` has the rows returned. Compare them
+  to notice a join that lost or repeated rows.
+- Empty cells and words such as `NA` are `NULL`. Dates are text, so `strftime('%Y-%m', day)` works.
+- Dividing whole numbers drops the rest: `7/2` is 3. Write `7.0/2` or `1.0 * a / b`.
+- Name worked-out columns with `AS`. Put names with spaces, or that are SQL words, in double quotes.
+- Leave plain sums, means and counts to `stat`. It knows about colors and stacking.
+- Not supported: `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`.
 
 Next: `bplot guide keys` for every key, `bplot guide recipes` for complete specs.
 """
@@ -86,7 +106,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 12] = [
+pub const RECIPES: [Recipe; 13] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -171,6 +191,13 @@ pub const RECIPES: [Recipe; 12] = [
   "layers": [{"geom": "bar", "stat": "sum"}],
   "scales": {"color": {"values": {"Oslo": "#1f3a5f", "Lima": "#e07a5f", "Cairo": "#e9c46a"}}},
   "labels": {"x": "Month in 2024"}
+}"## }
+    Recipe { name: "joined", about: "Two files joined and worked out with SQL first", spec: r##"{
+  "data": {"visits": "visits.csv", "cities": "cities.csv"},
+  "query": "SELECT strftime('%Y-%m', v.day) AS month, v.city, 100000.0 * sum(v.visits) / c.residents AS per_100k FROM visits v JOIN cities c ON c.city = v.city GROUP BY 1, 2",
+  "aes": {"x": "month", "y": "per_100k", "color": "city"},
+  "layers": [{"geom": "line"}, {"geom": "point"}],
+  "labels": {"title": "Oslo has the most visits for its size", "y": "Visits per 100,000 residents"}
 }"## }
 ]
 

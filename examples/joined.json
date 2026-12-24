@@ -1,0 +1,24 @@
+{
+  "data": {
+    "visits": "visits.csv",
+    "cities": "cities.csv"
+  },
+  "query": "SELECT strftime('%Y-%m', v.day) AS month, v.city, 100000.0 * sum(v.visits) / c.residents AS per_100k FROM visits v JOIN cities c ON c.city = v.city GROUP BY 1, 2",
+  "aes": {
+    "x": "month",
+    "y": "per_100k",
+    "color": "city"
+  },
+  "layers": [
+    {
+      "geom": "line"
+    },
+    {
+      "geom": "point"
+    }
+  ],
+  "labels": {
+    "title": "Oslo has the most visits for its size",
+    "y": "Visits per 100,000 residents"
+  }
+}

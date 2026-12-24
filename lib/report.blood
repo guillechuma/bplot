@@ -62,6 +62,8 @@ pub struct Guess {
 pub struct Report {
     pub ok: bool = true
     @std.Json(omit_empty) pub output: str = ""
+    /// Rows in each file, when a query made the rows below.
+    @std.Json(omit_empty) pub tables: Map<str, u64>
     pub rows: Rows
     /// Pixels in the scene. A PNG has twice as many each way.
     pub size: Vec<f64>

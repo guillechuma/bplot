@@ -1,7 +1,7 @@
 # bplot design
 
-Status: agreed on 2026-12-24. Steps 1 and 2 of the [plan](#plan) are built. `query`, `edit` and themes are
-not, so what this says about them is still a plan.
+Status: agreed on 2026-12-24. Steps 1 to 3 of the [plan](#plan) are built. `edit` and themes are not, so
+what this says about them is still a plan.
 
 `bplot` turns a small JSON spec and a data file into a good-looking plot. It is a single command-line
 program written in Blood. Agents are the main users, and people can use it directly too.
@@ -93,9 +93,17 @@ runs standard SQL inside `bplot`, using Blood's own SQLite engine, `bsqlite`:
 
 - Each file becomes a table with the name given in `data`. A single file is a table called `data`.
 - `aes` and `fields` refer to the columns the query returns.
-- The files are loaded into memory and never changed.
-- `bsqlite` supports joins, grouping, subqueries, window functions and `WITH`, but not recursive `WITH`.
-- SQL errors use the same error format as the rest of `bplot`.
+- The files are loaded into memory and never changed. The query can't open other files.
+- `bsqlite` supports joins, grouping, subqueries, window functions and `WITH`, but not recursive `WITH`,
+  or `RIGHT`, `FULL` and `NATURAL` joins.
+- A column is numeric when every value in it is a number. Numbers that would change, such as the zip code
+  `01234`, stay text. Empty cells and words such as `NA` are `NULL`.
+- The report lists the rows in each file next to the rows returned, because a join that loses or repeats
+  rows is easy to miss.
+- SQL errors use the same error format as the rest of `bplot`. `bsqlite` only says that a name wasn't
+  found, so `bplot` works out which one and suggests the closest.
+- A query can return millions of rows, but sorting is limited to 128 MB. Charts sort for themselves.
+- `date('now')` is the real date, so only a query that uses it can give different plots on different days.
 
 ### Layers in the first version
 
@@ -235,7 +243,7 @@ a WebAssembly build open.
 | `svg` | Its public path, stroke and fill functions draw our shapes for PNG | None |
 | `image` | Writing the PNG file | None |
 | `verify` | Property tests | Tests only |
-| `sql`, `bsqlite` | The `query` key | Clock, files, standard streams |
+| `bsqlite` | The `query` key | Clock, files, standard streams |
 | `parquet`, `arrow`, later | More input formats | None |
 
 `bsqlite` needs file and clock access, so it goes in `bplot_cli` and the library stays free of both.
@@ -279,6 +287,8 @@ Text is the hardest part, because layout needs to know how wide it is.
 - **Unit tests** beside the code.
 - **Property tests:** every mark is inside its panel, bars start at zero, stacked parts add up to the
   total, ticks are in order and inside the axis, and rows drawn plus rows dropped equals rows read.
+- **SQL answers:** a few hundred queries, compared with the answers real SQLite gives. They are saved in
+  `cli/sqlite_answers.json`, so the tests don't need SQLite.
 - **Reference plots:** the guide's recipes, drawn and compared exactly with the SVGs and PNGs in `examples/`.
   Someone looks at each picture that changes.
 - **Agent tests:** about 50 real requests over 10 datasets, given to several models with only the guide.
@@ -294,7 +304,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 0. Risks (done) | JSON layers, and text drawn to PNG |
 | 1. One plot, end to end (done) | CSV to a finished scatter plot in PNG and SVG, with `describe`, `check` and the report |
 | 2. First version (done) | Lines, bars, histograms, rules, text, facets, legends, `guide`, `schema`, skill file |
-| 3. Data | The `query` key, with one or more files |
+| 3. Data (done) | The `query` key, with one or more files |
 | 4. Agent tests | The 50 requests, with agents looking at their PNGs, fixes from what they show, then `edit` |
 | 5. More | Boxplot, density, smoothing, Parquet, dark theme, MCP server, WebAssembly |
 

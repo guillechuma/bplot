@@ -1,0 +1,281 @@
+/// The `query` key: loads tables into an in-memory SQLite database and runs one `SELECT`.
+namespace bplot_cli
+
+/// A file's rows under the name a query uses for them.
+struct Source {
+    name: str
+    table: bplot.Table
+}
+
+/// How many values go into the database at once.
+priv const BATCH: u64 = 800
+
+/// Runs `sql` on the sources. The columns and rows it returns become the table to plot.
+priv fn run_query(sql: str, sources: Vec<Source>) -> bplot.Table needs { std.sys.Fs, std.sys.Clock } fails { bplot.Problems } {
+    for s in sources { check_source(s)? }
+    let words = names_in(sql)
+    let first = if words.len() > 0 { words[0].text.clone() } else { "" }
+    if first != "select" && first != "with" { fail only(not_a_select(sources)) }
+    let out = try { select(sql, sources)? } catch { e => fail only(sql_problem(e, sql, sources)) }
+    try { bplot.check_names(out.names)? } catch {
+        p => fail only(bplot.Problem { code: p.code.clone(), at: "query", message: p.message.clone(), suggest: "name each column with `AS`" })
+    }
+    if out.rows == 0 { fail only(bplot.Problem { code: "no_rows", at: "query", message: "the query returned no rows", suggest: "check its `WHERE` and `JOIN` against the values `bplot describe` lists" }) }
+    out
+}
+
+priv fn select(sql: str, sources: Vec<Source>) -> bplot.Table needs { std.sys.Fs, std.sys.Clock } fails { bsqlite.Error } {
+    let db = bsqlite.Database.open_memory_rw()?
+    defer bsqlite.Database.close(move db)
+    // Without this, 'now' would be a fixed day.
+    db.set_clock_wall_ns(std.sys.Clock.wall().ns)
+    let _ = db.exec("BEGIN")?
+    for s in sources { load(mut db, s)? }
+    let _ = db.exec("COMMIT")?
+    // One row at a time, because `Database.query` keeps at most 128 MB of rows.
+    let statement = db.prepare(sql)?
+    let read = try { rows_of(mut statement, mut db)? }
+    let closed = try { close(move statement, mut db)? }
+    let table = read?
+    closed?
+    table
+}
+
+priv fn close(move statement: bsqlite.Statement, mut db: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.Error } {
+    match bsqlite.Statement.finish(move statement, mut db) {
+        .Closed => {}
+        .Failed(e) => fail e
+        // Only for a statement of another database, and there is one database.
+        .WrongOwner(same) => close(move same, mut db)?
+    }
+}
+
+priv fn rows_of(mut statement: bsqlite.Statement, mut db: bsqlite.Database) -> bplot.Table needs { std.sys.Fs } fails { bsqlite.Error } {
+    let wide = statement.column_count()
+    let names: Vec<str> = [std.text.from_utf8_lossy(statement.column_name(c)?) for c in 0..wide]
+    let out = bplot.Table.new(move names)
+    while statement.step(mut db)? is .Row {
+        for c in 0..wide {
+            match statement.column(c)? {
+                .Null => out.push("")
+                .Int(n) => out.push("$n")
+                .Real(x) => out.push(if x == x.floor() && x.abs() < 1.0e15 { "${x.to_i64()}" } else { "$x" })
+                .Text(bytes) => out.push(bytes)
+                .Blob(bytes) => out.push(bytes)
+            }
+        }
+    }
+    out
+}
+
+priv fn load(mut db: bsqlite.Database, s: Source) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let t = s.table
+    let wide = t.names.len()
+    let numbers = [holds_numbers(t, c) for c in 0..wide]
+    let columns = ["${quoted(t.names[c])} ${if numbers[c] { "NUMERIC" } else { "TEXT" }}" for c in 0..wide]
+    let _ = db.exec("CREATE TABLE ${quoted(s.name)} (${std.text.join(columns, ", ")})")?
+    let one = "(${std.text.join(["?" for _ in 0..wide], ",")})"
+    let most = std.num.max(BATCH / wide, 1)
+    let row: u64 = 0
+    let sql = ""
+    let sized: u64 = 0
+    while row < t.rows {
+        let count = std.num.min(most, t.rows - row)
+        if count != sized {
+            sql = "INSERT INTO ${quoted(s.name)} VALUES ${std.text.join([one.clone() for _ in 0..count], ",")}"
+            sized = count
+        }
+        let values: Vec<bsqlite.OwnedVal> = Vec.with_capacity<bsqlite.OwnedVal>(count * wide)
+        for r in row..row + count {
+            for c in 0..wide { values.push(value_of(t, r, c, numbers[c])) }
+        }
+        let _ = db.exec_params(sql, values)?
+        row += count
+    }
+}
+
+priv fn value_of(t: bplot.Table, row: u64, column: u64, number: bool) -> bsqlite.OwnedVal {
+    let cell = t.raw(row, column)
+    if t.is_missing(row, column) { return .Null }
+    if number { return read_number(cell) ?? .Null }
+    // Plots ignore outer spaces too, and a join shouldn't fail because of one.
+    .Text(std.bytes.of_str(t.text(row, column).trim()))
+}
+
+/// A number, or nothing when the text would change, as in the zip code `01234`.
+priv fn read_number(cell: [u8]) -> Option<bsqlite.OwnedVal> {
+    let from: u64 = if cell.len() > 0 && cell[0] == '-' { 1 } else { 0 }
+    if cell.len() > from + 1 && cell[from] == '0' && cell[from + 1] >= '0' && cell[from + 1] <= '9' { return .None }
+    let whole = true
+    for b in cell[from..cell.len()] { if b < '0' || b > '9' { whole = false } }
+    if whole {
+        let n: i64 = std.num.parse_i64_bytes(cell) ?? return .None
+        return .Some(.Int(n))
+    }
+    let x: f64 = std.num.parse_f64_bytes(cell) ?? return .None
+    if x.is_finite() { .Some(.Real(x)) } else { .None }
+}
+
+/// Whether every cell with a value is a number.
+priv fn holds_numbers(t: bplot.Table, column: u64) -> bool {
+    let some = false
+    for row in 0..t.rows {
+        if t.is_missing(row, column) { continue }
+        if read_number(t.raw(row, column)) is .None { return false }
+        some = true
+    }
+    some
+}
+
+/// SQL ignores case in names, so two columns that only differ in case can't both be used.
+priv fn check_source(s: Source) fails { bplot.Problems } {
+    let seen: Vec<str> = []
+    for name in s.table.names {
+        let low = std.text.ascii_lower_str(name)
+        if name == "" || seen.contains(low) {
+            fail only(bplot.Problem {
+                code: "duplicate_column", at: "data"
+                message: if name == "" { "a column in `${s.name}` has no name, so SQL can't use it" } else { "`${s.name}` has two columns called `$name`, because SQL ignores upper and lower case" }
+                suggest: "rename it in the file"
+            })
+        }
+        seen.push(low)
+    }
+}
+
+priv fn quoted(name: str) -> str { "\"${name.replace("\"", "\"\"")}\"" }
+
+// ---- Errors
+
+priv const LIMITS: str = "leave out `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`, and functions SQLite doesn't have. For a median, use a layer's `stat`"
+
+priv fn not_a_select(sources: Vec<Source>) -> bplot.Problem {
+    bplot.Problem { code: "bad_sql", at: "query", message: "this must be one `SELECT`", suggest: "SELECT * FROM ${sources[0].name}" }
+}
+
+priv fn sql_problem(e: bsqlite.Error, sql: str, sources: Vec<Source>) -> bplot.Problem {
+    match e {
+        .Sql { at } => {
+            let bytes: [u8] = sql
+            let from = std.num.min(at, bytes.len())
+            let before = std.text.from_utf8_lossy(bytes[0..from]).trim()
+            let rest = std.text.from_utf8_lossy(bytes[from..std.num.min(from + 30, bytes.len())]).trim()
+            if before.ends_with(";") { return not_a_select(sources) }
+            let next = names_in(rest)
+            let reserved = next.len() > 0 && next[0].sql_word
+            bplot.Problem {
+                code: "bad_sql", at: "query"
+                message: if rest == "" { "the SQL stops too early" } else { "the SQL can't be read from `$rest`" }
+                suggest: if reserved { "if `${next[0].text}` is a column, put it in double quotes" } else { "" }
+            }
+        }
+        .NotFound => {
+            let (word, near) = unknown_name(sql, sources)
+            let what = if word == "" { "the SQL uses a name that doesn't exist" } else { "there is no table or column `$word`" }
+            bplot.Problem { code: "unknown_name", at: "query", message: "$what. The tables are ${shape_of(sources)}", suggest: near }
+        }
+        .Ambiguous => bplot.Problem { code: "unclear_name", at: "query", message: "a column in the SQL is in more than one table. The tables are ${shape_of(sources)}", suggest: "write it as `table.column`" }
+        .Unsupported => bplot.Problem { code: "bad_sql", at: "query", message: "the SQL uses something that isn't supported", suggest: LIMITS.clone() }
+        .Usage | .Transaction => not_a_select(sources)
+        .ResourceLimit => bplot.Problem { code: "too_much_data", at: "query", message: "the query needs too much memory", suggest: "leave out `ORDER BY`, which charts rarely need, or select fewer columns and rows" }
+        _ => bplot.Problem { code: "bad_sql", at: "query", message: "the query failed: ${bsqlite.error_text(e)}" }
+    }
+}
+
+/// `visits(day, city); stores(id, region)`
+priv fn shape_of(sources: Vec<Source>) -> str {
+    std.text.join(["${s.name}(${std.text.join(s.table.names, ", ")})" for s in sources], "; ")
+}
+
+priv const SQL_WORDS: str = " select from where group by order having limit offset as on using join inner left outer cross union all except intersect with distinct and or not in is null like glob between case when then else end asc desc over partition rows range groups unbounded preceding following current row filter exists cast collate nocase binary rtrim values nulls first last true false escape integer real text numeric blob current_date current_time current_timestamp window exclude ties others no isnull notnull materialized rowid "
+
+/// The first name in `sql` that is no table, column, alias, function or SQL word, and the name it was
+/// probably meant to be. Both can be `""`.
+priv fn unknown_name(sql: str, sources: Vec<Source>) -> (str, str) {
+    let words = names_in(sql)
+    let known: Vec<str> = []
+    let written: Vec<str> = []
+    for s in sources {
+        written.push(s.name.clone())
+        for c in s.table.names { written.push(c.clone()) }
+    }
+    for name in written { known.push(std.text.ascii_lower_str(name)) }
+    // A name after AS, or right after another name or a closing bracket, is an alias. So is one
+    // that AS follows with a bracket, as in `WITH totals AS (...)`.
+    for i in 0..words.len() {
+        let w = words[i].clone()
+        if w.sql_word { continue }
+        let after_name = i > 0 && w.follows && !words[i - 1].sql_word
+        let after_as = i > 0 && words[i - 1].text == "as"
+        let before_as = i + 1 < words.len() && words[i + 1].text == "as" && words[i + 1].calls
+        if after_name || after_as || before_as || w.after_bracket {
+            known.push(std.text.ascii_lower_str(w.text))
+            written.push(w.text.clone())
+        }
+    }
+    for i in 0..words.len() {
+        let w = words[i].clone()
+        if w.sql_word || w.calls || known.contains(std.text.ascii_lower_str(w.text)) { continue }
+        let is_table = i > 0 && (words[i - 1].text == "from" || words[i - 1].text == "join")
+        let near = bplot.closest(w.text, written)
+        return (w.text.clone(), if near == "" && is_table { sources[0].name.clone() } else { near })
+    }
+    ("", "")
+}
+
+@derive(Eq, Show)
+struct Word {
+    /// As written, or in lower case for a word of SQL.
+    text: str
+    sql_word: bool
+    /// Only spaces stand between this and the word before.
+    follows: bool
+    after_bracket: bool
+    /// A bracket comes next.
+    calls: bool
+}
+
+priv fn names_in(sql: str) -> Vec<Word> {
+    let b: [u8] = sql
+    let out: Vec<Word> = []
+    let follows = false
+    let after_bracket = false
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c <= ' ' { i += 1; continue }
+        let start = i
+        if c == '-' && i + 1 < b.len() && b[i + 1] == '-' {
+            while i < b.len() && b[i] != '\n' { i += 1 }
+            continue
+        }
+        let opens = c == '"' || c == '`' || c == '['
+        if opens || c == '\'' {
+            let close: u8 = if c == '[' { ']' } else { c }
+            i += 1
+            while i < b.len() && b[i] != close { i += 1 }
+            i = std.num.min(i + 1, b.len())
+        } else if is_name_byte(c) {
+            while i < b.len() && is_name_byte(b[i]) { i += 1 }
+        } else {
+            follows = false
+            after_bracket = c == ')'
+            i += 1
+            continue
+        }
+        if c == '\'' || (c >= '0' && c <= '9') { follows = false; after_bracket = false; continue }
+        let inside = if opens { b[std.num.min(start + 1, i - 1)..i - 1] } else { b[start..i] }
+        let text = std.text.from_utf8_lossy(inside)
+        let sql_word = !opens && SQL_WORDS.contains(" ${std.text.ascii_lower_str(text)} ")
+        let next = i
+        while next < b.len() && b[next] <= ' ' { next += 1 }
+        out.push(Word { text: if sql_word { std.text.ascii_lower_str(text) } else { text }, sql_word, follows, after_bracket, calls: next < b.len() && b[next] == '(' })
+        follows = true
+        after_bracket = false
+    }
+    out
+}
+
+priv fn is_name_byte(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 128
+}
