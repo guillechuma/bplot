@@ -1,0 +1,14 @@
+/// The window that `bplot view` opens. It is a program of its own, so that `bplot` needs no graphics
+/// libraries and still draws on machines without a screen.
+Package {
+    name: "bplot_view"
+    version: "0.1.0"
+    entry: "bplot_view.main"
+    deps: [
+        Dep { name: "bplot", source: .Path { path: "../lib" }, caps: [] }
+        Dep { name: "bplot_cli", source: .Path { path: "../cli" }, caps: [.Clock, .Env, .Fs, .Process, .Stdio] }
+        // `tools/view.sh` puts these two in the workspace, at the version that tools/ui pins.
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+    ]
+}

@@ -1,0 +1,113 @@
+/// The window of `bplot view`. It shows a spec's plot, and draws it again when a file changes.
+namespace bplot_view
+
+@derive(Copy, Eq)
+pub enum Msg { Look, Close, Fullscreen }
+
+/// How often the files are looked at.
+priv const LOOK_EVERY: i64 = 150
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
+    let file = std.sys.Env.arg(0) ?? {
+        std.sys.Stdio.eprintln("bplot-view shows the plot of one JSON spec. Start it with `bplot view plot.json`")
+        return 2
+    }
+    // `bplot view` stops listening once the window is there.
+    std.sys.Process.ignore_sigpipe()
+    let s = Showing.new(file)
+    s.load()
+    provide { ui.WindowHost } { run(mut s) }
+}
+
+priv fn run(mut s: Showing) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    let (w, h) = first_size(s)
+    let announced = false
+    while r.next(mut s,
+        |s, mut shell| {
+            shell.window(ui.app.MAIN, s.title, w, h)
+            shell.every("look", std.time.millis(LOOK_EVERY), .Look)
+        },
+        |_, s, mut v| { draw(s, mut v) },
+        |mut s, move msg, mut cmds| {
+            match msg {
+                .Look => s.look = true
+                .Close => cmds.quit()
+                .Fullscreen => cmds.fullscreen()
+            }
+        }) {
+        if !announced {
+            if r.open_count() == 0 { return 2 }
+            // Nobody is there to hear it when `bplot view` was stopped meanwhile. Then nobody wants the window.
+            let heard = try { std.sys.Stdio.write_out("${bplot_cli.WINDOW_IS_OPEN}\n")?; true } catch { std.sys.IoError { .. } => false }
+            if !heard { return 1 }
+            announced = true
+        }
+        let changed = false
+        if s.look {
+            s.look = false
+            changed = s.follow()
+        }
+        if r.take_slot(0) is .Some(slot) {
+            let room = slot.session.scene.vp()
+            if s.needs_picture(room.w.to_f64(), room.h.to_f64()) {
+                if s.picture() is .Some(p) {
+                    s.image = slot.sh.replace_image(s.image, p.pixels.view_of(), p.w.to_u64(), p.h.to_u64())
+                    changed = true
+                }
+            }
+            r.restore_slot(0, move slot)
+        }
+        if changed { r.invalidate(ui.app.MAIN) }
+    }
+    0
+}
+
+/// The plot's own size, unless that is unusually small or large for a window.
+priv fn first_size(s: Showing) -> (f32, f32) {
+    let (w, h) = s.size()
+    let shrink = (1400.0 / w).min(900.0 / h).min(1.0)
+    ((w * shrink).max(320.0).to_f32(), (h * shrink).max(200.0).to_f32())
+}
+
+// ---- What is in the window
+
+priv const INK: u32 = 0xF3F4F6
+priv const FAINT: u32 = 0xB6BCC8
+priv const BANNER: u32 = 0x3B1419
+
+pub fn draw(s: Showing, mut v: ui.View<Msg>) {
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .Close)
+    v.key(ui.KeyIn.Char { ch: 'q' }, ui.Mods {}, .Close)
+    v.key(ui.KeyIn.Char { ch: 'f' }, ui.Mods {}, .Fullscreen)
+    let paper = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(s.paper >> 8, 1.0)) })
+    v.stack("page", ui.Box { h: .Fill, style: paper }) { mut v =>
+        if !s.image.is_none() {
+            let (w, h) = s.fitted(v.width().to_f64(), v.height().to_f64())
+            v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.image("plot", ui.Size { w: w.to_f32(), h: h.to_f32() }, s.image)
+            }
+        }
+        if s.problems.len() > 0 { v.col("bottom", ui.Box { h: .Fill, justify: .End }) { mut v => banner(s, mut v) } }
+    }
+}
+
+/// The mistakes in the spec, over the last plot that worked.
+priv fn banner(s: Showing, mut v: ui.View<Msg>) {
+    let box = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(BANNER, 1.0)), pad: ui.Insets.xy(20.0, 16.0) })
+    let ink = v.style(ui.Style { color: .Some(ui.Color.from_rgb(INK, 1.0)), font: ui.Font.sized(TEXT_SIZE, 0) })
+    let faint = v.style(ui.Style { color: .Some(ui.Color.from_rgb(FAINT, 1.0)), font: ui.Font.sized(TEXT_SIZE, 0) })
+    v.col("problems", ui.Box { gap: 4.0, style: box }) { mut v =>
+        for i in 0..std.num.min(s.problems.len(), MOST_PROBLEMS) {
+            let p = s.problems[i]
+            let at = if p.at == "" { "" } else { "${p.at}: " }
+            v.text_box("what$i", "$at${p.message}", .Fill, .Hug, ink)
+            if p.suggest != "" { v.text_box("try$i", "Try: ${p.suggest}", .Fill, .Hug, faint) }
+        }
+        if s.problems.len() > MOST_PROBLEMS { v.text_box("more", "and ${s.problems.len() - MOST_PROBLEMS} more", .Fill, .Hug, faint) }
+    }
+}
+
+priv const MOST_PROBLEMS: u64 = 4
+priv const TEXT_SIZE: f32 = 16.0

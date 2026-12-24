@@ -25,7 +25,7 @@ priv fn edited(spec: str, changes: Vec<str>) -> str fails { bplot.Problems } {
 /// Applies the changes without checking the result. Values at the paths in `texts` are text.
 priv fn with_changes(spec: str, changes: Vec<str>, texts: Vec<str>) -> str fails { bplot.Problems } {
     let now = try { std.json.Value.parse(spec)? } catch {
-        b => fail only(bplot.Problem { code: "bad_json", message: b.format_in(spec) })
+        b => fail only(bplot.bad_json(b, spec))
     }
     for change in changes {
         let split = change.find("=") ?? fail only(bplot.Problem { code: "bad_change", at: change.clone(), message: "a change is a path, `=` and a value", suggest: "labels.title=\"New title\"" })

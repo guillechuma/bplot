@@ -5,14 +5,19 @@ namespace bplot
 pub const PNG_SCALE: f64 = 2.0
 
 pub fn Scene.to_png(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
-    picture(scene.shapes, Panel { x: 0.0, y: 0.0, w: scene.width, h: scene.height }, scene.paper, scene.paper)?
+    image.png_encode(scene.to_image(PNG_SCALE)?)?
+}
+
+/// The scene as pixels, with `zoom` of them per scene unit.
+pub fn Scene.to_image(scene: Scene, zoom: f64) -> image.Image fails { svg.Error } {
+    picture(scene.shapes, Panel { x: 0.0, y: 0.0, w: scene.width, h: scene.height }, zoom, scene.paper, scene.paper)?
 }
 
 /// Draws the part of the page inside `page` on `ground`, which can be see-through. Circles have edges in
 /// the color of `paper`.
-priv fn picture(shapes: [Shape], page: Panel, ground: u32, paper: u32) -> Vec<u8> fails { svg.Error, image.Error } {
-    let w = (page.w * PNG_SCALE).round().to_u64()
-    let h = (page.h * PNG_SCALE).round().to_u64()
+priv fn picture(shapes: [Shape], page: Panel, scale: f64, ground: u32, paper: u32) -> image.Image fails { svg.Error } {
+    let w = (page.w * scale).round().to_u64()
+    let h = (page.h * scale).round().to_u64()
     let canvas = svg.canvas_try_new(w, h)?
     svg.canvas_clear(mut canvas, premultiplied(ground))
     let scratch = svg.raster_scratch_new(w, h)
@@ -20,7 +25,7 @@ priv fn picture(shapes: [Shape], page: Panel, ground: u32, paper: u32) -> Vec<u8
     let path = svg.path_buf_new(512)
     let line = svg.path_buf_new(4)
     let outline = svg.path_buf_new(64)
-    let zoom = svg.tf_mul(svg.tf_scale(PNG_SCALE, PNG_SCALE), svg.tf_translate(0.0 - page.x, 0.0 - page.y))
+    let zoom = svg.tf_mul(svg.tf_scale(scale, scale), svg.tf_translate(0.0 - page.x, 0.0 - page.y))
     for shape in shapes {
         path.clear()
         match shape {
@@ -67,7 +72,7 @@ priv fn picture(shapes: [Shape], page: Panel, ground: u32, paper: u32) -> Vec<u8
         }
     }
     let done = svg.canvas_into_surface(move canvas)
-    image.png_encode(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move done.pixels })?
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move done.pixels }
 }
 
 priv fn stroke_style(width: f64) -> svg.StrokeStyle { svg.StrokeStyle { width, cap: .Butt, join: .Miter, miter_limit: 4.0 } }

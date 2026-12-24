@@ -165,6 +165,7 @@ that doesn't fit is left out with a warning.
 | `bplot check SPEC` | Validates the spec against the data. `--resolved` prints it with every default filled in |
 | `bplot draw SPEC -o plot.png` | Draws the plot and prints a report. The file ending picks PNG or SVG |
 | `bplot edit SPEC PATH=VALUE...` | Prints a changed spec, or writes it with `-w`. Paths look like those in errors. Refuses changes that make the spec wrong |
+| `bplot view SPEC` | Opens a window that follows changes to the spec and its data, and returns once it is open. The report has the window's process id as `window` |
 | `bplot guide [TOPIC]` | The agent guide, built in so it matches the installed version. Topics: `start`, `keys`, `recipes` |
 | `bplot schema` | JSON Schema for the spec |
 
@@ -240,7 +241,14 @@ spec + data -> decode -> bind columns -> resolve defaults -> stats -> scales -> 
 | Package | Contents | Access |
 |---|---|---|
 | `bplot` | Everything from decoding to SVG and PNG bytes, as a library | None (`caps: []`) |
-| `bplot_cli` | Arguments, files, terminal output | Files, arguments, standard streams |
+| `bplot_cli` | Arguments, files, terminal output | Files, arguments, standard streams, starting `bplot-view` |
+| `bplot_view` | The window, as a program of its own called `bplot-view` | The same, and the graphics card through `ui` |
+
+The window is a program and a project of its own, in `view/`, so that `bplot` needs no graphics libraries or C
+code and draws on servers too.
+It looks at the files about seven times a second and reads them once they stop changing. The picture is drawn
+again at the size it has in the window, with two pixels per point, because `ui` can't say how dense the
+screen is.
 
 The library takes bytes and returns bytes. That keeps output repeatable, makes tests simple, and leaves
 a WebAssembly build open.
@@ -257,6 +265,7 @@ a WebAssembly build open.
 | `image` | Writing the PNG file | None |
 | `verify` | Property tests | Tests only |
 | `bsqlite` | The `query` key | Clock, files, standard streams |
+| `ui`, `ui.app` | The window of `bplot view` | C code for Wayland, X11, fonts and Vulkan, only in `bplot-view` |
 | `parquet`, `arrow`, later | More input formats | None |
 
 `bsqlite` needs file and clock access, so it goes in `bplot_cli` and the library stays free of both.
@@ -327,13 +336,18 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 3. Data (done) | The `query` key, with one or more files |
 | 4. Agent tests | `edit` (done), and the 50 requests (30 so far), with agents looking at their PNGs, and fixes from what they show |
 | 5. Spread and trends (done) | Boxes, densities, violins, trends, durations |
-| 6. More | Dark theme (built), Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
+| 6. More | Dark theme and live window (built), Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
 
 ## Risks
 
 - **Blood is pre-alpha.** We pin the compiler version and keep dependencies few.
-- **`bplot` needs Blood 0.0.21 or newer.** On 0.0.20, `@derive(std.Json)` refused to compile some layer
-  types that have default settings. 0.0.21 fixes it.
+- **`bplot` is locked to the packages of Blood 0.0.22.** 0.0.20 can't compile it: `@derive(std.Json)` refused
+  some layer types that have default settings.
+- **`ui` doesn't build on Linux as a downloaded package**, up to 0.0.22. Blood compiles the C code of those
+  without inline assembly ([229](https://github.com/anomalyco/blood/issues/229)) and refuses headers in a home
+  folder ([2922](https://github.com/anomalyco/blood/issues/2922)). `tools/view.sh` puts an unchanged copy of the
+  locked version in the window's workspace instead. Once both are fixed, `view/package.blood` can name it as
+  `source: .Blood`, and `tools/ui` can go.
 - **Models don't know `bplot`.** In a 2026 study, a chart language the models had never seen failed every
   time without documentation. The guide and skill are part of the first version for that reason.
 - **Guessing meanings can be wrong.** Every guess is reported and can be overridden.

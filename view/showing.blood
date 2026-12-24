@@ -1,0 +1,103 @@
+/// What the window shows, and when that has to change. No part of this needs a window.
+namespace bplot_view
+
+/// A size in points.
+@derive(Copy, Eq)
+struct Room { w: f64 = 0.0, h: f64 = 0.0 }
+
+pub struct Showing {
+    file: str
+    pub title: str
+    /// The last plot that worked.
+    scene: Option<bplot.Scene> = .None
+    pub paper: u32 = bplot.WHITE
+    /// What is wrong with the spec now.
+    pub problems: Vec<bplot.Problem> = []
+    pub image: ui.ImageId = ui.ImageId.none()
+    /// Set when it's time to look at the files.
+    pub look: bool = false
+    /// The files and when they last changed: at the last look, and when they were read.
+    seen: str = ""
+    read: str = ""
+    /// The room that the picture was made for, and the room at the last look.
+    made_for: Room = Room {}
+    room: Room = Room {}
+}
+
+pub fn Showing.new(file: str) -> Showing { Showing { file: file.clone(), title: file.clone() } }
+
+/// Reads the files and works out the plot. A spec with mistakes leaves the last plot as it is.
+pub fn Showing.load(mut s: Showing) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    // Looking before reading means that a change in between is seen at the next look.
+    s.read = stamps(bplot_cli.files_of(s.file))
+    s.seen = s.read.clone()
+    try {
+        let plot = bplot_cli.open_plot(s.file)?
+        s.title = if plot.resolved.labels.title == "" { s.file.clone() } else { plot.resolved.labels.title.clone() }
+        s.paper = plot.scene.paper
+        s.scene = .Some(move plot.scene)
+        s.problems = []
+        s.made_for = Room {}
+    } catch { bplot.Problems { list } => { s.problems = list } }
+}
+
+/// Reads the files again if they changed. A file that is still being written changes between two looks,
+/// so it is read once it stays the same. Returns whether anything was read.
+pub fn Showing.follow(mut s: Showing) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let now = stamps(bplot_cli.files_of(s.file))
+    let settled = now == s.seen
+    s.seen = now.clone()
+    if !settled || now == s.read { return false }
+    s.load()
+    true
+}
+
+/// Each file with its size and when it last changed. A missing file counts too.
+priv fn stamps(files: Vec<str>) -> str needs { std.sys.Fs } {
+    let all = ""
+    for f in files {
+        // The time of a link says nothing about the file it leads to.
+        let stamp = try { let s = std.sys.Fs.stat(std.sys.Fs.resolve(f)?)?; "${s.modified.ns} ${s.len} ${s.inode}" } catch { std.sys.IoError { .. } => "missing" }
+        all.push("$f $stamp\n")
+    }
+    all
+}
+
+pub fn Showing.size(s: Showing) -> (f64, f64) { if s.scene is .Some(scene) { (scene.width, scene.height) } else { (720.0, 480.0) } }
+
+/// How large the plot is in a window with this much room.
+pub fn Showing.fitted(s: Showing, w: f64, h: f64) -> (f64, f64) {
+    let (sw, sh) = s.size()
+    let grow = (w / sw).min(h / sh)
+    (sw * grow, sh * grow)
+}
+
+/// Whether the plot has to be drawn again to look sharp. While someone resizes the window, the old
+/// picture is stretched instead.
+pub fn Showing.needs_picture(mut s: Showing, w: f64, h: f64) -> bool {
+    let now = Room { w, h }
+    let steady = s.room == now || s.image.is_none() || s.made_for == Room {}
+    s.room = now
+    s.scene is .Some(_) && w > 0.0 && h > 0.0 && steady && s.made_for != now
+}
+
+/// The largest side of a picture, in pixels. Graphics cards take at least this.
+priv const LARGEST_SIDE: f64 = 8192.0
+
+/// How many pixels the picture has per point. `ui` can't say how dense the screen is. Two are exact on a
+/// dense screen, and an ordinary one shows the average of each four.
+priv const DENSITY: f64 = 2.0
+
+/// The plot as large as it is in the window.
+pub fn Showing.picture(mut s: Showing) -> Option<image.Image> {
+    s.made_for = s.room
+    let (w, h) = s.size()
+    let zoom = (s.fitted(s.room.w, s.room.h).0 / w * DENSITY).min(LARGEST_SIDE / w.max(h))
+    let .Some(scene) = s.scene else { return .None }
+    try { .Some(scene.to_image(zoom)?) } catch {
+        svg.Error.CanvasTooLarge { width: _, height: _ } | svg.Error.InvalidDimension | svg.Error.LimitExceeded => {
+            s.problems = [bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }]
+            .None
+        }
+    }
+}

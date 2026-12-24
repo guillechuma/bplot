@@ -112,6 +112,8 @@ pub struct Guess {
 pub struct Report {
     pub ok: bool = true
     @std.Json(omit_empty) pub output: str = ""
+    /// The process of the window that shows the plot. Ending it closes the window.
+    @std.Json(omit_empty) pub window: Option<u64> = .None
     /// Rows in each file, when a query made the rows below.
     @std.Json(omit_empty) pub tables: Map<str, u64>
     pub rows: Rows

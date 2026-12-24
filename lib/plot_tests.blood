@@ -397,3 +397,17 @@ test "every color of a theme stands apart from its background" {
     }
     assert (contrast(0x0000_00FF, WHITE) - 21.0).abs() < 0.001
 }
+
+priv fn not_json(text: str) -> str {
+    try { let _ = Spec.parse(text)?; "fine" } catch { Problems { list } => "${list[0].message}|${list[0].suggest}" }
+}
+
+test "text that isn't JSON gets a message in plain words, and the fix for the usual slips" {
+    assert not_json("{\"data\":\"a\"\n\"aes\":{}}") == "expected `,` or `}` at line 2, column 1, but found text|put a `,` before it"
+    assert not_json("{\"data\":\"a\",}") == "expected text in double quotes at line 1, column 13, but found `}`|remove the `,` before it"
+    assert not_json("{\"layers\":[1,]}") == "expected a JSON value at line 1, column 14, but found `]`|remove the `,` before it"
+    assert not_json("{'data':1}") == "expected text in double quotes at line 1, column 2, but found something that isn't JSON|use double quotes: \""
+    assert not_json("{\"data\":") == "expected a JSON value at line 1, column 9, but found the end|"
+    assert not_json("{\"data\":\"a") == "expected text in double quotes at line 1, column 9, but found text without its closing quote|"
+    assert not_json("") == "expected a JSON value at line 1, column 1, but found the end|"
+}

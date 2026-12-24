@@ -12,6 +12,9 @@ bplot draw plot.json -o plot.svg
 
 ![Lines with a target](examples/lines.png)
 
+`bplot view plot.json` opens a window that redraws when the spec or its data changes, so you can watch while an
+agent works on a plot.
+
 Files can be joined and filtered with SQL first:
 
 ```sh
@@ -29,12 +32,24 @@ See [the design](docs/design.md) for how it works and what comes next. For agent
 
 ## Building
 
-Needs Blood 0.0.21 or newer.
+Needs Blood 0.0.22 or newer.
 
 ```sh
 blood test
 blood build --release bplot_cli.main -o target/bplot
 ```
+
+That is all `bplot` needs. The window of `bplot view` is a second program, which `bplot` looks for next to
+itself and on the `PATH`:
+
+```sh
+tools/view.sh test     # needs no window
+tools/view.sh build
+```
+
+On Linux it needs a Vulkan driver, the development packages for Wayland, XCB, xkbcommon, FreeType, HarfBuzz and
+Fontconfig, and [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) v29, unpacked into
+`~/.local/wgpu-native` or the folder in `WGPU_NATIVE`.
 
 ## License of the bundled font
 

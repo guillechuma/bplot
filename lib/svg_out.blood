@@ -70,7 +70,7 @@ priv fn push_picture(mut out: std.bytes.Bytes, crowd: [Shape], scene: Scene) fai
     x0 = x0.floor().max(0.0)
     y0 = y0.floor().max(0.0)
     let page = Panel { x: x0, y: y0, w: x1.ceil().min(scene.width) - x0, h: y1.ceil().min(scene.height) - y0 }
-    let png = picture(crowd, page, 0, scene.paper)?
+    let png = image.png_encode(picture(crowd, page, PNG_SCALE, 0, scene.paper)?)?
     let text = Vec.filled<u8>(std.enc.base64_encoded_len(png.len(), .Standard), 0)
     let _ = std.enc.base64_encode_into(png, .Standard, mut text)
     out.push_str("<image")

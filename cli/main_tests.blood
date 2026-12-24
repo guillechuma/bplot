@@ -3,14 +3,14 @@ namespace bplot_cli
 priv const DATA: str = "height,mass,kind\n1.5,60,a\n1.8,82,b\n1.7,75,a\n"
 
 /// Runs `bplot` with `args`. Returns the exit code and what it printed.
-priv fn bplot_with(args: Vec<str>) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock } fails { std.sys.IoError, std.Malformed, cli.Usage } {
+priv fn bplot_with(args: Vec<str>) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock, std.sys.Process } fails { std.sys.IoError, std.Malformed, cli.Usage } {
     std.sys.Stdio.Capture.clear_stdout()
     let code = run(cli.parse<Bplot>(args.clone())?)?
     (code, std.sys.Stdio.Capture.stdout_text()?)
 }
 
 test "draws PNG and SVG files from flags" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         let (code, out) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "-o", "p.png"])?
         assert code == 0
@@ -22,7 +22,7 @@ test "draws PNG and SVG files from flags" {
 }
 
 test "the spec printed for flags draws, and finds data beside itself" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.create_dir("plots")?
         std.sys.Fs.write("plots/d.csv", std.bytes.of_str(DATA))?
         let (_, spec) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--color", "kind", "--spec"])?
@@ -33,7 +33,7 @@ test "the spec printed for flags draws, and finds data beside itself" {
 }
 
 test "problems exit with 1 and say what to do" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         let (missing, why) = bplot_with(["describe", "nope.csv"])?
         assert missing == 1 && why.contains("cannot_read")
@@ -45,7 +45,7 @@ test "problems exit with 1 and say what to do" {
 }
 
 test "terminals get text" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         std.sys.Stdio.Capture.set_tty(true)
         let (_, out) = bplot_with(["describe", "d.csv"])?
@@ -97,7 +97,7 @@ test "a wrong query says what to change" {
 }
 
 test "named files and --query reach the plot, and the report counts their rows" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("v.csv", std.bytes.of_str(VISITS))?
         std.sys.Fs.write("c.csv", std.bytes.of_str(CITIES))?
         std.sys.Fs.write("s.json", std.bytes.of_str(r#"{"data":{"visits":"v.csv","cities":"c.csv"},"query":"SELECT v.day, v.n, c.zip FROM visits v JOIN cities c ON c.city = v.city","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}]}"#))?
@@ -164,7 +164,7 @@ test "edit refuses what makes no correct spec" {
 }
 
 test "edit only writes with -w, and only a correct spec" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("s.json", std.bytes.of_str(SPEC))?
         let (shown, out) = bplot_with(["edit", "s.json", "legend=none"])?
         assert shown == 0 && out.contains(r#""legend": "none""#) && std.sys.Fs.read("s.json")?.view_of().eq(SPEC)
@@ -182,7 +182,7 @@ test "edit reads a number as text where only text fits" {
 }
 
 test "describe shows rows, and times as the file has them" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("t.tsv", std.bytes.of_str("time\tms\n2025-06-02 00:05\t7\n2025-06-01 10:00\tNA\n"))?
         let (code, out) = bplot_with(["describe", "t.tsv", "--rows", "5", "--json"])?
         assert code == 0
@@ -194,4 +194,18 @@ test "describe shows rows, and times as the file has them" {
 test "bplot alone names every command, and wrong commands get a hint" {
     for name in COMMANDS { assert FIRST_PAGE.contains("bplot $name ") }
     assert hint_for("plot").contains("bplot draw FILE") && hint_for("draw").contains("bplot guide") && hint_for("--x").contains("commands")
+}
+
+test "view says what is wrong when there is no spec or no window" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        let (code, out) = bplot_with(["view", "d.csv"])?
+        assert code == 1 && out.contains("not_a_spec")
+        std.sys.Fs.write("s.json", std.bytes.of_str(r#"{"data":"d.csv","aes":{"x":"height","y":"weight"},"layers":[{"geom":"point"}]}"#))?
+        let (wrong, why) = bplot_with(["view", "s.json"])?
+        assert wrong == 1 && why.contains("unknown_column")
+        std.sys.Fs.write("s.json", std.bytes.of_str(r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}]}"#))?
+        let (none, missing) = bplot_with(["view", "s.json"])?
+        assert none == 1 && missing.contains("no_viewer") && missing.contains("bplot draw s.json")
+    }
 }

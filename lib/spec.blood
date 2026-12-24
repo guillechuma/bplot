@@ -278,10 +278,40 @@ pub fn name_of<T: std.Json>(x: T) -> str {
 /// Everything wrong with a spec or its data.
 pub struct Problems { pub list: Vec<Problem> }
 
+/// Says in plain words where text stops being JSON, and how to mend the usual slips.
+pub fn bad_json(b: std.json.Bad, text: str) -> Problem {
+    let place = b.location(text)
+    let rest = text[std.num.min(b.at, text.len())..text.len()]
+    let found = match b.found {
+        .Open => "`{`"
+        .Close => "`}`"
+        .OpenList => "`[`"
+        .CloseList => "`]`"
+        .Comma => "`,`"
+        .Colon => "`:`"
+        .Str => "text"
+        .Number => "a number"
+        .True => "`true`"
+        .False => "`false`"
+        .Null => "`null`"
+        .End | .Missing => "the end"
+        .Other => if rest.starts_with("\"") { "text without its closing quote" } else { "something that isn't JSON" }
+    }
+    let wants_name = b.expected == "str"
+    let suggest = match b.found {
+        .Close | .CloseList => if wants_name || b.expected == "a JSON value" { "remove the `,` before it" } else { "" }
+        .Str | .Open | .OpenList | .Number | .True | .False | .Null => if b.expected.starts_with("`,`") { "put a `,` before it" } else { "" }
+        .Other => if rest.starts_with("'") { "use double quotes: \"" } else { "" }
+        .Comma | .Colon | .End | .Missing => ""
+    }
+    let expected = if wants_name { "text in double quotes" } else { b.expected.clone() }
+    Problem { code: "bad_json", message: "expected $expected at line ${place.line}, column ${place.column}, but found $found", suggest }
+}
+
 /// Reads a spec. Reports every problem at once instead of stopping at the first.
 pub fn Spec.parse(text: str) -> Spec fails { Problems } {
     let doc = try { std.json.Doc.parse(text)? } catch {
-        b => fail Problems { list: [Problem { code: "bad_json", message: b.format_in(text) }] }
+        b => fail Problems { list: [bad_json(b, text)] }
     }
     let r = Reader { problems: [] }
     let spec = r.spec(doc.root())

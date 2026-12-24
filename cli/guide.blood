@@ -30,6 +30,10 @@ bplot turns a CSV or TSV file and a small JSON spec into a PNG or SVG.
 4. Read the report's `warnings` and `notes`, then look at the picture.
 
 To change a spec, edit the file, or use `bplot edit plot.json labels.title="New title" legend=top -w`.
+
+To show a person the plot while you work on it, run `bplot view plot.json` once. It opens a window and returns.
+The window follows every change to the spec and its data. A spec with mistakes keeps the last plot, with the
+mistakes over it. You can't see the window, so still draw a PNG to look at the plot yourself.
 The paths are the ones errors use, such as `layers[0].set.size=3`. `layers[+]={"geom": "text"}` adds a
 layer, and `legend=` removes a key. For an empty title, quote it twice: `'labels.x=""'`.
 

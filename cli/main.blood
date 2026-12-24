@@ -34,6 +34,11 @@ pub enum Bplot {
     }
     /// Draw a plot and report what it shows.
     Draw(DrawArgs)
+    /// Open a window with the plot of a spec. It follows every change to the spec and its data.
+    View {
+        @cli.Command(positional: true, value_name: "SPEC", help: "JSON spec") spec: str
+        @cli.Command(help: "Print JSON") json: bool
+    }
     /// Change parts of a spec, such as `labels.title="New title"`. Checks the result.
     Edit {
         @cli.Command(positional: true, value_name: "SPEC", help: "JSON spec, or - for standard input") spec: str
@@ -76,7 +81,7 @@ pub struct DrawArgs {
     @cli.Command(help: "Print JSON") pub json: bool
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
     let first = std.sys.Env.arg(0)
     if first is .None || first == .Some("help") {
         std.sys.Stdio.write_out(FIRST_PAGE)?
@@ -100,6 +105,7 @@ bplot draws good-looking plots from a CSV or TSV file, as PNG or SVG.
   bplot draw FILE ...      draw a plot from a JSON spec, or from a CSV file and flags
   bplot check SPEC         find every mistake in a spec without drawing it
   bplot edit SPEC ...      change parts of a spec
+  bplot view SPEC          open a window that follows every change to a spec and its data
   bplot schema             the JSON Schema for specs
 
 Try it: bplot draw data.csv --x COLUMN --y COLUMN -o plot.png
@@ -107,7 +113,7 @@ All flags: bplot draw --help
 
 """
 
-priv const COMMANDS: [str; 6] = ["describe", "check", "draw", "edit", "guide", "schema"]
+priv const COMMANDS: [str; 7] = ["describe", "check", "draw", "view", "edit", "guide", "schema"]
 
 /// What to try after wrong command-line use.
 priv fn hint_for(first: str) -> str {
@@ -117,10 +123,11 @@ priv fn hint_for(first: str) -> str {
 }
 
 /// Runs one command. Returns the exit code.
-pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
     let json = !std.sys.Stdio.is_tty(1) || match args {
         .Describe { json, .. } => json
         .Check { json, .. } => json
+        .View { json, .. } => json
         .Draw(d) => d.json
         .Edit { json, .. } => json
         .Guide { json, .. } => json
@@ -136,7 +143,7 @@ pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock }
     code
 }
 
-priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { bplot.Problems } {
     match args {
         .Describe { file, query, rows, .. } => {
             let (spec, base) = if file.ends_with(".json") { load_spec(file)? } else { (bplot.Spec.new(file), "") }
@@ -147,13 +154,11 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
             if json { std.json.encode(found) } else { describe_text(found) }
         }
         .Check { spec, resolved, .. } => {
-            let (spec, base) = load_spec(spec)?
-            let data = load_data(spec, base)?
-            let plot = bplot.draw(spec, data.table)?
-            plot.report.tables = data.rows
+            let plot = open_plot(spec)?
             if resolved { std.json.encode_pretty(plot.resolved) } else if json { std.json.encode(plot.report) } else { report_text(plot.report) }
         }
         .Draw(d) => draw(d, json)?
+        .View { spec, .. } => view(spec, json)?
         .Edit { spec, changes, write, .. } => {
             let text = edited(std.text.from_utf8_lossy(read(spec)?), changes)?
             if !write || spec == "-" { return text }
@@ -254,9 +259,11 @@ priv fn load_data(spec: bplot.Spec, base: str) -> Loaded needs { std.sys.Fs, std
     Loaded { table: run_query(spec.query, sources)?, rows }
 }
 
+/// A path in a spec starts at the spec's folder.
+priv fn beside(path: str, base: str) -> str { if path == "-" || path.starts_with("/") { path.clone() } else { "$base$path" } }
+
 priv fn load_table(path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
-    let full = if path == "-" || path.starts_with("/") { path.clone() } else { "$base$path" }
-    let data = read(full)?
+    let data = read(beside(path, base))?
     try { bplot.Table.parse(move data)? } catch {
         p => fail only(bplot.Problem { code: p.code.clone(), at: path.clone(), message: p.message.clone(), suggest: p.suggest.clone() })
     }

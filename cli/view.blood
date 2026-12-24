@@ -1,0 +1,83 @@
+/// `bplot view`: opens a window that shows a spec's plot and follows its changes.
+namespace bplot_cli
+
+/// The program with the window. It is separate, so that drawing needs no graphics libraries.
+priv const VIEWER: str = "bplot-view"
+/// What the window's program prints once the window is there.
+pub const WINDOW_IS_OPEN: str = "open"
+priv const LONGEST_START: u64 = 20_000_000_000
+
+/// The plot of the spec in `file`.
+pub fn open_plot(file: str) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+    let (spec, base) = load_spec(file)?
+    let data = load_data(spec, base)?
+    let plot = bplot.draw(spec, data.table)?
+    plot.report.tables = data.rows
+    move plot
+}
+
+/// The spec in `file` and the data files it names, as far as the spec can be read.
+pub fn files_of(file: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } {
+    let named: Vec<str> = try {
+        let (spec, base) = load_spec(file)?
+        [beside(path, base) for (_, path) in spec.files()]
+    } catch { bplot.Problems { .. } => [] }
+    let all: Vec<str> = [file.clone()]
+    for path in named { all.push(path.clone()) }
+    all
+}
+
+/// Opens the window and returns while it stays open.
+priv fn view(file: str, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { bplot.Problems } {
+    if !file.ends_with(".json") {
+        fail only(bplot.Problem { code: "not_a_spec", at: "SPEC", message: "the window shows a JSON spec, and `$file` doesn't end in .json", suggest: "write one with `bplot draw ${if file == "-" { "data.csv" } else { file }} --x COLUMN --y COLUMN --spec > plot.json`" })
+    }
+    let plot = open_plot(file)?
+    for path in files_of(file) {
+        if path == "-" { fail only(bplot.Problem { code: "not_a_file", at: "data", message: "a window can't follow data from standard input", suggest: "save the data in a file" }) }
+    }
+    plot.report.window = .Some(start_window(file)?)
+    if json { std.json.encode(plot.report) } else { "opened a window that follows changes to $file\n${report_text(plot.report)}" }
+}
+
+/// Starts the window's program and waits until its window is there. Returns its process.
+priv fn start_window(file: str) -> u64 needs { std.sys.Fs, std.sys.Process } fails { bplot.Problems } {
+    let program = viewer()
+    let command = std.sys.command(program)
+    command.args.push(file.clone())
+    let child = try {
+        std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: true, detached: true })?
+    } catch { _ => fail only(bplot.Problem {
+        code: "no_viewer", message: "the window's program, `$VIEWER`, isn't next to `bplot` or on the PATH"
+        suggest: "use `bplot draw $file -o plot.png` and open the picture, or build `$VIEWER` as the README says"
+    }) }
+    let said = std.bytes.Bytes.new()
+    let count: u64 = try { child.read_stdout_within(mut said, LONGEST_START)? } catch { std.sys.IoError { .. } => 0 }
+    if count > 0 && std.text.from_utf8_lossy(said.view_of()).starts_with(WINDOW_IS_OPEN) {
+        let pid = child.pid().to_u64()
+        match child.detach() {
+            .Ok { .. } => return pid
+            // Only Windows can refuse to let go of a program.
+            .Err { error } => { let std.sys.IoDetachError { child: kept, .. } = move error; kept.abort() }
+        }
+        fail only(no_window(file, ""))
+    }
+    // It has ended, or it hangs.
+    let more = std.bytes.Bytes.new()
+    let told: u64 = try { child.read_stderr_within(mut more, 200_000_000)? } catch { std.sys.IoError { .. } => 0 }
+    child.abort()
+    fail only(no_window(file, if told > 0 { std.text.from_utf8_lossy(more.view_of()).trim().clone() } else { "" }))
+}
+
+priv fn no_window(file: str, why: str) -> bplot.Problem {
+    bplot.Problem { code: "no_window", message: "the window didn't open${if why == "" { "" } else { ": $why" }}", suggest: "use `bplot draw $file -o plot.png` and open the picture" }
+}
+
+/// The window's program next to this one, or its name to look for on the PATH.
+priv fn viewer() -> str needs { std.sys.Fs, std.sys.Process } {
+    try {
+        let own = std.sys.Process.self_path()?
+        let near = "${own[0..(own.rfind("/") ?? 0) + 1]}$VIEWER"
+        if std.sys.Fs.exists(near)? { near } else { VIEWER.clone() }
+    } catch { std.sys.IoError { .. } => VIEWER.clone() }
+}

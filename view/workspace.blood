@@ -1,0 +1,9 @@
+/// The window needs C code and graphics libraries, so the main workspace leaves it out. `tools/view.sh`
+/// puts the packages together in target/view, with a copy of `ui`, and builds there.
+Workspace {
+    members: [
+        "lib", "cli", "view"
+        "pkg/abi", "pkg/verify"
+        "pkg/ui", "pkg/ui/app", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens"
+    ]
+}
