@@ -221,7 +221,7 @@ Choices that change what the picture means, such as spreading points sideways ar
 in `notes` with the way to turn them off.
 
 Warnings: overplotting, words left out, crowded names, too many colors or bars, dropped rows, marks outside
-the axes, and a line with several values at the same `x`. They are computed from the final geometry, so they describe
+the axes, notes on top of points or lines, and a line with several values at the same `x`. They are computed from the final geometry, so they describe
 what was really drawn.
 
 ## How it works

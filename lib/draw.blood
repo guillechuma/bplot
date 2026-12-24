@@ -2,13 +2,14 @@
 namespace bplot
 
 priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bars_flat: bool, mut shapes: Vec<Shape>) -> Placed {
-    let out = Placed { xs: f.xs.clone(), ys: f.ys.clone(), hidden: [], squeezed: false, unsaid: [], cut: [], cut_titles: [], cut_names: [], faint: [] }
+    let out = Placed { xs: f.xs.clone(), ys: f.ys.clone(), hidden: [], squeezed: false, unsaid: [], cut: [], cut_titles: [], cut_names: [], faint: [], covering: [] }
     let boxes: Vec<Panel> = []
     // Where ranges are. Words avoid them if there is another place.
     let bars: Vec<Panel> = []
     // Names of rules go on top of everything, or a line could run through them.
     let labels: Vec<Shape> = []
     let tags: Vec<Tag> = []
+    let notes: Vec<Note> = []
     let under_all = shapes.len()
     let last_bar: Option<u64> = for i in 0..spec.layers.len() { let k = spec.layers.len() - 1 - i; if spec.layers[k].geom is .Bar { break .Some(k) } } else { .None }
     for i in 0..spec.layers.len() {
@@ -66,7 +67,9 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 }
                 let on_paper = !over_fills(spec.layers, i)
                 let tight = if names_medians(spec, i) { squeeze_boxes(spec, art.marks[i], f, flat) } else { squeeze(f, flat, art.marks[i].slots) }
+                let first = shapes.len()
                 unsaid = if b.layers[i].ends { draw_names(art.palette, art.marks[i], f, layer, constant, mut boxes, mut shapes) } else { draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, reach, b.layers[i].tile, tight, under, on_paper, mut faint, bars, mut boxes, mut shapes) }
+                if is_note(layer) && shapes.len() > first { notes.push(Note { layer: i, boxes: [p for s in shapes[first..shapes.len()] if words_box(s) is .Some(p)] }) }
             }
         }
         out.hidden.push(hidden)
@@ -74,6 +77,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
         out.cut.push(cut)
         out.faint.push(move faint)
     }
+    if notes.len() > 0 { out.covering = covering_notes(spec, b, f, notes, shapes[under_all..shapes.len()]) }
     // Names of rules and bands look for a free place, so everything else has to be there.
     if tags.len() > 0 {
         let marks = pieces(shapes[under_all..shapes.len()])

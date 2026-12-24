@@ -90,6 +90,8 @@ priv struct Placed {
     cut_names: Vec<str>
     /// For each layer, the words in a chosen color that is hard to see, and whether they are in a bar or tile.
     faint: Vec<Vec<bool>>
+    /// Notes on top of points or lines.
+    covering: Vec<Covering>
 }
 
 priv fn text(x: f64, y: f64, text: str, size: f64, color: u32) -> Shape {

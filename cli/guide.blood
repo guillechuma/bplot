@@ -293,7 +293,8 @@ to get the report with the image. Piping either command also selects JSON.
    `rows` is how many rows a mean or median stands for.
    `same_values_as` is the position in `layers` of the layer that lists the same numbers.
 4. Read `warnings` and `notes` when present. For `hidden_words`, try `bplot edit plot.json size=wide -w`
-   and redraw. Inspect the image too: a successful command can still leave labels out.
+   and redraw. `covering_note` names a free place for a note that covers points or lines.
+   Inspect the image too: a successful command can still leave labels out.
 
 Exit status 0 means success, 1 means a data, spec or file problem, and 2 means incorrect CLI usage.
 For a failed check, read each error's `message`, plus `at` and `suggest` when present. Fix the spec

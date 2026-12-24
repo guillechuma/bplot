@@ -69,7 +69,7 @@ test "means and medians say how many rows they stand for, and sums don't" {
 }
 
 test "words outside titles stay on one line, and points with shapes aren't told to shrink" {
-    let note = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point"},{"geom":"text","set":{"x":1,"y":1,"label":"two\nlines"}}]}"#, "x,y\n1,1\n2,2\n")?
+    let note = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point"},{"geom":"text","set":{"x":1,"y":2,"label":"two\nlines"}}]}"#, "x,y\n1,1\n2,2\n")?
     assert texts_in(note).contains("two lines") && note.report.warnings.len() == 0
     let same = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y","shape":"k"},"layers":[{"geom":"point"}]}"#, "x,y,k\n1,1,a\n1,1,b\n1,1,a\n2,2,b\n")?
     let advice = [w.suggest.clone() for w in same.report.warnings if w.code == "overplotting"]

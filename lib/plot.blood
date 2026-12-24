@@ -906,6 +906,13 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         let what = match layer.geom { .Tile => if placed.cut[i] == 1 { "1 tile is" } else { "${placed.cut[i]} tiles are" }, .Rule | .Band => "the ${name_of(layer.geom)} is", .Point => if placed.cut[i] == 1 { "1 point is" } else { "${placed.cut[i]} points are" }, .Dash => if placed.cut[i] == 1 { "1 dash is" } else { "${placed.cut[i]} dashes are" }, .Box => if placed.cut[i] == 1 { "parts of 1 box are" } else { "parts of ${placed.cut[i]} boxes are" }, .Range => if placed.cut[i] == 1 { "parts of 1 range are" } else { "parts of ${placed.cut[i]} ranges are" }, .Bar | .Histogram => if placed.cut[i] == 1 { "1 bar reaches" } else { "${placed.cut[i]} bars reach" }, _ => if placed.cut[i] == 1 { "1 place on the line is" } else { "${placed.cut[i]} places on the line are" } }
         warnings.push(Problem { code: "outside_domain", at: at.clone(), message: "$what outside the axes, so ${if layer.geom is .Line | .Trend { "the line is cut there" } else if layer.geom is .Box | .Range { "they are cut there" } else { "not drawn" }}", suggest: "widen or remove `domain`" })
     }
+    for c in placed.covering {
+        if c.layer != i { continue }
+        let what: Vec<str> = []
+        if c.points > 0 { what.push(if c.points == 1 { "a point" } else { "${c.points} points" }) }
+        if c.line { what.push("a line") }
+        warnings.push(Problem { code: "covering_note", at: at.clone(), message: "the note `${layer.set.label ?? ""}` covers ${std.text.join(what, " and ")}", suggest: c.fix.clone() })
+    }
     let unsaid = placed.unsaid[i].clone()
     if unsaid.len() > 0 {
         let places = b.layers[i].tile || m.to.len() > 0

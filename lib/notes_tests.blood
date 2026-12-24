@@ -1,0 +1,55 @@
+/// Notes on top of points and lines are reported, with a change that helps.
+namespace bplot
+
+priv fn noted(layers: str, set: str, rest: str) -> Vec<Problem> fails { Problems } {
+    let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\"},\"layers\":[$layers,{\"geom\":\"text\",\"set\":{$set,\"label\":\"Look here\"}}]$rest}", "x,y\n0,0\n5,5\n10,10\n")?
+    [w.clone() for w in p.report.warnings if w.code == "covering_note"]
+}
+
+priv const DOTS: str = r#"{"geom":"point"}"#
+
+test "a note on a point or a line is reported, and one beside them isn't" {
+    let on_point = noted(DOTS, r#""x":5,"y":5"#, "")?
+    assert on_point.len() == 1 && on_point[0].message == "the note `Look here` covers a point" && on_point[0].at == "layers[1]"
+    let on_both = noted(r#"{"geom":"line"},{"geom":"point"}"#, r#""x":5,"y":5"#, "")?
+    assert on_both[0].message.ends_with("covers a point and a line") && on_both[0].at == "layers[2]"
+    assert noted(DOTS, r#""x":2,"y":8"#, "")?.len() == 0
+    // Drawn below the points, it is just as hard to read.
+    let below = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"text","set":{"x":5,"y":5,"label":"Hi"}},{"geom":"point"}]}"#, "x,y\n0,0\n5,5\n10,10\n")?
+    assert [w.at.clone() for w in below.report.warnings if w.code == "covering_note"].eq(["layers[0]"])
+}
+
+test "words inside a large point or a bar cover nothing" {
+    assert noted(r#"{"geom":"point","set":{"size":100}}"#, r#""x":5,"y":5"#, "")?.len() == 0
+    assert noted(r#"{"geom":"bar"}"#, r#""x":10,"y":5"#, "")?.len() == 0
+}
+
+/// Numbers after "`x` to" and "`y` to", or the old ones.
+priv fn moved_to(fix: str, key: str, old: str) -> str {
+    let mark = "`$key` to "
+    let at = fix.find(mark) ?? return old.clone()
+    let rest = fix[at + mark.len()..fix.len()]
+    rest[0..rest.find(" ") ?? rest.len()].clone()
+}
+
+test "the place it suggests is free, on every kind of axis" {
+    for scales in ["", r#","scales":{"x":{"reverse":true}}"#, r#","scales":{"y":{"reverse":true}}"#] {
+        let fix = noted(r#"{"geom":"line"},{"geom":"point"}"#, r#""x":5,"y":5"#, scales)?[0].suggest.clone()
+        let (x, y) = (moved_to(fix, "x", "5"), moved_to(fix, "y", "5"))
+        assert (x != "5" || y != "5") && noted(r#"{"geom":"line"},{"geom":"point"}"#, "\"x\":$x,\"y\":$y", scales)?.len() == 0
+    }
+    let spec = r#"{"data":"d","aes":{"x":"day","y":"v"},"scales":{"y":{"type":"log"}},"layers":[{"geom":"line"},{"geom":"text","set":{"x":X,"y":Y,"label":"Peak"}}]}"#
+    let data = "day,v\n2024-01-01,1\n2024-03-01,1000\n2024-05-01,1\n"
+    let first = plot_of(spec.replace("X", r#""2024-03-01""#).replace("Y", "1000"), data)?
+    let fix = [w.suggest.clone() for w in first.report.warnings if w.code == "covering_note"][0].clone()
+    let again = plot_of(spec.replace("X", moved_to(fix, "x", r#""2024-03-01""#)).replace("Y", moved_to(fix, "y", "1000")), data)?
+    assert fix.contains(" to ") && [w.code.clone() for w in again.report.warnings if w.code == "covering_note"].len() == 0
+}
+
+test "without room for a note, the advice is about the plot" {
+    let rows = "x,y\n"
+    for i in 0..60 { for j in 0..40 { rows = "$rows$i,$j\n" } }
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point"},{"geom":"text","set":{"x":30,"y":20,"label":"Full"}}]}"#, rows)?
+    let found = [w.clone() for w in p.report.warnings if w.code == "covering_note"]
+    assert found[0].message.contains("points") && found[0].suggest.contains("`labels.subtitle`")
+}
