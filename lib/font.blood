@@ -1,7 +1,8 @@
-/// The bundled font, Inter: how wide text is, and its outlines as paths.
+/// The bundled font, OpenMono Nerd: how wide text is, and its outlines as paths.
 namespace bplot.font
 
 @derive(Copy, Eq, Show)
+/// The Semibold emphasis style uses OpenMono’s Bold face.
 pub enum Weight { Regular, Semibold }
 
 /// Height of a capital letter, as a share of the text size.
@@ -26,7 +27,7 @@ priv fn glyph_or_replacement(c: u32) -> u64 {
 }
 
 priv fn advance(glyph: u64, weight: Weight) -> f64 {
-    let units = match weight { .Regular => REGULAR_WIDTHS[glyph], .Semibold => SEMIBOLD_WIDTHS[glyph] }
+    let units = match weight { .Regular => REGULAR_WIDTHS[glyph], .Semibold => BOLD_WIDTHS[glyph] }
     units.to_f64()
 }
 
@@ -45,7 +46,7 @@ pub fn push_outline(text: str, weight: Weight, mut out: svg.PathBuf) {
         let glyph = glyph_or_replacement(c)
         match weight {
             .Regular => push_glyph(REGULAR_OUTLINES[REGULAR_STARTS[glyph].to_u64()..REGULAR_STARTS[glyph + 1].to_u64()], pen, mut out)
-            .Semibold => push_glyph(SEMIBOLD_OUTLINES[SEMIBOLD_STARTS[glyph].to_u64()..SEMIBOLD_STARTS[glyph + 1].to_u64()], pen, mut out)
+            .Semibold => push_glyph(BOLD_OUTLINES[BOLD_STARTS[glyph].to_u64()..BOLD_STARTS[glyph + 1].to_u64()], pen, mut out)
         }
         pen += advance(glyph, weight)
     }

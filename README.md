@@ -58,4 +58,6 @@ Fontconfig, and [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) v2
 
 ## License of the bundled font
 
-Inter is included under the [SIL Open Font License](assets/inter/LICENSE.txt).
+OpenMono Nerd Regular and Bold are embedded as glyph outlines under the
+[SIL Open Font License](assets/openmono/OFL.txt). SVG keeps text editable and uses a monospace
+fallback if OpenMono is not installed.

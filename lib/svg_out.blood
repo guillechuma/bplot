@@ -1,7 +1,7 @@
 /// Writing a scene as SVG. Text stays text, so it can be selected and edited.
 namespace bplot
 
-priv const FONTS: str = "Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+priv const FONTS: str = "'OpenMono Nerd', 'OpenMono', monospace"
 
 pub fn Scene.to_svg(scene: Scene) -> std.bytes.Bytes fails { svg.Error, image.Error } {
     let out = std.bytes.Bytes.with_capacity(1024 + scene.shapes.len() * 80)
@@ -135,7 +135,7 @@ priv fn push_shape(mut out: std.bytes.Bytes, shape: Shape, paper: u32) {
             attribute(mut out, "x", x)
             attribute(mut out, "y", y)
             attribute(mut out, "font-size", size)
-            if weight is .Semibold { out.push_str(" font-weight=\"600\"") }
+            if weight is .Semibold { out.push_str(" font-weight=\"700\"") }
             match align {
                 .Start => {}
                 .Middle => out.push_str(" text-anchor=\"middle\"")

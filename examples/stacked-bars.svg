@@ -1,51 +1,51 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="'OpenMono Nerd', 'OpenMono', monospace">
 <title>Revenue by Product</title>
 <rect width="720" height="480" fill="#ffffff"/>
-<line x1="75.89" y1="419" x2="627.93" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="67.89" y="423.36" font-size="12" text-anchor="end" fill="#5b6573">0</text>
-<line x1="75.89" y1="328.64" x2="627.93" y2="328.64" stroke="#e8eaee" stroke-width="1"/>
-<text x="67.89" y="333.01" font-size="12" text-anchor="end" fill="#5b6573">100</text>
-<line x1="75.89" y1="238.29" x2="627.93" y2="238.29" stroke="#e8eaee" stroke-width="1"/>
-<text x="67.89" y="242.65" font-size="12" text-anchor="end" fill="#5b6573">200</text>
-<line x1="75.89" y1="147.93" x2="627.93" y2="147.93" stroke="#e8eaee" stroke-width="1"/>
-<text x="67.89" y="152.29" font-size="12" text-anchor="end" fill="#5b6573">300</text>
-<line x1="75.89" y1="57.57" x2="627.93" y2="57.57" stroke="#e8eaee" stroke-width="1"/>
-<text x="67.89" y="61.94" font-size="12" text-anchor="end" fill="#5b6573">400</text>
-<text x="139.59" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Chairs</text>
-<text x="245.75" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Desk lamps</text>
-<text x="351.91" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Notebooks</text>
-<text x="458.07" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Bags</text>
-<text x="564.23" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Pens</text>
-<text x="351.91" y="458" font-size="13" text-anchor="middle" fill="#1f2937">Product</text>
+<line x1="74.6" y1="419" x2="621.4" y2="419" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="423.36" font-size="12" text-anchor="end" fill="#5b6573">0</text>
+<line x1="74.6" y1="328.64" x2="621.4" y2="328.64" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="333.01" font-size="12" text-anchor="end" fill="#5b6573">100</text>
+<line x1="74.6" y1="238.29" x2="621.4" y2="238.29" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="242.65" font-size="12" text-anchor="end" fill="#5b6573">200</text>
+<line x1="74.6" y1="147.93" x2="621.4" y2="147.93" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="152.29" font-size="12" text-anchor="end" fill="#5b6573">300</text>
+<line x1="74.6" y1="57.57" x2="621.4" y2="57.57" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="61.94" font-size="12" text-anchor="end" fill="#5b6573">400</text>
+<text x="137.69" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Chairs</text>
+<text x="242.85" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Desk lamps</text>
+<text x="348" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Notebooks</text>
+<text x="453.15" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Bags</text>
+<text x="558.31" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Pens</text>
+<text x="348" y="458" font-size="13" text-anchor="middle" fill="#1f2937">Product</text>
 <text x="30.4" y="219.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 219.5)" fill="#1f2937">Revenue</text>
-<rect x="99.25" y="35.35" width="80.68" height="107.34" fill="#0072b2"/>
-<rect x="99.25" y="143.68" width="80.68" height="108.51" fill="#e69f00"/>
-<rect x="99.25" y="253.2" width="80.68" height="107.16" fill="#009e73"/>
-<rect x="99.25" y="361.35" width="80.68" height="57.65" fill="#cc79a7"/>
-<rect x="205.41" y="175.76" width="80.68" height="52.04" fill="#0072b2"/>
-<rect x="205.41" y="228.8" width="80.68" height="49.42" fill="#e69f00"/>
-<rect x="205.41" y="279.22" width="80.68" height="64.33" fill="#009e73"/>
-<rect x="205.41" y="344.55" width="80.68" height="74.45" fill="#cc79a7"/>
-<rect x="311.57" y="261.51" width="80.68" height="34.96" fill="#0072b2"/>
-<rect x="311.57" y="297.47" width="80.68" height="47.61" fill="#e69f00"/>
-<rect x="311.57" y="346.08" width="80.68" height="24.39" fill="#009e73"/>
-<rect x="311.57" y="371.47" width="80.68" height="47.53" fill="#cc79a7"/>
-<rect x="417.73" y="304.07" width="80.68" height="21.95" fill="#0072b2"/>
-<rect x="417.73" y="327.02" width="80.68" height="31.62" fill="#e69f00"/>
-<rect x="417.73" y="359.64" width="80.68" height="26.74" fill="#009e73"/>
-<rect x="417.73" y="387.38" width="80.68" height="31.62" fill="#cc79a7"/>
-<rect x="523.89" y="324.76" width="80.68" height="18.97" fill="#0072b2"/>
-<rect x="523.89" y="344.73" width="80.68" height="25.84" fill="#e69f00"/>
-<rect x="523.89" y="371.56" width="80.68" height="23.31" fill="#009e73"/>
-<rect x="523.89" y="395.87" width="80.68" height="23.13" fill="#cc79a7"/>
-<line x1="75.89" y1="419" x2="627.93" y2="419" stroke="#9aa3af" stroke-width="1"/>
-<text x="651.93" y="30.4" font-size="13" font-weight="600" fill="#1f2937">Quarter</text>
-<rect x="651.93" y="47.5" width="11" height="11" fill="#0072b2"/>
-<text x="669.93" y="57.36" font-size="12" fill="#1f2937">Q1</text>
-<rect x="651.93" y="67.5" width="11" height="11" fill="#e69f00"/>
-<text x="669.93" y="77.36" font-size="12" fill="#1f2937">Q2</text>
-<rect x="651.93" y="87.5" width="11" height="11" fill="#009e73"/>
-<text x="669.93" y="97.36" font-size="12" fill="#1f2937">Q3</text>
-<rect x="651.93" y="107.5" width="11" height="11" fill="#cc79a7"/>
-<text x="669.93" y="117.36" font-size="12" fill="#1f2937">Q4</text>
+<rect x="97.73" y="35.35" width="79.92" height="107.34" fill="#0072b2"/>
+<rect x="97.73" y="143.68" width="79.92" height="108.51" fill="#e69f00"/>
+<rect x="97.73" y="253.2" width="79.92" height="107.16" fill="#009e73"/>
+<rect x="97.73" y="361.35" width="79.92" height="57.65" fill="#cc79a7"/>
+<rect x="202.89" y="175.76" width="79.92" height="52.04" fill="#0072b2"/>
+<rect x="202.89" y="228.8" width="79.92" height="49.42" fill="#e69f00"/>
+<rect x="202.89" y="279.22" width="79.92" height="64.33" fill="#009e73"/>
+<rect x="202.89" y="344.55" width="79.92" height="74.45" fill="#cc79a7"/>
+<rect x="308.04" y="261.51" width="79.92" height="34.96" fill="#0072b2"/>
+<rect x="308.04" y="297.47" width="79.92" height="47.61" fill="#e69f00"/>
+<rect x="308.04" y="346.08" width="79.92" height="24.39" fill="#009e73"/>
+<rect x="308.04" y="371.47" width="79.92" height="47.53" fill="#cc79a7"/>
+<rect x="413.2" y="304.07" width="79.92" height="21.95" fill="#0072b2"/>
+<rect x="413.2" y="327.02" width="79.92" height="31.62" fill="#e69f00"/>
+<rect x="413.2" y="359.64" width="79.92" height="26.74" fill="#009e73"/>
+<rect x="413.2" y="387.38" width="79.92" height="31.62" fill="#cc79a7"/>
+<rect x="518.35" y="324.76" width="79.92" height="18.97" fill="#0072b2"/>
+<rect x="518.35" y="344.73" width="79.92" height="25.84" fill="#e69f00"/>
+<rect x="518.35" y="371.56" width="79.92" height="23.31" fill="#009e73"/>
+<rect x="518.35" y="395.87" width="79.92" height="23.13" fill="#cc79a7"/>
+<line x1="74.6" y1="419" x2="621.4" y2="419" stroke="#9aa3af" stroke-width="1"/>
+<text x="645.4" y="30.4" font-size="13" font-weight="700" fill="#1f2937">Quarter</text>
+<rect x="645.4" y="47.5" width="11" height="11" fill="#0072b2"/>
+<text x="663.4" y="57.36" font-size="12" fill="#1f2937">Q1</text>
+<rect x="645.4" y="67.5" width="11" height="11" fill="#e69f00"/>
+<text x="663.4" y="77.36" font-size="12" fill="#1f2937">Q2</text>
+<rect x="645.4" y="87.5" width="11" height="11" fill="#009e73"/>
+<text x="663.4" y="97.36" font-size="12" fill="#1f2937">Q3</text>
+<rect x="645.4" y="107.5" width="11" height="11" fill="#cc79a7"/>
+<text x="663.4" y="117.36" font-size="12" fill="#1f2937">Q4</text>
 </svg>

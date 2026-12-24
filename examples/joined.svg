@@ -1,62 +1,62 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="'OpenMono Nerd', 'OpenMono', monospace">
 <title>Oslo has the most visits for its size</title>
 <rect width="720" height="480" fill="#ffffff"/>
-<text x="20" y="34.4" font-size="18" font-weight="600" fill="#1f2937">Oslo has the most visits for its size</text>
-<line x1="73.02" y1="410.33" x2="627.88" y2="410.33" stroke="#e8eaee" stroke-width="1"/>
-<text x="65.02" y="414.7" font-size="12" text-anchor="end" fill="#5b6573">0</text>
-<line x1="73.02" y1="299.45" x2="627.88" y2="299.45" stroke="#e8eaee" stroke-width="1"/>
-<text x="65.02" y="303.81" font-size="12" text-anchor="end" fill="#5b6573">50</text>
-<line x1="73.02" y1="188.57" x2="627.88" y2="188.57" stroke="#e8eaee" stroke-width="1"/>
-<text x="65.02" y="192.93" font-size="12" text-anchor="end" fill="#5b6573">100</text>
-<line x1="73.02" y1="77.68" x2="627.88" y2="77.68" stroke="#e8eaee" stroke-width="1"/>
-<text x="65.02" y="82.05" font-size="12" text-anchor="end" fill="#5b6573">150</text>
-<line x1="151.49" y1="54" x2="151.49" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="151.49" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Apr 2024</text>
-<line x1="321.49" y1="54" x2="321.49" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="321.49" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Jul</text>
-<line x1="493.37" y1="54" x2="493.37" y2="419" stroke="#e8eaee" stroke-width="1"/>
-<text x="493.37" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Oct</text>
-<line x1="73.02" y1="419" x2="627.88" y2="419" stroke="#9aa3af" stroke-width="1"/>
-<text x="350.45" y="458" font-size="13" text-anchor="middle" fill="#1f2937">Month</text>
+<text x="20" y="34.4" font-size="18" font-weight="700" fill="#1f2937">Oslo has the most visits for its size</text>
+<line x1="74.6" y1="410.33" x2="622" y2="410.33" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="414.7" font-size="12" text-anchor="end" fill="#5b6573">0</text>
+<line x1="74.6" y1="299.45" x2="622" y2="299.45" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="303.81" font-size="12" text-anchor="end" fill="#5b6573">50</text>
+<line x1="74.6" y1="188.57" x2="622" y2="188.57" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="192.93" font-size="12" text-anchor="end" fill="#5b6573">100</text>
+<line x1="74.6" y1="77.68" x2="622" y2="77.68" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="82.05" font-size="12" text-anchor="end" fill="#5b6573">150</text>
+<line x1="152.01" y1="54" x2="152.01" y2="419" stroke="#e8eaee" stroke-width="1"/>
+<text x="152.01" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Apr 2024</text>
+<line x1="319.73" y1="54" x2="319.73" y2="419" stroke="#e8eaee" stroke-width="1"/>
+<text x="319.73" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Jul</text>
+<line x1="489.3" y1="54" x2="489.3" y2="419" stroke="#e8eaee" stroke-width="1"/>
+<text x="489.3" y="435.72" font-size="12" text-anchor="middle" fill="#5b6573">Oct</text>
+<line x1="74.6" y1="419" x2="622" y2="419" stroke="#9aa3af" stroke-width="1"/>
+<text x="348.3" y="458" font-size="13" text-anchor="middle" fill="#1f2937">Month</text>
 <text x="30.4" y="236.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 236.5)" fill="#1f2937">Visits per 100,000 residents</text>
-<polyline points="93.57,386.18 151.49,389.09 207.53,391.46 265.45,391.51 321.49,388.01 379.41,387.14 437.32,389.61 493.37,390.51 551.28,387.44 607.33,389.68" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#0072b2" stroke-width="2"/>
-<polyline points="93.57,393.93 151.49,394.81 207.53,396.13 265.45,405.48 321.49,393.62 379.41,388.18 437.32,390.57 493.37,389.76 551.28,385.54 607.33,387.17" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#e69f00" stroke-width="2"/>
-<polyline points="93.57,111.62 151.49,138.52 207.53,180.12 265.45,164.17 321.49,110.37 379.41,88.79 437.32,107.87 493.37,116 551.28,67.52 607.33,90.35" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#009e73" stroke-width="2"/>
-<circle cx="93.57" cy="386.18" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="93.57" cy="393.93" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="93.57" cy="111.62" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="151.49" cy="389.09" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="151.49" cy="394.81" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="151.49" cy="138.52" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="207.53" cy="391.46" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="207.53" cy="396.13" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="207.53" cy="180.12" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="265.45" cy="391.51" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="265.45" cy="405.48" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="265.45" cy="164.17" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="321.49" cy="388.01" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="321.49" cy="393.62" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="321.49" cy="110.37" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="379.41" cy="387.14" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="379.41" cy="388.18" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="379.41" cy="88.79" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="437.32" cy="389.61" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="437.32" cy="390.57" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="437.32" cy="107.87" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="493.37" cy="390.51" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="493.37" cy="389.76" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="493.37" cy="116" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="551.28" cy="387.44" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="551.28" cy="385.54" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="551.28" cy="67.52" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="607.33" cy="389.68" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="607.33" cy="387.17" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<circle cx="607.33" cy="90.35" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
-<text x="651.88" y="64.4" font-size="13" font-weight="600" fill="#1f2937">City</text>
-<circle cx="656.88" cy="87" r="5" fill="#0072b2"/>
-<text x="669.88" y="91.36" font-size="12" fill="#1f2937">Cairo</text>
-<circle cx="656.88" cy="107" r="5" fill="#e69f00"/>
-<text x="669.88" y="111.36" font-size="12" fill="#1f2937">Lima</text>
-<circle cx="656.88" cy="127" r="5" fill="#009e73"/>
-<text x="669.88" y="131.36" font-size="12" fill="#1f2937">Oslo</text>
+<polyline points="94.87,386.18 152.01,389.09 207.3,391.46 264.44,391.51 319.73,388.01 376.87,387.14 434,389.61 489.3,390.51 546.43,387.44 601.73,389.68" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#0072b2" stroke-width="2"/>
+<polyline points="94.87,393.93 152.01,394.81 207.3,396.13 264.44,405.48 319.73,393.62 376.87,388.18 434,390.57 489.3,389.76 546.43,385.54 601.73,387.17" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#e69f00" stroke-width="2"/>
+<polyline points="94.87,111.62 152.01,138.52 207.3,180.12 264.44,164.17 319.73,110.37 376.87,88.79 434,107.87 489.3,116 546.43,67.52 601.73,90.35" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#009e73" stroke-width="2"/>
+<circle cx="94.87" cy="386.18" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="94.87" cy="393.93" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="94.87" cy="111.62" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="152.01" cy="389.09" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="152.01" cy="394.81" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="152.01" cy="138.52" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="207.3" cy="391.46" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="207.3" cy="396.13" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="207.3" cy="180.12" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="264.44" cy="391.51" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="264.44" cy="405.48" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="264.44" cy="164.17" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="319.73" cy="388.01" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="319.73" cy="393.62" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="319.73" cy="110.37" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="376.87" cy="387.14" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="376.87" cy="388.18" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="376.87" cy="88.79" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="434" cy="389.61" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="434" cy="390.57" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="434" cy="107.87" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="489.3" cy="390.51" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="489.3" cy="389.76" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="489.3" cy="116" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="546.43" cy="387.44" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="546.43" cy="385.54" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="546.43" cy="67.52" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="601.73" cy="389.68" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="601.73" cy="387.17" r="4" fill="#e69f00" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="601.73" cy="90.35" r="4" fill="#009e73" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<text x="646" y="64.4" font-size="13" font-weight="700" fill="#1f2937">City</text>
+<circle cx="651" cy="87" r="5" fill="#0072b2"/>
+<text x="664" y="91.36" font-size="12" fill="#1f2937">Cairo</text>
+<circle cx="651" cy="107" r="5" fill="#e69f00"/>
+<text x="664" y="111.36" font-size="12" fill="#1f2937">Lima</text>
+<circle cx="651" cy="127" r="5" fill="#009e73"/>
+<text x="664" y="131.36" font-size="12" fill="#1f2937">Oslo</text>
 </svg>

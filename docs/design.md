@@ -299,12 +299,11 @@ I found no statistics library, so means, medians, bins and later smoothing are o
 
 Text is the hardest part, because layout needs to know how wide it is.
 
-- **One bundled font: Inter,** under the SIL Open Font License. `tools/bake_font.py` turns its regular
-  and semibold weights into tables of character widths and outlines in `lib/font_data.blood` (422
-  characters, about 150 KB). `bplot` never reads a font file, and PNG text looks the same everywhere.
+- **One bundled font: OpenMono Nerd,** under the SIL Open Font License. `tools/bake_font.py` turns its regular
+  and bold weights into tables of character widths and outlines in `lib/font_data.blood`. `bplot` never reads a font file, and PNG text looks the same everywhere.
 - **Crowds are pictures.** More than 5,000 circles or rectangles in a row become one PNG inside the SVG. A
   million points take 0.6 MB instead of 74 MB. The report says so. Lines and text are always shapes.
-- **SVG text stays text,** so it can be selected and edited. The SVG names Inter with fallbacks, and
+- **SVG text stays text,** so it can be selected and edited. The SVG names OpenMono Nerd with monospace fallbacks, and
   layout leaves some slack in case the viewer uses another one.
 - **PNG shapes** are drawn with the `svg` package's fill and stroke functions. We clip lines at the panel
   edge ourselves, because it doesn't. There are no dashed lines yet.
