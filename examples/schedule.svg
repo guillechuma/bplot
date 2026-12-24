@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="346" viewBox="0 0 720 346" role="img" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<title>Testing ends in the middle of May</title>
+<rect width="720" height="346" fill="#ffffff"/>
+<text x="20" y="34.4" font-size="18" font-weight="600" fill="#1f2937">Testing ends in the middle of May</text>
+<line x1="92.32" y1="107.68" x2="700" y2="107.68" stroke="#e8eaee" stroke-width="1"/>
+<text x="84.32" y="112.04" font-size="12" text-anchor="end" fill="#5b6573">Interviews</text>
+<line x1="92.32" y1="143.81" x2="700" y2="143.81" stroke="#e8eaee" stroke-width="1"/>
+<text x="84.32" y="148.17" font-size="12" text-anchor="end" fill="#5b6573">Sketches</text>
+<line x1="92.32" y1="179.94" x2="700" y2="179.94" stroke="#e8eaee" stroke-width="1"/>
+<text x="84.32" y="184.3" font-size="12" text-anchor="end" fill="#5b6573">Database</text>
+<line x1="92.32" y1="216.06" x2="700" y2="216.06" stroke="#e8eaee" stroke-width="1"/>
+<text x="84.32" y="220.43" font-size="12" text-anchor="end" fill="#5b6573">Screens</text>
+<line x1="92.32" y1="252.19" x2="700" y2="252.19" stroke="#e8eaee" stroke-width="1"/>
+<text x="84.32" y="256.56" font-size="12" text-anchor="end" fill="#5b6573">Help pages</text>
+<line x1="92.32" y1="288.32" x2="700" y2="288.32" stroke="#e8eaee" stroke-width="1"/>
+<text x="84.32" y="292.68" font-size="12" text-anchor="end" fill="#5b6573">Testing</text>
+<line x1="223.87" y1="86" x2="223.87" y2="310" stroke="#e8eaee" stroke-width="1"/>
+<text x="223.87" y="326.72" font-size="12" text-anchor="middle" fill="#5b6573">Feb 2025</text>
+<line x1="346" y1="86" x2="346" y2="310" stroke="#e8eaee" stroke-width="1"/>
+<text x="346" y="326.72" font-size="12" text-anchor="middle" fill="#5b6573">Mar</text>
+<line x1="481.21" y1="86" x2="481.21" y2="310" stroke="#e8eaee" stroke-width="1"/>
+<text x="481.21" y="326.72" font-size="12" text-anchor="middle" fill="#5b6573">Apr</text>
+<line x1="612.07" y1="86" x2="612.07" y2="310" stroke="#e8eaee" stroke-width="1"/>
+<text x="612.07" y="326.72" font-size="12" text-anchor="middle" fill="#5b6573">May</text>
+<line x1="92.32" y1="310" x2="700" y2="310" stroke="#9aa3af" stroke-width="1"/>
+<text x="396.16" y="324" font-size="13" text-anchor="middle" fill="#1f2937"></text>
+<text x="30.4" y="198" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 198)" fill="#1f2937"></text>
+<line x1="114.83" y1="107.68" x2="219.51" y2="107.68" stroke="#0072b2" stroke-width="14"/>
+<line x1="202.06" y1="143.81" x2="311.1" y2="143.81" stroke="#0072b2" stroke-width="14"/>
+<line x1="232.59" y1="179.94" x2="402.7" y2="179.94" stroke="#e69f00" stroke-width="14"/>
+<line x1="324.19" y1="216.06" x2="555.36" y2="216.06" stroke="#e69f00" stroke-width="14"/>
+<line x1="446.32" y1="252.19" x2="585.9" y2="252.19" stroke="#009e73" stroke-width="14"/>
+<line x1="537.92" y1="288.32" x2="677.49" y2="288.32" stroke="#e69f00" stroke-width="14"/>
+<text x="20" y="68.73" font-size="13" font-weight="600" fill="#1f2937">Team</text>
+<line x1="70.44" y1="64" x2="84.44" y2="64" stroke="#0072b2" stroke-width="3"/>
+<text x="89.44" y="68.36" font-size="12" fill="#1f2937">Design</text>
+<line x1="143.78" y1="64" x2="157.78" y2="64" stroke="#e69f00" stroke-width="3"/>
+<text x="162.78" y="68.36" font-size="12" fill="#1f2937">Engineering</text>
+<line x1="245.31" y1="64" x2="259.31" y2="64" stroke="#009e73" stroke-width="3"/>
+<text x="264.31" y="68.36" font-size="12" fill="#1f2937">Writing</text>
+</svg>

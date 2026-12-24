@@ -25,6 +25,8 @@ pub enum Geom {
     Density
     /// A straight or smooth line fitted to points.
     Trend
+    /// A line from a low to a high value, such as an error bar. Worked out for the mean if not given.
+    Range
 }
 
 /// What is worked out from the rows before drawing.
@@ -96,6 +98,9 @@ pub struct Aes {
     @std.Json(omit_empty) pub size: Option<str> = .None
     @std.Json(omit_empty) pub group: Option<str> = .None
     @std.Json(omit_empty) pub label: Option<str> = .None
+    /// The two ends of a range.
+    @std.Json(omit_empty) pub low: Option<str> = .None
+    @std.Json(omit_empty) pub high: Option<str> = .None
 }
 
 /// Constants that apply to a whole layer.
@@ -226,12 +231,13 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
         .Rule | .Band => []
         .Text => ["x", "y", "color", "label"]
         .Tile => ["x", "y", "color"]
+        .Range => ["x", "y", "color", "low", "high"]
     }
 }
 
 pub fn Geom.settings(g: Geom) -> Vec<str> {
     match g {
-        .Point | .Line | .Dash | .Trend => ["color", "size", "opacity"]
+        .Point | .Line | .Dash | .Trend | .Range => ["color", "size", "opacity"]
         .Bar | .Histogram | .Box | .Density => ["color", "opacity"]
         .Rule => ["color", "size", "opacity", "x", "y", "label"]
         .Text => ["color", "size", "opacity", "x", "y", "label", "side"]
@@ -248,15 +254,16 @@ pub fn Geom.stats(g: Geom) -> Vec<Stat> {
         .Box => [.Quartiles]
         .Density => [.Density]
         .Trend => [.Linear, .Smooth]
+        .Range => [.Identity, .Mean]
     }
 }
 
 pub fn Geom.positions(g: Geom) -> Vec<Position> {
     match g {
-        .Point => [.Identity, .Jitter]
+        .Point => [.Identity, .Jitter, .Dodge]
         .Line | .Rule | .Tile | .Band | .Density | .Trend => [.Identity]
         .Box => [.Dodge]
-        .Dash => [.Identity, .Dodge]
+        .Dash | .Range => [.Identity, .Dodge]
         .Bar | .Histogram => [.Stack, .Dodge, .Fill]
         .Text => [.Identity, .Stack, .Dodge, .Fill]
     }
@@ -325,6 +332,8 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
         }
         "aes" => {
             if key is "fill" | "colour" | "hue" { return .Some("color") }
+            if key is "ymin" | "xmin" | "lower" | "min" { return .Some("low") }
+            if key is "ymax" | "xmax" | "upper" | "max" { return .Some("high") }
             if key == "opacity" || key == "alpha" { return .Some("a constant `opacity` goes in the layer's `set`") }
             .None
         }
@@ -342,7 +351,8 @@ priv fn instead_of(geom: str) -> str {
         "boxplot" => "box"
         "violin" => "`density` with names on one axis"
         "crossbar" => "dash"
-        "span" | "ribbon" | "hspan" | "vspan" | "region" => "band"
+        "errorbar" | "error_bar" | "error" | "errorbars" | "interval" | "linerange" | "pointrange" | "ribbon" | "ci" => "range"
+        "span" | "hspan" | "vspan" | "region" => "band"
         "hist" => "histogram"
         "kde" | "ridge" => "density"
         "area" | "path" | "step" => "line"
@@ -534,7 +544,7 @@ priv fn Reader.aes(mut r: Reader, node: std.json.DocNode, at: str) -> Aes {
     if !r.object(node, at, "aes") { return Aes {} }
     Aes {
         x: r.text(node, at, "x"), y: r.text(node, at, "y"), color: r.text(node, at, "color"), size: r.text(node, at, "size")
-        group: r.text(node, at, "group"), label: r.text(node, at, "label")
+        group: r.text(node, at, "group"), label: r.text(node, at, "label"), low: r.text(node, at, "low"), high: r.text(node, at, "high")
     }
 }
 

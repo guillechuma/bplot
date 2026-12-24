@@ -156,6 +156,7 @@ test "edit refuses what makes no correct spec" {
     assert after(["layers[0].geom=dots"]) == "unknown_name"
     assert after(["aes="]) == "missing_key"
     assert after(["labels.title="]) == "nothing_there"
+    assert after(["labels.title=''"]).contains("\"title\":\"\"")
     assert after(["layers.geom=bar"]) == "bad_path"
     assert after(["layers[4].geom=bar"]) == "bad_path"
     assert after(["layers[0.geom=bar"]) == "bad_path"

@@ -116,7 +116,7 @@ pub fn extent(values: [f64]) -> (f64, f64) {
     if lo > hi { (0.0, 1.0) } else { (lo, hi) }
 }
 
-priv fn Range.padded(r: Range) -> (f64, f64) {
+fn Range.padded(r: Range) -> (f64, f64) {
     let (lo, hi) = (r.lo, r.hi)
     if r.kind is .Log {
         let room = std.f64.pow(10.0, if lo == hi { 0.5 } else { PADDING * (hi.log10() - lo.log10()) })

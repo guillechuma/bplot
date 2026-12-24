@@ -71,6 +71,8 @@ priv struct Placed {
     cut: Vec<u64>
     /// Which of `labels` didn't fit.
     cut_titles: Vec<str>
+    /// For each layer, the words in a chosen color that is hard to see, and whether they are in a bar or tile.
+    faint: Vec<Vec<bool>>
 }
 
 priv fn text(x: f64, y: f64, text: str, size: f64, color: u32) -> Shape {
@@ -192,7 +194,14 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
     let name_room: f64 = 0.0
     for i in 0..b.layers.len() { if b.layers[i].ends { name_room = name_room.max(NAME_GAP + widest(art.marks[i].words, spec.layers[i].set.size ?? TICK) - if art.x.range.fixed { 0.0 } else { 0.03 * panel_w }) } }
     panel_w -= name_room
-    let x_scale = fit_x(art.x, panel_w.max(40.0))
+    let x_plan = art.x.clone()
+    for i in 0..b.layers.len() {
+        let layer = spec.layers[i].clone()
+        let m = art.marks[i].clone()
+        let within = layer.position is .Some(.Fill) || (layer.position is .Some(.Stack) && m.split_bars)
+        if layer.geom is .Text && b.layers[i].flat && m.past.len() > 0 && !within && layer.set.side is .None { x_plan.range.make_room(m.past, [font.text_width(w, layer.set.size ?? TICK, .Regular) + 10.0 for w in m.words], panel_w.max(40.0)) }
+    }
+    let x_scale = fit_x(x_plan, panel_w.max(40.0))
     let slot = panel_w / (x_scale.hi - x_scale.lo)
     let x_widest = widest(tick_labels(x_scale), TICK)
     let tilted = x_scale.kind is .Category && x_widest > slot - 8.0
@@ -292,6 +301,24 @@ priv fn compose(spec: Spec, b: Bound, art: Art) -> (Scene, Placed) fails { Probl
 
     let title = if labels.title.len() > 0 { labels.title.clone() } else { "${labels.y ?? ""} by ${labels.x ?? ""}" }
     (Scene { width, height, title: move title, shapes: move shapes, paper: look.paper }, move placed)
+}
+
+/// Moves the ends of an axis out until words past the ends of bars fit. `room` is the width of the panel.
+priv fn Range.make_room(mut r: Range, ends: Vec<f64>, wide: Vec<f64>, room: f64) {
+    if r.fixed { return }
+    // Making room at one end takes some from the other, so this takes a few rounds.
+    for _ in 0..6 {
+        let (lo, hi) = r.padded()
+        let (low, high) = (lo, hi)
+        for k in 0..ends.len() {
+            if ends[k].is_nan() || wide[k] <= 10.0 { continue }
+            let free = 1.0 - (wide[k] / room).min(0.6)
+            if ends[k] >= 0.0 { high = high.max(lo + (ends[k] - lo) / free) } else { low = low.min(hi - (hi - ends[k]) / free) }
+        }
+        if low >= lo && high <= hi { return }
+        r.hi += high - hi
+        r.lo -= lo - low
+    }
 }
 
 priv fn y_ticks(height: f64) -> u64 { (height / 55.0).max(3.0).to_u64() }

@@ -1,0 +1,178 @@
+/// Ranges from a low to a high value: given by two columns, or worked out for a mean.
+namespace bplot
+
+priv const Z_95: f64 = 1.959964
+
+/// The mean of some values, and the ends that hold the true mean with 95% confidence. Without enough
+/// values the ends are NaN.
+priv fn mean_range(values: [f64]) -> (f64, f64, f64) {
+    let n = values.len().to_f64()
+    let mean = sum_of(values) / n
+    if values.len() < 2 { return (mean, std.f64.NAN, std.f64.NAN) }
+    if is_yes_no(values) {
+        // Wilson's range for a share never goes below 0 or above 1, also when all values are equal.
+        let zz = Z_95 * Z_95
+        let middle = (mean + zz / (2.0 * n)) / (1.0 + zz / n)
+        let off = Z_95 / (1.0 + zz / n) * (mean * (1.0 - mean) / n + zz / (4.0 * n * n)).sqrt()
+        return (mean, (middle - off).max(0.0), (middle + off).min(1.0))
+    }
+    let squares: Vec<f64> = [(v - mean) * (v - mean) for v in values]
+    let off = t_95(values.len() - 1) * (sum_of(squares) / (n - 1.0) / n).sqrt()
+    (mean, mean - off, mean + off)
+}
+
+/// Whether values only say yes or no, as 1 and 0.
+priv fn is_yes_no(values: [f64]) -> bool { for v in values { if v != 0.0 && v != 1.0 { break false } } else { true } }
+
+/// Whether ranges are drawn as one shaded area, because a line goes through them.
+priv fn is_shaded(b: Bound, spec: Spec, u: Uses) -> bool {
+    if (if u.flat { b.y.holds } else { b.x.holds }) is .Names { return false }
+    for l in spec.layers { if l.geom is .Line | .Trend { break true } } else { false }
+}
+
+priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {
+    let layer = spec.layers[i].clone()
+    let along = if u.flat { b.y.kind } else { b.x.kind }
+    let place = if u.flat { u.y ?? 0 } else { u.x ?? 0 }
+    let positions: Vec<f64> = [along.even(b.columns[place].values[r]) for r in rows]
+    let position = layer.position ?? .Identity
+    let worked = layer.stat is .Some(.Mean)
+    let shaded = is_shaded(b, spec, u)
+    let cells: Vec<Cell> = []
+    if worked || position is .Dodge || shaded {
+        cells = gather(b, u, rows, positions, if u.flat { u.x } else { u.y }, shaded)
+    } else {
+        for k in 0..rows.len() { cells.push(Cell { panel: b.grid.of(rows[k]), split: split_of(b, u, rows[k]), at: positions[k], color: if u.color is .Some(c) { b.columns[c].values[rows[k]] } else { std.f64.NAN }, row: rows[k], values: [0.0] }) }
+    }
+    let m = Marks.new()
+    m.across = u.flat
+    let at: Vec<f64> = []
+    for c in cells {
+        if !worked && c.values.len() > 1 {
+            let name = b.columns[place].name.clone()
+            fail Problems { list: [Problem {
+                code: "several_rows_per_mark", at: "layers[$i]", message: "${c.values.len()} rows share one range, for example where `$name` is ${label_of(b.columns[place], b.columns[place].values[c.row])}"
+                suggest: "split them with `aes.color`, or leave out `low` and `high` to work out the range of the mean"
+            }] }
+        }
+        let (mean, low, high): (f64, f64, f64) = if worked { mean_range(c.values) } else {
+            let (p, q) = (b.columns[u.low ?? 0].values[c.row], b.columns[u.high ?? 0].values[c.row])
+            (std.f64.NAN, p.min(q), p.max(q))
+        }
+        let where = label_of(b.columns[place], b.columns[place].values[c.row])
+        let color = color_name(b, u, c.color)
+        at.push(c.at)
+        m.panel.push(c.panel)
+        m.split.push(c.split)
+        m.color.push(c.color)
+        m.count.push(c.values.len())
+        m.value.push(mean)
+        m.low.push(low)
+        m.high.push(high)
+        m.row.push(c.row)
+        if low.is_nan() { m.skipped.push(if color != "" && color != where { "$where ($color)" } else { where.clone() }) } else if worked {
+            m.means.push(MeanRange { panel: panel_name(b.grid, c.panel), at: where.clone(), color: if color == where { "" } else { color }, rows: c.values.len(), mean: significant(mean), low: significant(low), high: significant(high) })
+        }
+    }
+    if m.skipped.len() == cells.len() {
+        fail Problems { list: [Problem { code: "too_few_rows", at: "layers[$i]", message: "the range of a mean needs at least two rows for each mark", suggest: "give `low` and `high` columns, or leave out this layer" }] }
+    }
+    if shaded { return shaded_ranges(m, at, along) }
+    place_bars(mut m, at, along, position, u.flat, color_repeats_axis(b), i)?
+    // A range is a line in the middle of the place a bar would have.
+    for k in 0..at.len() {
+        if m.slots == 1 { m.lo[k] = along.uneven(at[k]); m.hi[k] = m.lo[k] } else {
+            let middle = pulled(spec, at[k], (along.even(m.lo[k]) + along.even(m.hi[k])) / 2.0)
+            m.lo[k] = along.uneven(middle)
+            m.hi[k] = m.lo[k]
+        }
+        m.from[k] = m.low[k]
+        m.to[k] = m.high[k]
+    }
+    m.low = []
+    m.high = []
+    m
+}
+
+/// Where a point or a range goes that would be at `middle` as a bar. Without bars, it moves closer to the
+/// name at `at`, so that a glance tells which points belong together.
+priv fn pulled(spec: Spec, at: f64, middle: f64) -> f64 {
+    for l in spec.layers { if l.geom is .Bar | .Box { return middle } }
+    at + 0.55 * (middle - at)
+}
+
+/// One area for each panel and color, instead of a mark for each place.
+priv fn shaded_ranges(m: Marks, at: Vec<f64>, along: ScaleKind) -> Marks {
+    let out = Marks.new()
+    out.across = m.across
+    out.skipped = m.skipped.clone()
+    out.means = m.means.clone()
+    for k in 0..at.len() {
+        if m.low[k].is_nan() { continue }
+        let n = out.curves.len()
+        let same = n > 0 && out.curves[n - 1].panel == m.panel[k] && out.curves[n - 1].split == m.split[k]
+        if !same { out.curves.push(Curve { panel: m.panel[k], split: m.split[k], color: m.color[k], place: [], low: [], high: [], line: [] }) }
+        let last = out.curves.len() - 1
+        out.curves[last].place.push(along.uneven(at[k]))
+        out.curves[last].low.push(m.low[k])
+        out.curves[last].high.push(m.high[k])
+    }
+    out
+}
+
+/// The end of each bar, moved out where a range or a dash at the same place goes further, so that words can
+/// stay clear of it.
+priv fn past_ranges(m: Marks, others: Vec<Marks>, spec: Spec) -> Vec<f64> {
+    let out = m.to.clone()
+    for j in 0..others.len() {
+        if !(spec.layers[j].geom is .Range | .Dash) || others[j].to.len() == 0 { continue }
+        let ends: Map<(u64, u64), Vec<u64>> = Map.new()
+        for r in 0..others[j].to.len() {
+            let key = (others[j].panel_of(r), ((others[j].lo[r] + others[j].hi[r]) * 1024.0).round().to_bits())
+            let found = ends.lookup(key) ?? []
+            found.push(r)
+            ends.insert(key, move found)
+        }
+        for k in 0..m.to.len() {
+            let key = (m.panel_of(k), ((m.lo[k] + m.hi[k]) * 1024.0).round().to_bits())
+            for r in ends.lookup(key) ?? [] {
+                if others[j].to[r].is_nan() { continue }
+                out[k] = if m.to[k] >= 0.0 { out[k].max(others[j].to[r]) } else { out[k].min(others[j].from[r]) }
+            }
+        }
+    }
+    out
+}
+
+/// Draws lines with a short stroke at both ends. Returns how many leave the panel.
+priv fn draw_ranges(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool, constant: Option<u32>, mut shapes: Vec<Shape>) -> u64 {
+    let (s, value) = if flat { (f.y.clone(), f.x.clone()) } else { (f.x.clone(), f.y.clone()) }
+    let room = if flat { f.panels[0].h } else { f.panels[0].w }
+    let tight = squeeze_beside(spec, m, f, flat)
+    let width = layer.set.size ?? 2.0
+    let places: Vec<u64> = [x.to_bits() for x in m.lo]
+    places.sort_u64()
+    places.dedup()
+    let each = if s.kind is .Category { BAR_SHARE * tight * room / (s.hi - s.lo) / m.slots.to_f64() } else { room / places.len().to_f64() }
+    let cap = (0.3 * each).min(5.0)
+    let cut: u64 = 0
+    for i in 0..m.to.len() {
+        if m.from[i].is_nan() { continue }
+        let (whole_low, whole_high) = (value.contains(m.from[i]), value.contains(m.to[i]))
+        if !whole_low || !whole_high { cut += 1 }
+        if m.to[i] < value.lo || m.from[i] > value.hi { continue }
+        let p = f.panels[m.panel_of(i)]
+        let (x0, y0, x1, y1) = bar_box(m, i, f, flat, tight)
+        let middle = if flat { (y0 + y1) / 2.0 } else { (x0 + x1) / 2.0 }
+        if middle < (if flat { p.y } else { p.x }) - 0.01 || middle > (if flat { p.y + p.h } else { p.x + p.w }) + 0.01 { continue }
+        let ends = [if flat { p.x + p.w * f.x.share(v.max(value.lo).min(value.hi)) } else { p.y + p.h * f.y.depth(v.max(value.lo).min(value.hi)) } for v in [m.from[i], m.to[i]]]
+        let color = faded(constant ?? palette.of(m.color[i]), layer.set.opacity ?? 1.0)
+        // An end outside the panel has no stroke, so that it doesn't look like the end.
+        shapes.push(stroke_across(flat, middle, ends[0], middle, ends[1], width, color))
+        if cap < 1.5 || cap < width { continue }
+        for (whole, at) in [(whole_low, ends[0]), (whole_high, ends[1])] {
+            if whole { shapes.push(stroke_across(flat, middle - cap, at, middle + cap, at, width, color)) }
+        }
+    }
+    cut
+}

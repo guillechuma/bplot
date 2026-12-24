@@ -9,6 +9,8 @@ struct Uses {
     size: Option<u64> = .None
     group: Option<u64> = .None
     label: Option<u64> = .None
+    low: Option<u64> = .None
+    high: Option<u64> = .None
     /// Whether values run along x, as in horizontal bars.
     flat: bool = false
     /// Whether this is a tile, or text that shows the values of tiles.
@@ -99,24 +101,32 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
     // What follows needs every column.
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
     for i in 0..layers.len() {
-        if named_line(spec, layers, i) is .Some(j) {
+        if k.named_line(spec, layers, i, grid) is .Some(j) {
             let line = layers[j]
-            layers[i] = Uses { ends: true, ..line }
+            layers[i] = Uses { ends: true, label: layers[i].label, ..line }
             spec.layers[i].stat = spec.layers[j].stat
             spec.layers[i].position = .Some(.Identity)
+            continue
+        }
+        if spec.layers[i].geom is .Range && layers[i].low is .Some(_) && layers[i].high is .Some(_) {
+            layers[i] = k.settle_range(i, layers[i], mut spec)
+            k.join_bars(i, mut layers, mut spec)
             continue
         }
         let own_stat = spec.layers[i].stat is .Some(_)
         layers[i].flat = k.settle(i, layers[i], mut spec)
         layers[i].tile = spec.layers[i].geom is .Tile
         if spec.layers[i].geom is .Text && spec.layers[i].stat is .None {
+            // Its own words stay readable on the color of each tile.
             for j in 0..i { if layers[j].tile { layers[i].tile = true; layers[i].color = layers[j].color } }
         }
         // Text placed like bars has to be split like them, or it would label the wrong places. With its
         // own stat and a color of its own, it shows totals.
         if spec.layers[i].geom is .Text && spec.layers[i].position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill) && layers[i].color is .None && (!own_stat || spec.layers[i].set.color is .None) {
-            for j in 0..i { if spec.layers[j].geom is .Bar { layers[i].color = layers[j].color } }
+            for j in 0..i { if spec.layers[j].geom is .Bar || (spec.layers[j].geom is .Point && spec.layers[j].position is .Some(.Dodge)) { layers[i].color = layers[j].color } }
         }
+        // Ranges on bars have to be split like them, whatever their color.
+        if spec.layers[i].geom is .Range { k.join_bars(i, mut layers, mut spec) }
         if names_medians(spec, i) { for j in 0..i { if spec.layers[j].geom is .Box { layers[i].color = layers[j].color } } }
     }
     k.one_scale(layers, "color", [u.color for u in layers])
@@ -138,21 +148,63 @@ priv fn follows(layer: Layer) -> bool {
     layer.geom is .Text && layer.stat is .None && layer.position is .None && !moved && layer.set.x is .None && layer.set.y is .None
 }
 
-/// The line that text without words of its own names. Bars and tiles come first, because their text
-/// shows values.
-priv fn named_line(spec: Spec, layers: Vec<Uses>, i: u64) -> Option<u64> {
-    if !follows(spec.layers[i]) || layers[i].label is .Some(_) || spec.layers[i].set.label is .Some(_) { return .None }
+/// The line that text names, if it has no words of its own or one label for each line. Bars and tiles
+/// come first, because their text shows values.
+priv fn Binder.named_line(k: Binder, spec: Spec, layers: Vec<Uses>, i: u64, grid: Grid) -> Option<u64> {
+    if !follows(spec.layers[i]) || spec.layers[i].set.label is .Some(_) { return .None }
     let found: Option<u64> = .None
     for j in 0..i {
         if spec.layers[j].geom is .Bar | .Tile { return .None }
         if spec.layers[j].geom is .Line | .Trend && (layers[j].color is .Some(_) || layers[j].group is .Some(_)) { found = .Some(j) }
     }
+    if layers[i].label is .Some(c) { if found is .Some(j) { if !k.one_label_each(layers[j], c, grid) { return .None } } }
     found
 }
 
-/// Whether line names already say what each color is.
-priv fn lines_are_named(b: Bound) -> bool {
-    for u in b.layers { if u.ends && u.color is .Some(_) && u.group is .None { break true } } else { false }
+/// Whether every line has a single label, either in all of its rows or only in its last one.
+priv fn Binder.one_label_each(k: Binder, line: Uses, label: u64, grid: Grid) -> bool {
+    let x = line.x ?? return false
+    let place: Map<u64, u64> = Map.new()
+    // For each line: its label, its rows with and without one, and its last place with and without one.
+    let words: Vec<str> = []
+    let (rows, labelled): (Vec<u64>, Vec<u64>) = ([], [])
+    let (last, last_labelled): (Vec<f64>, Vec<f64>) = ([], [])
+    for row in 0..k.table.rows {
+        let at = k.columns[x].values[row]
+        if at.is_nan() { continue }
+        let key = split_in(k.columns, line, row) * (grid.count + 1) + grid.of(row)
+        let n = place.lookup(key) ?? words.len()
+        if n == words.len() { place.insert(key, n); words.push(""); rows.push(0); labelled.push(0); last.push(at); last_labelled.push(std.f64.NEG_INFINITY) }
+        rows[n] += 1
+        last[n] = last[n].max(at)
+        if k.columns[label].values[row].is_nan() { continue }
+        let own = label_words(k.columns[label], row)
+        if labelled[n] > 0 && own != words[n] { return false }
+        words[n] = own
+        labelled[n] += 1
+        last_labelled[n] = last_labelled[n].max(at)
+    }
+    let long = false
+    for n in 0..words.len() {
+        if rows[n] > 1 { long = true }
+        if labelled[n] != rows[n] && !(labelled[n] == 1 && last_labelled[n] == last[n]) { return false }
+    }
+    long
+}
+
+/// Whether the words at the ends of lines already say what each color is.
+priv fn lines_are_named(b: Bound, marks: Vec<Marks>) -> bool {
+    for i in 0..b.layers.len() {
+        let u = b.layers[i]
+        let c = u.color ?? continue
+        if !u.ends || u.group is .Some(_) { continue }
+        let m = marks[i].clone()
+        let said = for k in 0..m.words.len() {
+            if u.label is .Some(_) && !(m.color[k].is_nan() || m.words[k].contains(b.columns[c].levels[m.color[k].to_u64()])) { break false }
+        } else { true }
+        if said { return true }
+    }
+    false
 }
 
 // ---- Columns
@@ -195,6 +247,8 @@ priv fn Aes.channel(a: Aes, name: str) -> Option<str> {
         "color" => a.color.clone()
         "size" => a.size.clone()
         "group" => a.group.clone()
+        "low" => a.low.clone()
+        "high" => a.high.clone()
         _ => a.label.clone()
     }
 }
@@ -231,10 +285,34 @@ priv fn Binder.uses(mut k: Binder, i: u64) -> Uses {
             "color" => out.color = column
             "size" => out.size = column
             "group" => out.group = column
-            _ => out.label = column
+            "low" => out.low = column
+            "high" => out.high = column
+            _ => { out.label = column; if column is .Some(c) { k.keep_written(c) } }
         }
     }
     out
+}
+
+/// Keeps numbers in a label column as they are written when someone has already rounded them: all with
+/// the same few decimals, or with a plus sign.
+priv fn Binder.keep_written(mut k: Binder, at: u64) {
+    if !(k.columns[at].meaning is .Number | .Delta) || k.columns[at].unit != "" || k.columns[at].written.len() > 0 { return }
+    let from = k.table.find(k.columns[at].name) ?? return
+    let plus = false
+    let decimals: Option<u64> = .None
+    let even = true
+    let written: Vec<str> = []
+    for row in 0..k.table.rows {
+        if k.columns[at].values[row].is_nan() { written.push(""); continue }
+        let cell = k.table.text(row, from).trim().clone()
+        if cell.starts_with("+") { plus = true }
+        let after: u64 = try { cell.len() - cell.find(".")? - 1 } catch { std.NotFound { .. } => 0 }
+        if (decimals ?? after) != after || cell.contains("e") || cell.contains("E") || k.columns[at].values[row].abs() >= 10000.0 { even = false }
+        decimals = .Some(after)
+        written.push(cell.replace("-", "−"))
+    }
+    let few = decimals ?? 0
+    if plus || (even && few >= 1 && few <= 3) { k.columns[at].written = move written }
 }
 
 /// A channel nothing shows is a mistake, or a plot that isn't what was asked for.
@@ -248,7 +326,7 @@ priv fn Binder.unused_channels(mut k: Binder, layers: Vec<Uses>) {
             if layer.geom.channels().contains(channel) && !is_set(layer, channel) && !hidden { break true }
         } else { false }
         if !used {
-            let fix = if channel == "size" { "add a `point` layer" } else if channel == "label" { "add a `text` layer" } else if channel == "group" { "use a `line` layer" } else { "add a layer that does" }
+            let fix = if channel == "size" { "add a `point` layer" } else if channel == "label" { "add a `text` layer" } else if channel == "group" { "use a `line` layer" } else if channel is "low" | "high" { "add a `range` layer" } else { "add a layer that does" }
             k.add(Problem { code: "unused_channel", at: "aes.$channel", message: "no layer shows `$channel`", suggest: fix })
         }
     }
@@ -285,8 +363,8 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
         return u.x is .None
     }
     let wordless = layer.geom is .Text && u.label is .None && layer.set.label is .None
-    // Text without words of its own shows the values of the tiles before it.
-    if wordless && layer.stat is .None { for j in 0..i { if spec.layers[j].geom is .Tile { return false } } }
+    // Text after tiles goes in them. Without words of its own, it shows their values.
+    if (wordless && layer.stat is .None) || follows(layer) { for j in 0..i { if spec.layers[j].geom is .Tile { return false } } }
     if wordless && layer.stat is .Some(_) && layer.position is .None {
         // Values worked out for bars go where the bars end.
         for j in 0..i { if spec.layers[j].geom is .Bar { layer.position = spec.layers[j].position } }
@@ -294,6 +372,10 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
     if wordless && layer.stat is .None && layer.position is .None {
         // Text without words of its own labels the bars before it.
         for j in 0..i {
+            if spec.layers[j].geom is .Point && spec.layers[j].position is .Some(.Dodge) {
+                layer.stat = spec.layers[j].stat
+                layer.position = .Some(.Dodge)
+            }
             if spec.layers[j].geom is .Bar {
                 let bar = spec.layers[j].clone()
                 layer.stat = bar.stat
@@ -319,13 +401,21 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
         .Box => .Quartiles
         .Density => .Density
         .Trend => .Linear
+        .Range => .Mean
         _ => .Identity
     }
     layer.stat = .Some(stat)
+    if layer.geom is .Range && (u.low is .Some(_)) != (u.high is .Some(_)) {
+        let missing = if u.low is .None { "low" } else { "high" }
+        k.add(Problem { code: "missing_key", at: "$at.aes.$missing", message: "a `range` needs both `low` and `high`, or neither to work out the range of the mean", suggest: "one of ${listed(k.table.names)}" })
+        return false
+    }
+    if layer.geom is .Point && layer.position is .None && k.meets_ranges(u, stat) { layer.position = .Some(.Dodge) }
     if layer.position is .None && !(layer.geom is .Point) {
         layer.position = .Some(match layer.geom {
             .Bar | .Histogram => if stat is .Mean | .Median { .Dodge } else { .Stack }
             .Box => .Dodge
+            .Range => if u.color is .Some(_) && k.has_names(u) { .Dodge } else { .Identity }
             _ => .Identity
         })
     }
@@ -357,7 +447,7 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
             return false
         }
         for (channel, column) in [("x", u.x), ("y", u.y)] {
-            if column is .None { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `${name_of(layer.geom)}` needs both `x` and `y`", suggest: if layer.geom is .Point { "one of ${listed(k.table.names)}. For one column, use `histogram` or `bar`" } else { example } }) }
+            if column is .None { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `${name_of(layer.geom)}` needs both `x` and `y`${if layer.geom is .Range { ", or one of them with `low` and `high`" } else { "" }}", suggest: if layer.geom is .Point { "one of ${listed(k.table.names)}. For one column, use `histogram` or `bar`" } else { example } }) }
         }
         return false
     }
@@ -385,6 +475,61 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
     let (a, b) = (k.columns[u.x ?? 0].name.clone(), k.columns[u.y ?? 0].name.clone())
     k.add(Problem { code: "wrong_meaning", at: "aes.y", message: "a `${name_of(layer.geom)}` needs numbers on one axis, and neither `$a` nor `$b` holds any", suggest: if layer.geom is .Bar { "remove `y` to count rows" } else { "" } })
     false
+}
+
+/// Whether one of the axes of a layer holds names.
+priv fn Binder.has_names(k: Binder, u: Uses) -> bool {
+    for c in [u.x, u.y] { if c is .Some(c) { if k.columns[c].meaning.is_names() { return true } } }
+    false
+}
+
+/// Whether points have to go side by side because the ranges they belong to do.
+priv fn Binder.meets_ranges(k: Binder, u: Uses, stat: Stat) -> bool {
+    if u.color is .None || !k.has_names(u) { return false }
+    for l in k.spec.layers {
+        if !(l.geom is .Range) || l.set.color is .Some(_) || l.position is .Some(.Identity) { continue }
+        let given = (if l.aes is .Some(a) { a.low is .Some(_) } else { false }) || k.spec.aes.low is .Some(_)
+        if given || !(stat is .Identity) { return true }
+    }
+    false
+}
+
+/// Finds the axis that the two columns of a range go along.
+priv fn Binder.settle_range(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> Uses {
+    let at = "layers[$i]"
+    let out = u
+    let (low, high) = (u.low ?? 0, u.high ?? 0)
+    if spec.layers[i].stat is .Some(.Mean) { k.add(Problem { code: "not_for_stat", at: "$at.stat", message: "the ends of this range are given by `low` and `high`, so there is no mean to work out", suggest: "remove `stat`, or remove `low` and `high`" }) }
+    spec.layers[i].stat = .Some(.Identity)
+    if u.x is .None && u.y is .None {
+        k.add(Problem { code: "missing_key", at: "aes.x", message: "a `range` needs `x` or `y` for its place", suggest: "one of ${listed(k.table.names)}" })
+        return out
+    }
+    for (channel, c) in [("low", low), ("high", high)] {
+        let meaning = k.columns[c].meaning
+        let name = k.columns[c].name.clone()
+        if meaning.is_names() { k.add(Problem { code: "wrong_meaning", at: "aes.$channel", message: "a range goes between numbers or dates, and `$name` holds names" }) }
+        else if channel == "high" && !k.columns[low].meaning.is_names() && meaning.is_time() != k.columns[low].meaning.is_time() { k.add(Problem { code: "wrong_meaning", at: "aes.high", message: "`low` and `high` have to be of the same kind, and only one of them holds dates" }) }
+    }
+    let names = [if c is .Some(c) { k.columns[c].meaning.is_names() } else { false } for c in [u.x, u.y]]
+    // Names, or else x, give the place. The other axis shows the values.
+    out.flat = u.x is .None || (names[1] && !names[0])
+    if out.flat { out.x = .Some(low) } else { out.y = .Some(low) }
+    let with_values = for j in 0..spec.layers.len() { if spec.layers[j].geom is .Point | .Bar { break true } } else { false }
+    if spec.layers[i].position is .None { spec.layers[i].position = .Some(if u.color is .Some(_) && with_values && k.has_names(out) { .Dodge } else { .Identity }) }
+    out
+}
+
+/// Splits ranges like the bars below them, and refuses ranges on stacks.
+priv fn Binder.join_bars(mut k: Binder, i: u64, mut layers: Vec<Uses>, mut spec: Spec) {
+    for j in 0..i {
+        if !(spec.layers[j].geom is .Bar) { continue }
+        if layers[i].color is .None { layers[i].color = layers[j].color }
+        let c = layers[j].color ?? continue
+        let repeats = layers[j].x == .Some(c) || layers[j].y == .Some(c)
+        if repeats { continue }
+        if spec.layers[j].position is .Some(.Dodge) { spec.layers[i].position = .Some(.Dodge) }
+    }
 }
 
 priv fn Binder.settle_tile(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {

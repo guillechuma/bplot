@@ -27,6 +27,8 @@ struct Marks {
     bins: Option<Bins>
     /// Whether bars sharing a place are split by color.
     split_bars: bool
+    /// How many bars fit side by side at one place.
+    slots: u64
     /// Boxes only: the ends of the whiskers, and values beyond them with the box they belong to.
     low: Vec<f64>
     high: Vec<f64>
@@ -40,15 +42,18 @@ struct Marks {
     /// For the report.
     spreads: Vec<Spread>
     fits: Vec<Fit>
-    /// Groups with too few rows for a trend.
+    means: Vec<MeanRange>
+    /// Text at bars only: where the bar and a range on it end.
+    past: Vec<f64>
+    /// Groups with too few rows for a trend or a range.
     skipped: Vec<str>
 }
 
 fn Marks.new() -> Marks {
     Marks {
         x: [], y: [], panel: [], split: [], color: [], size: [], lo: [], hi: [], from: [], to: []
-        value: [], count: [], words: [], row: [], bins: .None, split_bars: false
-        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], skipped: []
+        value: [], count: [], words: [], row: [], bins: .None, split_bars: false, slots: 1
+        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], means: [], past: [], skipped: []
     }
 }
 
@@ -112,6 +117,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         layer = line.layers[i].clone()
     }
     if stat is .Quartiles { return box_marks(b, layer, u, rows, i)? }
+    if layer.geom is .Range { return range_marks(b, spec, u, rows, i)? }
     if stat is .Density { return density_marks(b, spec, u, rows, i)? }
     if stat is .Linear | .Smooth {
         let m = trend_marks(b, stat, u, rows, i)?
@@ -123,9 +129,9 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
             m.split.push(c.split)
             m.color.push(c.color)
         }
-        return last_points(b, u, m)
+        return last_points(b, u, m, rows)
     }
-    if stat is .Identity && u.ends { return last_points(b, u, plain_marks(b, layer, u, rows)) }
+    if stat is .Identity && u.ends { return last_points(b, u, plain_marks(b, layer, u, rows), rows) }
     if stat is .Identity && !(layer.geom is .Bar | .Dash) && !(position is .Stack | .Dodge | .Fill) { return plain_marks(b, layer, u, rows) }
 
     let along = if u.flat { b.y.kind } else { b.x.kind }
@@ -173,7 +179,15 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         m.y = if u.flat { [along.uneven(x) for x in at] } else { m.value.clone() }
     }
     if layer.geom is .Dash || names_medians(spec, i) { m.from = m.to.clone() }
-    if u.ends { return last_points(b, u, m) }
+    if u.ends { return last_points(b, u, m, rows) }
+    if m.to.len() > 0 && (layer.geom is .Point || beside_points(spec, i)) {
+        // Side by side like bars, but each in the middle of its place.
+        let middles: Vec<f64> = [along.uneven(pulled(spec, at[k], (along.even(m.lo[k]) + along.even(m.hi[k])) / 2.0)) for k in 0..m.lo.len()]
+        m.x = if u.flat { m.value.clone() } else { middles.clone() }
+        m.y = if u.flat { middles } else { m.value.clone() }
+        if u.size is .Some(c) { if m.row.len() > 0 { m.size = [b.columns[c].values[r] for r in m.row] } }
+        m.lo = []; m.hi = []; m.from = []; m.to = []
+    }
     if layer.geom is .Text {
         let signs = (if u.flat { spec.scales.x.signs } else { spec.scales.y.signs }) ?? true
         let percent = if measure is .Some(c) { b.columns[c].unit == "%" && !(position is .Fill) } else { false }
@@ -181,7 +195,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         let words: Vec<str> = []
         for k in 0..m.value.len() {
             let shown = if position is .Fill { m.to[k] - m.from[k] } else { m.value[k] }
-            words.push(if u.label is .Some(c) && m.row.len() > 0 { label_of(b.columns[c], b.columns[c].values[m.row[k]]) } else if layer.set.label is .Some(text) { text.clone() } else {
+            words.push(if u.label is .Some(c) && m.row.len() > 0 { label_words(b.columns[c], m.row[k]) } else if layer.set.label is .Some(text) { text.clone() } else {
                 let word = value_label(if percent { tenth(shown) } else { shown }, meaning)
                 "${if signs { word } else { unsigned(word) }}${if percent { "%" } else { "" }}"
             })
@@ -192,6 +206,17 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     m
 }
 
+/// Whether text belongs to points that are side by side.
+priv fn beside_points(spec: Spec, i: u64) -> bool {
+    if !(spec.layers[i].geom is .Text && spec.layers[i].position is .Some(.Dodge)) { return false }
+    let found = false
+    for l in spec.layers {
+        if l.geom is .Bar | .Box { return false }
+        if l.geom is .Point && l.position is .Some(.Dodge) { found = true }
+    }
+    found
+}
+
 /// Whether a layer writes the medians of boxes, which don't stand on zero as bars do.
 priv fn names_medians(spec: Spec, i: u64) -> bool {
     if !(spec.layers[i].geom is .Text && spec.layers[i].stat is .Some(.Median) && spec.layers[i].position is .Some(.Dodge)) { return false }
@@ -199,9 +224,16 @@ priv fn names_medians(spec: Spec, i: u64) -> bool {
     for l in spec.layers { if l.geom is .Box { break true } } else { false }
 }
 
-/// Keeps the last point of each line, with the line's name as its words.
-priv fn last_points(b: Bound, u: Uses, m: Marks) -> Marks {
+/// Keeps the last point of each line, with the line's name or its own label as words.
+priv fn last_points(b: Bound, u: Uses, m: Marks, rows: Vec<u64>) -> Marks {
     let out = Marks.new()
+    let own: Map<u64, str> = Map.new()
+    if u.label is .Some(c) {
+        for r in rows {
+            let key = split_of(b, u, r) * b.grid.count + b.grid.of(r)
+            if !b.columns[c].values[r].is_nan() && !own.contains(key) { own.insert(key, label_words(b.columns[c], r)) }
+        }
+    }
     let last: Option<u64> = .None
     let named = u.group ?? u.color ?? 0
     let groups: u64 = if u.group is .Some(g) { b.columns[g].levels.len() + 1 } else { 1 }
@@ -215,7 +247,7 @@ priv fn last_points(b: Bound, u: Uses, m: Marks) -> Marks {
             out.y.push(m.y[p])
             out.panel.push(m.panel_of(p))
             out.color.push(if m.color.len() > 0 { m.color[p] } else { std.f64.NAN })
-            out.words.push(if level < b.columns[named].levels.len() { b.columns[named].levels[level].clone() } else { "" })
+            out.words.push(if u.label is .Some(_) { own.lookup(m.split[p] * b.grid.count + m.panel_of(p)) ?? "" } else if level < b.columns[named].levels.len() { b.columns[named].levels[level].clone() } else { "" })
         }
         last = .None
     }
@@ -242,6 +274,9 @@ priv fn label_of(c: Column, x: f64) -> str {
     if x.is_nan() { return "" }
     if c.meaning.is_names() { c.levels[x.to_u64()].clone() } else if c.meaning.is_time() { iso(x) } else if c.unit == "%" && !(c.meaning is .Percent | .Fraction) { "${value_label(tenth(x), c.meaning)}%" } else { value_label(x, c.meaning) }
 }
+
+/// The words a label column has in a row.
+priv fn label_words(c: Column, row: u64) -> str { if c.written.len() > 0 { c.written[row].clone() } else { label_of(c, c.values[row]) } }
 
 /// One mark per row.
 priv fn plain_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>) -> Marks {
@@ -271,7 +306,7 @@ priv fn plain_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>) -> Marks {
     let size = if layer.geom is .Text { b.size() } else { u.size }
     if size is .Some(c) { m.size = [b.columns[c].values[r] for r in order] }
     if layer.geom is .Text {
-        m.words = if u.label is .Some(c) { [label_of(b.columns[c], b.columns[c].values[r]) for r in order] } else if layer.set.label is .Some(text) {
+        m.words = if u.label is .Some(c) { [label_words(b.columns[c], r) for r in order] } else if layer.set.label is .Some(text) {
             Vec.filled<str>(order.len(), text.clone())
         } else if u.y is .Some(c) { [label_of(b.columns[c], b.columns[c].values[r]) for r in order] } else { [] }
         if u.x is .None && u.y is .None {
@@ -306,7 +341,11 @@ priv fn tile_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> M
     let color = u.color ?? 0
     for r in rows {
         let tile = tile_of(b, u, r)
-        if seen.contains(tile) {
+        let words = if u.label is .Some(c) { label_words(b.columns[c], r) } else { layer.set.label.clone() ?? "" }
+        if seen.lookup(tile) is .Some(first) {
+            if u.label is .Some(c) && words != label_words(b.columns[c], first) {
+                fail Problems { list: [Problem { code: "several_rows_per_mark", at: "layers[$i].aes.label", message: "the rows of one tile have different labels, such as `$words` and `${label_words(b.columns[c], first)}`", suggest: "leave out `label` to show each tile's value" }] }
+            }
             if b.worked is .None && layer.geom is .Tile {
                 let (x, y) = (b.columns[u.x ?? 0].clone(), b.columns[u.y ?? 0].clone())
                 fail Problems { list: [Problem {
@@ -324,9 +363,9 @@ priv fn tile_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> M
         m.color.push(b.columns[color].values[r])
         m.value.push(b.columns[color].values[r])
         m.row.push(r)
-        if layer.geom is .Text { m.words.push(label_of(b.columns[color], b.columns[color].values[r])) }
+        if layer.geom is .Text { m.words.push(if u.label is .Some(_) || layer.set.label is .Some(_) { words } else { label_of(b.columns[color], b.columns[color].values[r]) }) }
     }
-    match_commas(mut m.words)
+    if u.label is .None { match_commas(mut m.words) }
     m
 }
 
@@ -354,7 +393,7 @@ priv fn work_out_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails 
     let meaning: Meaning = if u.color is .Some(c) { b.columns[c].meaning } else { .Count }
     if meaning.is_whole() && stat is .Mean | .Median { meaning = .Number }
     let name = if u.color is .Some(c) { worked_title(stat, titled(b.columns[c])) } else { "Count" }
-    b.columns.push(Column { name, meaning, guessed: false, unit: "", values: move values, levels: [], missing: 0, unreadable: 0, strays: [] })
+    b.columns.push(Column { name, meaning, guessed: false, unit: "", values: move values, levels: [], missing: 0, unreadable: 0, strays: [], written: [] })
     b.worked = .Some(b.columns.len() - 1)
     for j in 0..b.layers.len() { if b.layers[j].tile { b.layers[j].color = b.worked } }
 }
@@ -385,16 +424,20 @@ priv fn band_ends(place: Option<std.json.Value>, side: Side, columns: Vec<Column
 
 /// Numbers each combination of color and group. Rows without a color or group come last.
 priv fn split_of(b: Bound, u: Uses, row: u64) -> u64 {
-    let (color, _) = level_of(b, u.color, row)
-    let (group, groups) = level_of(b, u.group, row)
+    split_in(b.columns, u, row)
+}
+
+priv fn split_in(columns: Vec<Column>, u: Uses, row: u64) -> u64 {
+    let (color, _) = level_of(columns, u.color, row)
+    let (group, groups) = level_of(columns, u.group, row)
     color * (groups + 1) + group
 }
 
-priv fn level_of(b: Bound, column: Option<u64>, row: u64) -> (u64, u64) {
+priv fn level_of(columns: Vec<Column>, column: Option<u64>, row: u64) -> (u64, u64) {
     let c = column ?? return (0, 0)
-    if !b.columns[c].meaning.is_names() { return (0, 0) }
-    let n = b.columns[c].levels.len()
-    let x = b.columns[c].values[row]
+    if !columns[c].meaning.is_names() { return (0, 0) }
+    let n = columns[c].levels.len()
+    let x = columns[c].values[row]
     (if x.is_nan() { n } else { x.to_u64() }, n)
 }
 
@@ -491,8 +534,11 @@ priv fn place_bars(mut m: Marks, at: Vec<f64>, along: ScaleKind, position: Posit
     let used: Vec<u64> = []
     for s in m.split { if !used.contains(s) { used.push(s) } }
     used.sort_u64()
-    m.split_bars = used.len() > 1 && !one_color
+    // A color that only says something about each name doesn't split its bar.
+    let shared = for k in 1..at.len() { if at[k] == at[k - 1] && m.panel_of(k) == m.panel_of(k - 1) { break true } } else { false }
+    m.split_bars = used.len() > 1 && !one_color && shared
     let slots = if position is .Dodge && m.split_bars { used.len() } else { 1 }
+    m.slots = slots
     for k in 0..at.len() {
         let slot = if slots > 1 { used.find_index({ s => s == m.split[k] }) ?? 0 } else { 0 }
         let left = if m.bins is .Some(_) { at[k] } else { at[k] - room / 2.0 }

@@ -118,6 +118,7 @@ runs standard SQL inside `bplot`, using Blood's own SQLite engine, `bsqlite`:
 | `band` | A shaded stretch of an axis, such as a period |
 | `box` | The middle half of the values, the median, whiskers to 1.5 box lengths, and outliers |
 | `density` | A smooth curve of how common values are. With names on one axis, a violin for each |
+| `range` | A line from `low` to `high`, for error bars and schedules. Without those columns, the 95% confidence interval of a mean, or of a share for a column of 0 and 1. A shaded area when a `line` goes through it |
 | `trend` | A straight line fitted to points with a 95% band, or a smooth one with `"stat": "smooth"` |
 
 `set.color` on a layer means the color column doesn't apply to it, so the layer isn't split either. All
@@ -129,7 +130,8 @@ The resolved spec shows the expansion.
 Several rows for one bar is an error unless the layer sets `stat` to `sum`, `mean` or `median`. Adding
 them up silently is a common way to get a wrong chart. Means and medians can't be stacked.
 
-The numbers behind `box`, `density` and `trend` are in the report. Quarters are worked out as R and NumPy do
+The numbers behind `box`, `density`, `trend` and `range` are in the report. Means use Student's t, and shares
+Wilson's method, which works for few rows and for shares near 0% or 100%. Quarters are worked out as R and NumPy do
 by default, densities use Silverman's bandwidth, and smooth trends are
 loess over the nearest 75% of the points, with the width of that window evened out so the line has no corners.
 A density never spreads below zero when all values are zero or more.

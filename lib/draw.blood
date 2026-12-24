@@ -2,7 +2,7 @@
 namespace bplot
 
 priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bars_flat: bool, mut shapes: Vec<Shape>) -> Placed {
-    let out = Placed { x: f.x.clone(), y: f.y.clone(), hidden: [], squeezed: false, unsaid: [], cut: [], cut_titles: [] }
+    let out = Placed { x: f.x.clone(), y: f.y.clone(), hidden: [], squeezed: false, unsaid: [], cut: [], cut_titles: [], faint: [] }
     let boxes: Vec<Panel> = []
     // Names of rules go on top of everything, or a line could run through them.
     let labels: Vec<Shape> = []
@@ -13,8 +13,9 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
         let constant: Option<u32> = if layer.set.color is .Some(name) { f.look.read(name) } else { .None }
         let (hidden, cut): (f64, u64) = (0.0, 0)
         let unsaid: Vec<u64> = []
+        let faint: Vec<bool> = []
         match layer.geom {
-            .Point => hidden = draw_points(art, art.marks[i], f, layer, constant, mut shapes)
+            .Point => hidden = draw_points(spec, art, art.marks[i], f, layer, constant, mut shapes)
             .Line => cut = draw_lines(art.palette, art.marks[i], f, layer, constant, mut shapes)
             .Bar | .Histogram => {
                 cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
@@ -23,6 +24,10 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
             .Tile => draw_tiles(art.palette, art.marks[i], f, opacity, mut shapes)
             .Dash => cut = draw_dashes(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Box => cut = draw_boxes(spec, art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
+            .Range => {
+                let m = art.marks[i].clone()
+                cut = if m.curves.len() > 0 { draw_curves(art.palette, m, f, layer, constant, mut shapes) } else { draw_ranges(spec, art.palette, m, f, layer, b.layers[i].flat, constant, mut shapes) }
+            }
             .Density | .Trend => cut = draw_curves(art.palette, art.marks[i], f, layer, constant, mut shapes)
             .Band => cut = draw_band(b, layer, f, constant ?? f.look.rule, mut shapes, mut labels)
             .Rule => cut = draw_rule(b, layer, f, faded(constant ?? f.look.rule, opacity), mut shapes, mut labels)
@@ -33,20 +38,28 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 let reach: Option<(f64, f64)> = .None
                 let along = b.layers[i].flat || b.y.holds is .Names
                 for l in spec.layers {
-                    let own: f64 = match l.geom { .Point => (l.set.size ?? 8.0) / 2.0, .Line | .Trend => 2.0, .Dash => dash_width(f, along) / 2.0, _ => continue }
+                    let own: f64 = match l.geom { .Point => (l.set.size ?? 8.0) / 2.0, .Line | .Trend => 2.0, .Dash => dash_width(f, along) / 2.0, .Range => 6.0, _ => continue }
                     let (x, y) = reach ?? (0.0, 0.0)
                     // Dashes are long one way and thin the other.
-                    let thin = if l.geom is .Dash { 2.0 } else { own }
+                    let thin = if l.geom is .Dash { 2.0 } else if l.geom is .Range { 0.0 } else { own }
                     if !note { reach = .Some(if along { (x.max(thin), y.max(own)) } else { (x.max(own), y.max(thin)) }) }
                 }
                 let flat = b.layers[i].flat
-                let tight = if names_medians(spec, i) { squeeze_boxes(spec, art.marks[i], f, flat) } else { squeeze(f, flat) }
-                unsaid = if b.layers[i].ends { draw_names(art.palette, art.marks[i], f, layer, constant, mut boxes, mut shapes) } else { draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, reach, b.layers[i].tile, tight, mut boxes, mut shapes) }
+                // What words in bars or tiles are drawn on.
+                let under: Option<(Option<u32>, f64)> = .None
+                for j in 0..i {
+                    let l = spec.layers[j].clone()
+                    if l.geom is .Bar | .Tile { under = .Some((if l.set.color is .Some(name) { f.look.read(name) } else { .None }, l.set.opacity ?? 1.0)) }
+                }
+                let on_paper = !over_fills(spec.layers, i)
+                let tight = if names_medians(spec, i) { squeeze_boxes(spec, art.marks[i], f, flat) } else { squeeze(f, flat, art.marks[i].slots) }
+                unsaid = if b.layers[i].ends { draw_names(art.palette, art.marks[i], f, layer, constant, mut boxes, mut shapes) } else { draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, reach, b.layers[i].tile, tight, under, on_paper, mut faint, mut boxes, mut shapes) }
             }
         }
         out.hidden.push(hidden)
         out.unsaid.push(move unsaid)
         out.cut.push(cut)
+        out.faint.push(move faint)
     }
     for l in move labels { shapes.push(move l) }
     out
@@ -63,11 +76,23 @@ priv fn draw_zero(f: Frame, up: bool, flat: bool, mut shapes: Vec<Shape>) {
 
 // ---- Points
 
-priv fn draw_points(art: Art, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut shapes: Vec<Shape>) -> f64 {
+priv fn draw_points(spec: Spec, art: Art, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut shapes: Vec<Shape>) -> f64 {
     let n = m.len()
     let centers = Vec.with_capacity<(f64, f64)>(n)
     for i in 0..n { centers.push(f.at(m.panel_of(i), m.x[i], m.y[i])) }
     if layer.position is .Some(.Jitter) { spread(mut centers, f) }
+    if layer.position is .Some(.Dodge) {
+        // Bars have a widest width, and what goes side by side with them moves along.
+        let flat = f.y.kind is .Category
+        let tight = squeeze_beside(spec, m, f, flat)
+        if tight < 1.0 {
+            for i in 0..n {
+                let at = if flat { m.y[i] } else { m.x[i] }
+                let near = nearer(at, tight)
+                centers[i] = if flat { f.at(m.panel_of(i), m.x[i], near) } else { f.at(m.panel_of(i), near, m.y[i]) }
+            }
+        }
+    }
     let opacity = layer.set.opacity ?? 1.0
     let edge = if n <= 600 { 0.8 } else { 0.0 }
     for i in 0..n {
@@ -190,12 +215,13 @@ priv fn clipped(a: (f64, f64), b: (f64, f64), p: Panel) -> Option<((f64, f64), (
 /// The widest a bar gets on an axis of names, so that two bars don't look like walls.
 priv const WIDEST_BAR: f64 = 84.0
 
-/// How much narrower bars on an axis of names are than their place.
-priv fn squeeze(f: Frame, flat: bool) -> f64 {
+/// How much narrower bars on an axis of names are than their place. Bars side by side get more room.
+priv fn squeeze(f: Frame, flat: bool, slots: u64) -> f64 {
     let (s, room) = if flat { (f.y.clone(), f.panels[0].h) } else { (f.x.clone(), f.panels[0].w) }
     if !(s.kind is .Category) { return 1.0 }
     let bar = BAR_SHARE * room / (s.hi - s.lo)
-    (if flat { 0.6 * WIDEST_BAR } else { WIDEST_BAR } / bar).min(1.0)
+    let widest = WIDEST_BAR * (0.4 + 0.6 * slots.to_f64())
+    (if flat { 0.6 * widest } else { widest } / bar).min(1.0)
 }
 
 /// Where bar `i` goes on the page: left, top, right, bottom.
@@ -212,7 +238,7 @@ priv fn bar_box(m: Marks, i: u64, f: Frame, flat: bool, tight: f64) -> (f64, f64
 }
 
 priv fn draw_bars(palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool, constant: Option<u32>, mut shapes: Vec<Shape>) -> u64 {
-    let tight = squeeze(f, flat)
+    let tight = squeeze(f, flat, m.slots)
     let opacity = layer.set.opacity ?? 1.0
     let cut: u64 = 0
     let value = if flat { f.x.clone() } else { f.y.clone() }
@@ -260,7 +286,7 @@ priv fn draw_dashes(palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bo
     // About as wide as points that are spread out around a name.
     let s = if flat { f.y.clone() } else { f.x.clone() }
     let slot = (if flat { f.panels[0].h } else { f.panels[0].w }) / (s.hi - s.lo)
-    let tight = if s.kind is .Category { dash_width(f, flat) / (BAR_SHARE * slot) } else { 1.0 }
+    let tight = if m.slots > 1 { squeeze(f, flat, m.slots) } else if s.kind is .Category { dash_width(f, flat) / (BAR_SHARE * slot) } else { 1.0 }
     let value = if flat { f.x.clone() } else { f.y.clone() }
     let cut: u64 = 0
     for i in 0..m.to.len() {
@@ -290,6 +316,12 @@ priv fn squeeze_boxes(spec: Spec, m: Marks, f: Frame, flat: bool) -> f64 {
     // A box in a violin leaves its shape visible.
     let in_violin = for l in spec.layers { if l.geom is .Density { break true } } else { false }
     if in_violin { 0.2 * tight } else { tight }
+}
+
+/// How much closer points and ranges side by side go, to stay in the middle of their bar or box.
+priv fn squeeze_beside(spec: Spec, m: Marks, f: Frame, flat: bool) -> f64 {
+    let on_box = for l in spec.layers { if l.geom is .Box { break true } } else { false }
+    if on_box { squeeze_boxes(spec, m, f, flat) } else { squeeze(f, flat, m.slots) }
 }
 
 priv fn draw_boxes(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool, constant: Option<u32>, mut shapes: Vec<Shape>) -> u64 {
@@ -357,8 +389,15 @@ priv fn draw_curves(palette: Palette, m: Marks, f: Frame, layer: Layer, constant
                 let points: Vec<(f64, f64)> = [f.curve_at(c.panel, m.across, c.place[k], c.high[k]) for k in 0..c.place.len()]
                 for k in 0..c.place.len() { let j = c.place.len() - 1 - k; points.push(f.curve_at(c.panel, m.across, c.place[j], c.low[j])) }
                 for q in mut points { q = (q.0.max(p.x).min(p.x + p.w), q.1.max(p.y).min(p.y + p.h)) }
-                shapes.push(.Area { points: points.clone(), fill: faded(color, if layer.geom is .Trend { 0.16 } else { PALE }) })
-                if c.line.len() == 0 {
+                shapes.push(.Area { points: points.clone(), fill: faded(color, if layer.geom is .Trend | .Range { 0.16 } else { PALE }) })
+                if layer.geom is .Range {
+                    for k in 0..c.place.len() {
+                        let ends = [f.curve_at(c.panel, m.across, c.place[k], v) for v in [c.low[k], c.high[k]]]
+                        if !inside(ends[0], p) || !inside(ends[1], p) { cut += 1 }
+                    }
+                    // An area needs two places, but one alone shouldn't vanish.
+                    if c.place.len() == 1 { shapes.push(.Path { points: [points[0], points[1]], width, color }) }
+                } else if c.line.len() == 0 {
                     points.push(points[0])
                     shapes.push(.Path { points: move points, width: 1.5, color })
                 }
@@ -516,7 +555,7 @@ priv fn draw_names(palette: Palette, m: Marks, f: Frame, layer: Layer, constant:
 
 /// Draws words where they don't cover other words. Returns the marks whose words were left out.
 priv fn draw_words(
-    palette: Palette, m: Marks, f: Frame, sizes: Sizes, layer: Layer, flat: bool, constant: Option<u32>, own_color: bool, reach: Option<(f64, f64)>, on_tiles: bool, tight: f64
+    palette: Palette, m: Marks, f: Frame, sizes: Sizes, layer: Layer, flat: bool, constant: Option<u32>, own_color: bool, reach: Option<(f64, f64)>, on_tiles: bool, tight: f64, under: Option<(Option<u32>, f64)>, on_paper: bool, mut faint: Vec<bool>
     mut boxes: Vec<Panel>, mut shapes: Vec<Shape>
 ) -> Vec<u64> {
     let size = layer.set.size ?? TICK
@@ -527,16 +566,26 @@ priv fn draw_words(
         if m.words[i] == "" { continue }
         let wide = font.text_width(m.words[i], size, .Regular)
         let color = constant ?? if own_color { f.look.legible(palette.of(m.color[i])) } else { f.look.ink }
+        // The color behind words inside a bar or a tile.
+        let behind = f.look.paper
+        if under is .Some((fill, opacity)) { behind = toward(f.look.paper, fill ?? palette.of(if m.color.len() > 0 { m.color[i] } else { std.f64.NAN }), opacity) }
+        let inside = false
         // Centers to try, best first.
         let spots: Vec<(f64, f64)> = []
         if m.to.len() > 0 {
             let (x0, y0, x1, y1) = bar_box(m, i, f, flat, tight)
+            if m.past.len() > 0 && !m.past[i].is_nan() {
+                // Words that go past the end of a bar also go past a range on it.
+                let (px, py) = if flat { f.at(m.panel_of(i), m.past[i], m.lo[i]) } else { f.at(m.panel_of(i), m.lo[i], m.past[i]) }
+                if flat && layer.set.side is .None | .Some(.Right) | .Some(.Left) { x0 = x0.min(px); x1 = x1.max(px) }
+                if !flat && layer.set.side is .None | .Some(.Above) | .Some(.Below) { y0 = y0.min(py); y1 = y1.max(py) }
+            }
             let within = layer.set.side is .None && (layer.position is .Some(.Fill) || (layer.position is .Some(.Stack) && m.split_bars))
             if within {
                 if x1 - x0 < wide + 4.0 || y1 - y0 < tall + 4.0 { unsaid.push(i); continue }
                 spots.push(((x0 + x1) / 2.0, (y0 + y1) / 2.0))
-                if constant is .None && !own_color { color = f.look.ink_on(palette.of(m.color[i])) }
-            } else if layer.set.side is .Some(side) { spots.push(beside(side, x0, y0, x1, y1, wide, tall)) }
+                inside = true
+            } else if layer.set.side is .Some(side) { inside = side is .Center && under is .Some(_) && x1 - x0 >= wide && y1 - y0 >= tall; spots.push(beside(side, x0, y0, x1, y1, wide, tall)) }
             // Above a lying box there is more room than between its median and its end.
             else if flat && m.from[i] == m.to[i] && m.to[i] != 0.0 && !m.split_bars { spots.push(beside(.Above, x0, y0, x1, y1, wide, tall)) }
             else if flat { spots.push((if m.to[i] >= 0.0 { x1 + 6.0 + wide / 2.0 } else { x0 - 6.0 - wide / 2.0 }, (y0 + y1) / 2.0)) }
@@ -545,12 +594,14 @@ priv fn draw_words(
             else { spots.push(((x0 + x1) / 2.0, if m.to[i] >= 0.0 { y0 - 5.0 - tall / 2.0 } else { y1 + 5.0 + tall / 2.0 })) }
         } else {
             if m.x[i].is_nan() || m.y[i].is_nan() || !f.x.contains(m.x[i]) || !f.y.contains(m.y[i]) { unsaid.push(i); continue }
-            let (x, y) = f.at(m.panel_of(i), m.x[i], m.y[i])
+            let pull = if layer.position is .Some(.Dodge) { tight } else { 1.0 }
+            let (x, y) = f.at(m.panel_of(i), if f.x.kind is .Category { nearer(m.x[i], pull) } else { m.x[i] }, if f.y.kind is .Category { nearer(m.y[i], pull) } else { m.y[i] })
             let (across, down) = if m.size.len() > 0 && !m.size[i].is_nan() { let r = sizes.radius(m.size[i]); (r, r) } else { reach ?? (0.0, 0.0) }
-            if on_tiles && constant is .None { color = f.look.ink_on(palette.of(m.color[i])) }
+            inside = on_tiles
             let sides: Vec<WordSide> = if layer.set.side is .Some(side) { [side] } else if reach is .None { [.Center] } else if across > down { [.Right, .Left, .Above, .Below] } else { [.Above, .Below, .Right, .Left] }
             for side in sides { spots.push(beside(side, x - across, y - down, x + across, y + down, wide, tall)) }
         }
+        if inside && constant is .None && !own_color { color = f.look.ink_on(behind) }
         let found: Option<Panel> = for (x, y) in spots {
             let spot = Panel { x: x - wide / 2.0, y: y - tall / 2.0, w: wide, h: tall }
             let on_page = spot.x >= 2.0 && spot.x + wide <= f.width - 2.0 && spot.y >= 2.0 && spot.y + tall <= f.height - 2.0
@@ -558,11 +609,20 @@ priv fn draw_words(
         } else { .None }
         if found is .Some(spot) {
             boxes.push(spot)
+            if constant is .Some(c) && (inside || on_paper) && contrast(c, behind_or(inside, behind, f.look.paper)) < (if inside { READABLE_INSIDE } else { LEAST_CONTRAST }) { faint.push(inside) }
             shapes.push(.Text { x: spot.x + wide / 2.0, y: spot.y + tall, text: m.words[i].clone(), size, weight: .Regular, align: .Middle, angle: 0.0, color: faded(color, opacity) })
         } else { unsaid.push(i) }
     }
     unsaid
 }
+
+/// A place beside a name, moved closer to the name's middle.
+priv fn nearer(at: f64, tight: f64) -> f64 { at.round() + (at - at.round()) * tight }
+
+/// Chosen colors with less contrast than this are hard to read inside a bar or a tile.
+priv const READABLE_INSIDE: f64 = 3.0
+
+priv fn behind_or(inside: bool, behind: u32, paper: u32) -> u32 { if inside { behind } else { paper } }
 
 priv fn touching(a: Panel, b: Panel) -> bool {
     a.x < b.x + b.w + 3.0 && b.x < a.x + a.w + 3.0 && a.y < b.y + b.h + 2.0 && b.y < a.y + a.h + 2.0

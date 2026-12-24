@@ -1,0 +1,22 @@
+{
+  "data": "penguins.csv",
+  "query": "SELECT * FROM data WHERE sex IS NOT NULL",
+  "aes": {
+    "x": "species",
+    "y": "body_mass_g",
+    "color": "sex"
+  },
+  "layers": [
+    {
+      "geom": "range"
+    },
+    {
+      "geom": "point",
+      "stat": "mean"
+    }
+  ],
+  "labels": {
+    "title": "Males are heavier in every species",
+    "caption": "Dots are means. Lines are their 95% confidence intervals."
+  }
+}

@@ -62,6 +62,8 @@ pub struct DrawArgs {
     @cli.Command(value_name: "COLUMN", help: "Column that sets the color") pub color: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Number column that sets the point size") pub size: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column with the words for text") pub label: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column with the low end of a range") pub low: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column with the high end of a range") pub high: Option<str>
     @cli.Command(help: "What to draw", default: "point") pub geom: bplot.Geom
     @cli.Command(help: "What to work out from the rows first") pub stat: Option<bplot.Stat>
     @cli.Command(help: "What to do with marks in the same place") pub position: Option<bplot.Position>
@@ -156,7 +158,7 @@ priv fn is_spec(file: str) -> bool { file == "-" || file.ends_with(".json") }
 
 priv fn spec_from(d: DrawArgs) -> bplot.Spec {
     let spec = bplot.Spec.new(d.file)
-    spec.aes = bplot.Aes { x: d.x.clone(), y: d.y.clone(), color: d.color.clone(), size: d.size.clone(), label: d.label.clone() }
+    spec.aes = bplot.Aes { x: d.x.clone(), y: d.y.clone(), color: d.color.clone(), size: d.size.clone(), label: d.label.clone(), low: d.low.clone(), high: d.high.clone() }
     let layer = bplot.Layer.new(d.geom)
     if d.stat is .Some(_) { layer.stat = d.stat }
     layer.position = d.position

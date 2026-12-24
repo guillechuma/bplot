@@ -66,6 +66,8 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("size", .Column, "Number column for the area of points")
             key("group", .Column, "Column that splits lines without coloring them")
             key("label", .Column, "Column with the words for `text`")
+            key("low", .Column, "Column with the low end of each `range`")
+            key("high", .Column, "Column with the high end of each `range`")
         ]
         "layer" => [
             Key { required: true, ..key("geom", .Names { names: cli.Value.choices<Geom>() }, "The kind of mark") }

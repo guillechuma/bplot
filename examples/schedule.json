@@ -1,0 +1,23 @@
+{
+  "data": "plan.csv",
+  "aes": {
+    "y": "task",
+    "low": "start",
+    "high": "end",
+    "color": "team"
+  },
+  "layers": [
+    {
+      "geom": "range",
+      "set": {
+        "size": 14
+      }
+    }
+  ],
+  "labels": {
+    "title": "Testing ends in the middle of May",
+    "x": "",
+    "y": ""
+  },
+  "legend": "top"
+}

@@ -59,6 +59,18 @@ pub struct Spread {
     @std.Json(omit_empty) pub all: Option<Vec<f64>> = .None
 }
 
+/// A mean and where the true one probably is, with 95% confidence.
+@derive(Eq, Show, std.Json)
+pub struct MeanRange {
+    @std.Json(omit_empty) pub panel: str = ""
+    pub at: str
+    @std.Json(omit_empty) pub color: str = ""
+    pub rows: u64
+    pub mean: f64
+    pub low: f64
+    pub high: f64
+}
+
 /// A straight trend.
 @derive(Eq, Show, std.Json)
 pub struct Fit {
@@ -85,6 +97,7 @@ pub struct LayerReport {
     @std.Json(omit_empty) pub values: Vec<Worked>
     @std.Json(omit_empty) pub spreads: Vec<Spread>
     @std.Json(omit_empty) pub fits: Vec<Fit>
+    @std.Json(omit_empty) pub ranges: Vec<MeanRange>
     /// Values left out of these lists to keep them short.
     @std.Json(omit_empty) pub more: Option<u64> = .None
 }

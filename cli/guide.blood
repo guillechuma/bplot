@@ -62,7 +62,10 @@ Add `--spec` to print the JSON those flags stand for.
 | How a number is spread for each name | `box`, or `density` for violins, with the names on `x` or `y` |
 | A number for each name, every row | `point` with the names on `x` or `y` |
 | The median or mean of each name, over its rows | `dash` after `point`, with `"stat": "median"` |
-| A period or a range | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
+| How sure a mean or a share is (error bars) | `range` after `bar`, or before `point`, with `"stat": "mean"` in the other layer |
+| A range you already have, or a schedule | `range` with `aes.low` and `aes.high`, and names or `x` for its place |
+| The same around a line, as a shaded area | `range` before `line` |
+| A period or a stretch of an axis | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
 | A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}` |
 | Values on bars or tiles, or the medians of boxes | `text` after them, with nothing else |
 | Totals of stacked bars | `text` after `bar`, with `"stat": "sum", "set": {"color": "ink"}` |
@@ -79,7 +82,7 @@ Add `--spec` to print the JSON those flags stand for.
   sets a constant color ignores `aes.color`, so it isn't split.
 - **Bars** stack by default. `"position": "dodge"` puts them side by side. They always start at zero.
 - **Words** go past the end of a bar, or above a point. `aes.label` changes the words, not the place.
-  Rows with an empty label get none. To choose the place, set `side` to `above`, `below`, `left`, `right` or `center`.
+  Rows with an empty label get none. Labels that are the same along a whole line go to its end. To choose the place, set `side` to `above`, `below`, `left`, `right` or `center`.
 - **Two sides**, as in a population pyramid: make one side negative in `query`, and add
   `"scales": {"x": {"signs": false}}` to hide the minus signs.
 - **Boxes** hold the middle half of the values, with a line at the median. The whiskers reach the last value
@@ -96,6 +99,10 @@ Add `--spec` to print the JSON those flags stand for.
   of the points. It has no band, and the report lists five places on it.
   On a log axis the line is straight on the page. For one trend over all colors, give
   it a constant color: `{"geom": "trend", "set": {"color": "ink"}}`.
+- **Ranges** without `low` and `high` hold the true mean with 95% confidence, worked out from the rows. For a
+  column of 0 and 1 they hold the true share. They say how sure the mean is, not how spread the rows are, so say
+  what they are in a caption. The report's `ranges` has the numbers. With `color`, ranges and the points or bars
+  they belong to go side by side.
 - **Durations** such as `5:30` or `1:06:28` are read as they are, and `set`, `domain` and `ticks` take them too.
   For seconds, for example from a `query`, use `"fields": {"time": "duration"}`. `bin_width` and the
   numbers in the report are in seconds.
@@ -107,7 +114,7 @@ Add `--spec` to print the JSON those flags stand for.
   first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
   On `y`, the first name is at the top.
 - **Meanings** are guessed from names and values, and listed under `guesses`. Correct them in `fields`:
-  `{"zip": "category", "load": "fraction"}`. `delta` centers colors on zero. `rank` puts 1 at the top.
+  `{"zip": "category", "load": "fraction"}`. `fraction` shows 0.15 as 15%. `delta` centers colors on zero. `rank` puts 1 at the top.
   A date column marked `month` or `weekday` is grouped by it, with all years together.
 - **Units:** `{"mass": {"type": "number", "unit": "kg"}}` adds the unit to the axis title. A title you
   write in `labels` is used as it is.
@@ -143,6 +150,7 @@ the table `data`. To use several, name them:
   UNION ALL SELECT gene, 'after', after FROM data`.
 - For one value per month of each year, use `strftime('%Y-%m', day)`. For the hour, `strftime('%H', time)`.
 - Name worked-out columns with `AS`. Put names with spaces, or that are SQL words, in double quotes.
+- `printf('%.1f', x)`, `sqrt(x)` and window functions work, such as `sum(n) OVER (ORDER BY day)` for a running total.
 - Leave plain sums, means and counts to `stat`. It knows about colors and stacking.
 - Not supported: `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`.
 
@@ -156,7 +164,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 24] = [
+pub const RECIPES: [Recipe; 26] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -271,6 +279,20 @@ pub const RECIPES: [Recipe; 24] = [
     {"geom": "point", "set": {"opacity": 0.5}},
     {"geom": "dash", "stat": "median", "set": {"color": "ink"}}
   ]
+}"## }
+    Recipe { name: "ranges", about: "Means with their 95% confidence ranges, side by side", spec: r##"{
+  "data": "penguins.csv",
+  "query": "SELECT * FROM data WHERE sex IS NOT NULL",
+  "aes": {"x": "species", "y": "body_mass_g", "color": "sex"},
+  "layers": [{"geom": "range"}, {"geom": "point", "stat": "mean"}],
+  "labels": {"title": "Males are heavier in every species", "caption": "Dots are means. Lines are their 95% confidence intervals."}
+}"## }
+    Recipe { name: "schedule", about: "From a start to an end for each name", spec: r##"{
+  "data": "plan.csv",
+  "aes": {"y": "task", "low": "start", "high": "end", "color": "team"},
+  "layers": [{"geom": "range", "set": {"size": 14}}],
+  "labels": {"title": "Testing ends in the middle of May", "x": "", "y": ""},
+  "legend": "top"
 }"## }
     Recipe { name: "pyramid", about: "Two sides, without minus signs", spec: r##"{
   "data": "penguins.csv",

@@ -95,6 +95,8 @@ pub struct Column {
     pub unreadable: u64
     /// Names in the data that the given levels leave out.
     pub strays: Vec<str>
+    /// Numbers as the data writes them, when a label column has them ready to show, like `+3.9`.
+    pub written: Vec<str>
 }
 
 /// The smallest and largest values in `rows`.
@@ -124,7 +126,7 @@ pub fn Table.column(t: Table, at: u64, field: Field) -> Column {
     let column = Column {
         name, meaning, guessed: field.meaning is .None && field.levels.len() == 0
         unit: if field.unit == "" && meaning is .Number { unit_in_name(t.names[at]) } else { field.unit.clone() }
-        values: Vec.with_capacity<f64>(t.rows), levels: field.levels.clone(), missing: 0, unreadable: 0, strays: []
+        values: Vec.with_capacity<f64>(t.rows), levels: field.levels.clone(), missing: 0, unreadable: 0, strays: [], written: []
     }
     match meaning {
         .Number | .Count | .Fraction | .Percent | .Delta | .Year | .Rank => read_cells(mut column, t, at, { cell => read_number(cell) })

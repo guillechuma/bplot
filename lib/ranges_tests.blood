@@ -1,0 +1,137 @@
+namespace bplot
+
+priv const RATES: str = "shop,kind,sold,visits,low,high\nA,new,1,10,8,12\nA,old,0,14,11,19\nB,new,1,22,20,25\nB,old,1,30,24,31\nA,new,0,12,9,13\nA,old,1,15,12,18\nB,new,0,21,19,26\nB,old,1,33,30,36\n"
+
+priv fn rates(rest: str) -> Plot fails { Problems } { plot_of("{\"data\":\"d\",$rest}", RATES)? }
+
+priv fn refused(rest: str) -> str { try { let _ = rates(rest)?; "" } catch { Problems { list } => "${list[0].code} ${list[0].at}" } }
+
+/// How many times these exact words are in the picture.
+priv fn times(p: Plot, words: str) -> u64 {
+    let n: u64 = 0
+    for s in p.scene.shapes { if s is .Text { text, .. } { if text == words { n += 1 } } }
+    n
+}
+
+/// Where upright lines of a width are.
+priv fn upright(p: Plot, width: f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for s in p.scene.shapes { if s is .Line { x1, x2, width: w, .. } { if x1 == x2 && w == width { out.push(x1) } } }
+    out
+}
+
+test "ranges of means and shares match known answers" {
+    let (mean, low, high) = mean_range([1.0, 2.0, 3.0, 4.0, 5.0])
+    assert mean == 3.0 && (low - 1.036757).abs() < 0.0001 && (high - 4.963243).abs() < 0.0001
+    let sold: Vec<f64> = [if i < 8 { 1.0 } else { 0.0 } for i in 0..10]
+    let (share, from, to) = mean_range(sold)
+    assert share == 0.8 && (from - 0.490162).abs() < 0.00001 && (to - 0.943318).abs() < 0.00001
+    let all = mean_range([1.0, 1.0, 1.0])
+    assert all.1 > 0.4 && all.1 < 0.5 && all.2 == 1.0
+    assert mean_range([4.0]).1.is_nan()
+}
+
+test "a range of a mean is around it, and moves along with the values" (seed: u64, mut random: std.Tape) {
+    let n = 2 + random.pick(30)
+    let values: Vec<f64> = [random.pick(1000).to_f64() / 10.0 + 2.0 for _ in 0..n]
+    let (mean, low, high) = mean_range(values)
+    assert low <= mean && mean <= high && ((mean - low) - (high - mean)).abs() < 0.000001
+    let higher: Vec<f64> = [v + 100.0 for v in values]
+    let moved = mean_range(higher)
+    assert (moved.1 - low - 100.0).abs() < 0.000001 && (moved.2 - high - 100.0).abs() < 0.000001
+    let answers: Vec<f64> = [if random.bool() { 1.0 } else { 0.0 } for _ in 0..n]
+    let share = mean_range(answers)
+    assert 0.0 <= share.1 && share.1 <= share.0 + 0.000001 && share.0 <= share.2 + 0.000001 && share.2 <= 1.0
+}
+
+test "ranges go through the points and the bars they belong to" (seed: u64, mut random: std.Tape) {
+    let rows = "g,k,v\n"
+    let (groups, kinds) = (1 + random.pick(5), 1 + random.pick(4))
+    for g in 0..groups { for k in 0..kinds { if k == 0 || random.pick(5) > 0 { for _ in 0..2 + random.pick(3) { rows = "${rows}g$g,k$k,${random.pick(100)}\n" } } } }
+    let spec = r#""data":"d","aes":{"x":"g","y":"v","color":"k"}"#
+    let points = plot_of("{$spec,\"layers\":[{\"geom\":\"range\"},{\"geom\":\"point\",\"stat\":\"mean\"}]}", rows)?
+    let middles = upright(points, 2.0)
+    let circles: Vec<f64> = []
+    for s in points.scene.shapes { if s is .Circle { x, edge, .. } { if edge > 0.0 { circles.push(x) } } }
+    assert middles.len() == circles.len()
+    for i in 0..circles.len() { assert (middles[i] - circles[i]).abs() < 0.001 }
+    let bars = plot_of("{$spec,\"legend\":\"none\",\"layers\":[{\"geom\":\"bar\",\"stat\":\"mean\",\"set\":{\"opacity\":0.5}},{\"geom\":\"range\"}]}", rows)?
+    let sides: Vec<(f64, f64)> = []
+    for s in bars.scene.shapes { if s is .Rect { x, w, .. } { sides.push((x, x + w)) } }
+    for at in upright(bars, 2.0) {
+        // A bar with a mean of zero has no height, so it isn't there to compare with.
+        let found = for s in sides { if (at - (s.0 + s.1) / 2.0).abs() < 0.01 { break true } } else { false }
+        assert found || bars.report.layers[0].values.len() > sides.len()
+    }
+}
+
+test "a range takes its ends from columns" {
+    let p = rates(r#""aes":{"x":"visits","y":"sold","low":"low","high":"high"},"layers":[{"geom":"range"}]"#)?
+    assert p.resolved.labels.y == .Some("Low to high") && p.report.layers[0].marks == 8 && p.report.layers[0].stat is .Identity
+    let shaded = rates(r#""aes":{"x":"visits","y":"visits","low":"low","high":"high"},"layers":[{"geom":"range"},{"geom":"line"}]"#)?
+    assert shaded.resolved.labels.y == .Some("Visits")
+    let areas: u64 = 0
+    for s in shaded.scene.shapes { if s is .Area { .. } { areas += 1 } }
+    assert areas == 1
+    let cut = rates(r#""aes":{"x":"visits","low":"low","high":"high"},"scales":{"y":{"domain":[10,30]}},"layers":[{"geom":"range"}]"#)?
+    assert [w.code.clone() for w in cut.report.warnings] == ["outside_domain"]
+}
+
+test "ranges that would mislead are refused" {
+    assert refused(r#""aes":{"x":"shop","y":"visits","color":"kind"},"layers":[{"geom":"bar","stat":"sum"},{"geom":"range"}]"#) == "not_for_geom layers[1].geom"
+    assert refused(r#""aes":{"x":"shop","y":"visits","low":"low"},"layers":[{"geom":"range"}]"#) == "missing_key layers[0].aes.high"
+    assert refused(r#""aes":{"x":"visits","low":"shop","high":"high"},"layers":[{"geom":"range"}]"#) == "wrong_meaning aes.low"
+    assert refused(r#""aes":{"x":"visits","low":"low","high":"high"},"layers":[{"geom":"range","stat":"mean"}]"#) == "not_for_stat layers[0].stat"
+    assert refused(r#""aes":{"x":"shop","y":"visits","low":"low","high":"high","color":"kind"},"layers":[{"geom":"range"},{"geom":"point","stat":"mean"}]"#) == "several_rows_per_mark layers[0]"
+    assert refused(r#""aes":{"x":"shop","y":"visits","low":"low","high":"high"},"layers":[{"geom":"point"}]"#) == "unused_channel aes.low"
+    assert refused(r#""aes":{"x":"visits","y":"sold"},"layers":[{"geom":"range"}]"#) == "too_few_rows layers[0]"
+}
+
+test "words stay clear of ranges and targets, and the longest bar keeps its label" {
+    let p = rates(r#""aes":{"y":"shop","x":"visits"},"layers":[{"geom":"bar","stat":"mean"},{"geom":"range"},{"geom":"text"}]"#)?
+    assert p.report.warnings.len() == 0
+    let ends: Vec<f64> = []
+    for s in p.scene.shapes { if s is .Line { x1, x2, y1, y2, width, .. } { if y1 == y2 && width == 2.0 { ends.push(x1.max(x2)) } } }
+    let words: Vec<f64> = []
+    for s in p.scene.shapes { if s is .Text { x, text, align, size, .. } { if text is "12.8" | "26.5" && align is .Middle { words.push(x - font.text_width(text, size, .Regular) / 2.0) } } }
+    assert ends.len() == 2 && words.len() == 2 && words[0] > ends[0] && words[1] > ends[1]
+    let long = r#""aes":{"y":"item","x":"n","label":"words"},"layers":[{"geom":"bar"},{"geom":"text"}]"#
+    let q = plot_of("{\"data\":\"d\",$long}", "item,n,words\na,10,ten of a kind that is long\nb,200,two hundred of a kind that is long\n")?
+    assert q.report.warnings.len() == 0
+}
+
+test "a color for each name doesn't push words into bars" {
+    let data = "item,n,state\na,10,over\nb,20,under\nc,30,over\n"
+    let p = plot_of(r#"{"data":"d","aes":{"y":"item","x":"n"},"layers":[{"geom":"bar","aes":{"color":"state"}},{"geom":"text","set":{"color":"ink"}}]}"#, data)?
+    assert p.report.warnings.len() == 0
+    let ends: Vec<f64> = []
+    for s in p.scene.shapes { if s is .Rect { x, w, h, .. } { if h > 12.0 { ends.push(x + w) } } }
+    let words: Vec<f64> = []
+    for s in p.scene.shapes { if s is .Text { x, align, text, .. } { if align is .Middle && text is "10" | "20" | "30" { words.push(x) } } }
+    assert ends.len() == 3 && [w for w in words if w > ends[0]].len() >= 3
+}
+
+test "chosen colors that can't be read on bars are reported" {
+    let on = r#""aes":{"x":"shop","color":"kind"},"layers":[{"geom":"bar"},{"geom":"text","set":{"color":"ink","side":"center"}}]"#
+    let p = rates(on)?
+    assert p.report.warnings.len() == 1 && p.report.warnings[0].code == "low_contrast" && p.report.warnings[0].message.contains("on the bars")
+}
+
+test "one label for each line goes to its end" {
+    let data = "day,n,city,words,note\n1,5,Oslo,Oslo: 9,\n2,9,Oslo,Oslo: 9,best\n1,3,Lima,Lima: 4,\n2,4,Lima,Lima: 4,worst\n"
+    let of = r#""data":"d","aes":{"x":"day","y":"n","color":"city"},"layers":[{"geom":"line"},{"geom":"text","aes":{"label":"#
+    let named = plot_of("{$of\"words\"}}]}", data)?
+    assert times(named, "Oslo: 9") == 1 && times(named, "Lima: 4") == 1 && times(named, "City") == 0
+    // Words that don't say the name leave the legend where it is.
+    let best = plot_of("{$of\"note\"}}]}", data)?
+    assert times(best, "best") == 1 && times(best, "City") == 1
+    // Different words along a line stay at their points.
+    assert times(plot_of("{$of\"n\"}}]}", data)?, "City") == 1
+}
+
+test "labels on tiles keep their sign and suit their tile" {
+    let data = "a,b,v,words\nx,p,-60,-6.0\ny,p,60,+6.0\n"
+    let p = plot_of(r#"{"data":"d","fields":{"v":"delta"},"aes":{"x":"a","y":"b","color":"v","label":"words"},"layers":[{"geom":"tile"},{"geom":"text"}]}"#, data)?
+    for s in p.scene.shapes { if s is .Text { text, color, .. } { if text is "+6.0" | "−6.0" { assert color == WHITE } } }
+    assert times(p, "+6.0") == 1 && times(p, "−6.0") == 1
+}
