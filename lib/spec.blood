@@ -764,7 +764,7 @@ priv fn Reader.settings(mut r: Reader, node: std.json.DocNode, at: str) -> Setti
     out.opacity = r.number(node, at, "opacity", 0.0, 1.0)
     out.x = r.place(node, at, "x")
     out.y = r.place(node, at, "y")
-    out.label = r.text(node, at, "label")
+    out.label = one_line(r.text(node, at, "label"))
     out.side = r.choice<WordSide>(node, at, "side")
     out.dashed = r.bool(node, at, "dashed")
     if out.color is .Some(name) { r.color(name, "$at.color") }

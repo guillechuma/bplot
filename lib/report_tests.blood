@@ -59,3 +59,19 @@ test "a title breaks where the spec says, and still wraps" {
     assert words.contains("c d") && p.scene.title == "Sales doubled in the north"
     assert [w.code.clone() for w in p.report.warnings] == []
 }
+
+test "means and medians say how many rows they stand for, and sums don't" {
+    let data = "k,v\na,1\na,3\na,\nb,10\n"
+    let spec = r#"{"data":"d","aes":{"x":"k","y":"v"},"layers":[{"geom":"bar","stat":"STAT"}]}"#
+    let mean = plot_of(spec.replace("STAT", "median"), data)?.report.layers[0].values
+    assert mean[0].rows == .Some(2) && mean[1].rows == .Some(1)
+    assert plot_of(spec.replace("STAT", "sum"), data)?.report.layers[0].values[0].rows is .None
+}
+
+test "words outside titles stay on one line, and points with shapes aren't told to shrink" {
+    let note = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point"},{"geom":"text","set":{"x":1,"y":1,"label":"two\nlines"}}]}"#, "x,y\n1,1\n2,2\n")?
+    assert texts_in(note).contains("two lines") && note.report.warnings.len() == 0
+    let same = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y","shape":"k"},"layers":[{"geom":"point"}]}"#, "x,y,k\n1,1,a\n1,1,b\n1,1,a\n2,2,b\n")?
+    let advice = [w.suggest.clone() for w in same.report.warnings if w.code == "overplotting"]
+    assert advice.len() == 1 && !advice[0].contains("size")
+}

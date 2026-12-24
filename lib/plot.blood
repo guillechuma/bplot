@@ -67,7 +67,7 @@ priv fn missing_characters(scene: Scene) -> str {
             for c in text.chars() {
                 if font.find_glyph(c) is .Some(_) || out.len() == 10 { continue }
                 let one = ""
-                std.text.push_char(mut one, c)
+                if c == '\n' { one = "line breaks" } else { std.text.push_char(mut one, c) }
                 if !out.contains(one) { out.push(move one) }
             }
         }
@@ -807,7 +807,7 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64) -> LayerReport {
     for k in some {
         let at = place_name(b, u, m, k)
         let color = if u.color is .Some(_) { color_name(b, u, m.color[k]) } else { "" }
-        out.values.push(Worked { panel: panel_name(b.grid, m.panel_of(k)), at: at.clone(), color: if color == at { "" } else { color }, shape: if u.shape is .Some(s) && u.shape != u.color { label_of(b.columns[s], m.shape[k]) } else { "" }, value: significant(if shares { m.to[k] - m.from[k] } else { values[k] }) })
+        out.values.push(Worked { panel: panel_name(b.grid, m.panel_of(k)), at: at.clone(), color: if color == at { "" } else { color }, shape: if u.shape is .Some(s) && u.shape != u.color { label_of(b.columns[s], m.shape[k]) } else { "" }, value: significant(if shares { m.to[k] - m.from[k] } else { values[k] }), rows: if stat is .Mean | .Median && m.count.len() == values.len() { .Some(m.count[k]) } else { .None } })
     }
     out.listed = listed
     let all = [k for k in 0..values.len() if !values[k].is_nan() && !(values[k] == 0.0 && stat is .Bin)].len()
@@ -852,6 +852,9 @@ priv fn significant(x: f64) -> f64 {
     std.num.parse_f64(std.text.fmt_f64_fixed(x, digits.max(0.0).to_u64())) ?? x
 }
 
+/// Whether points have shapes, which nobody can tell apart when they are small.
+priv fn has_shapes(b: Bound, layer: Layer, i: u64) -> bool { b.layers[i].shape is .Some(_) || layer.set.shape is .Some(_) }
+
 priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, mut warnings: Vec<Problem>) {
     let layer = spec.layers[i].clone()
     let at = "layers[$i]"
@@ -859,7 +862,7 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         warnings.push(Problem {
             code: "overplotting", at: at.clone()
             message: "${(placed.hidden[i] * 100.0).round()}% of points have their center under another point"
-            suggest: if m.len() > 5000 && !(b.x.holds is .Names) && !(b.y.holds is .Names) { "use `tile` without a color, which counts the points in each place" } else { "set `opacity` to 0.3 or `size` to 3 in the layer's `set`" }
+            suggest: if m.len() > 5000 && !(b.x.holds is .Names) && !(b.y.holds is .Names) { "use `tile` without a color, which counts the points in each place" } else if has_shapes(b, layer, i) { "set `opacity` to 0.3 in the layer's `set`, or split the plot with `facet`" } else { "set `opacity` to 0.3 or `size` to 3 in the layer's `set`" }
         })
     }
     if layer.geom is .Line && layer.stat is .Some(.Identity) {

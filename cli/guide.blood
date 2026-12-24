@@ -173,7 +173,8 @@ priv const STYLE: str = """
   have `25/12/2024`, and semicolons with decimal commas. `describe` says how it read them, and a `query`
   gets the dates year first and the numbers with points.
 - **Titles**, subtitles and captions go on up to three lines. Write `\\n` to choose where a line ends:
-  `"title": "Sales doubled\\nin the north"`. Margins and ticks are handled for you. Leave out `size` unless asked.
+  `"title": "Sales doubled\\nin the north"`. Other words stay on one line. Margins and ticks are
+  handled for you. Leave out `size` unless asked.
   A PNG has twice as many pixels as `size`, so that it looks sharp. For labels at
   chosen places, use `"scales": {"x": {"ticks": [0, 2, 4, 8, 12]}}`. An empty title, `"x": ""`, leaves no space.
 - bplot plots tidy data: one row for each thing, one column for each kind of value. Join, filter and
@@ -289,6 +290,7 @@ to get the report with the image. Piping either command also selects JSON.
 3. Check `layers` for the statistics used. A bar summing many rows is one mark, not one row.
    `values` and `ranges` have the numbers behind bars, lines and means, so quote those instead of reading them off
    the image. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
+   `rows` is how many rows a mean or median stands for.
    `same_values_as` is the position in `layers` of the layer that lists the same numbers.
 4. Read `warnings` and `notes` when present. For `hidden_words`, try `bplot edit plot.json size=wide -w`
    and redraw. Inspect the image too: a successful command can still leave labels out.
@@ -631,7 +633,7 @@ priv fn keys_text() -> str {
     }
     parts.push("## What goes with what\n\n| Geom | `aes` | `set` | `stat` | `position` |\n|---|---|---|---|---|")
     let rows: Vec<str> = []
-    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile), ("dash", .Dash), ("band", .Band), ("box", .Box), ("density", .Density), ("trend", .Trend)] {
+    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile), ("dash", .Dash), ("band", .Band), ("box", .Box), ("density", .Density), ("trend", .Trend), ("range", .Range)] {
         let stats: Vec<str> = [bplot.name_of(s) for s in geom.stats()]
         let positions: Vec<str> = [bplot.name_of(p) for p in geom.positions()]
         rows.push("| `$name` | ${bplot.listed(geom.channels())} | ${bplot.listed(geom.settings())} | ${bplot.listed(stats)} | ${bplot.listed(positions)} |")

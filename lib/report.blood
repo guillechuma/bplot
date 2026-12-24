@@ -49,6 +49,8 @@ pub struct Worked {
     /// When it stands for something else than the color.
     @std.Json(omit_empty) pub shape: str = ""
     pub value: f64
+    /// How many rows a mean or median stands for.
+    @std.Json(omit_empty) pub rows: Option<u64> = .None
 }
 
 /// How the values of one box, density or violin are spread.

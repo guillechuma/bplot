@@ -184,7 +184,7 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
         spec.theme = .Str { value: if theme.ends_with(".json") && base != "" { std.path.resolve(theme) ?? theme.clone() } else { theme.clone() } }
     }
     if d.legend is .Some(place) { spec.legend = place }
-    if d.title is .Some(title) { spec.labels.title = title.clone() }
+    if d.title is .Some(title) { spec.labels.title = with_breaks(title) }
     if d.save_spec is .Some(path) {
         if d.spec || !path.ends_with(".json") {
             fail only(bplot.Problem { code: "bad_save_spec", at: "--save-spec", message: "use a .json path and omit --spec, which only prints" })

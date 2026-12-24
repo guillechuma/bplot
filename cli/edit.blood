@@ -33,13 +33,16 @@ priv fn with_changes(spec: str, changes: Vec<str>, texts: Vec<str>) -> str fails
         let text = change[split + 1..change.len()].clone()
         // Text doesn't need quotes. No value at all removes the key.
         // `''` is how a shell writes empty text, and nobody wants it as a title.
-        let words = std.json.Value.Str { value: if text == "''" { "" } else { text.clone() } }
+        let words = std.json.Value.Str { value: if text == "''" { "" } else if path.starts_with("labels.") { with_breaks(text) } else { text.clone() } }
         let written = if texts.contains(path) { words } else { std.json.Value.parse(text) ?? words }
         let value: Option<str> = if text == "" { .None } else { .Some(std.json.encode(written)) }
         now = std.json.Value.parse(changed(.Some(now), steps_of(path)?, 0, value, path)?) ?? return spec.clone()
     }
     std.json.encode_pretty(now)
 }
+
+/// A shell passes `\n` on as two characters, but in a title it can only mean a new line.
+priv fn with_breaks(text: str) -> str { text.replace("\\n", "\n") }
 
 priv fn steps_of(path: str) -> Vec<Step> fails { bplot.Problems } {
     let steps: Vec<Step> = []

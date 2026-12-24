@@ -227,6 +227,16 @@ priv fn after(changes: Vec<str>) -> str {
     try { std.json.encode(std.json.Value.parse(edited(SPEC, changes)?) ?? return "bad") } catch { bplot.Problems { list } => list[0].code.clone() }
 }
 
+test "edit makes line breaks in titles, but leaves queries alone" {
+    let out = after(["labels.title=Up\\nand down", "query=SELECT '\\n' AS x FROM data"])
+    assert out.contains("\"title\":\"Up\\nand down\"") && out.contains("'\\\\n' AS x")
+}
+
+test "the table of what goes with what has every geom" {
+    let keys = keys_text()
+    for name in cli.Value.choices<bplot.Geom>() { assert keys.contains("\n| `$name` | ") || name == "histogram" }
+}
+
 test "edit changes one thing and keeps the rest" {
     assert after(["legend=top"]) == r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}],"legend":"top"}"#
     assert after(["labels.title=Two words = one", "layers[0].set.size=3"]) == r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point","set":{"size":3}}],"labels":{"title":"Two words = one"}}"#
