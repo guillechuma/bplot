@@ -177,6 +177,7 @@ bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color s
 
 Adding `--spec` prints the JSON instead of drawing. Adding `--save-spec plot.json` draws the chart
 and writes a reusable spec, with each data path relative to the spec's folder.
+It replaces an existing file only if that file is a valid spec.
 
 Reports and errors are readable text in a terminal and JSON when piped or with `--json`. Exit codes:
 `0` drawn, `1` problem in the spec or data, `2` wrong command-line use.

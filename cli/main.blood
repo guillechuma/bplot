@@ -6,7 +6,7 @@ priv const VERSION: str = "0.1.0"
 /// Draw good-looking plots from a CSV file and a short JSON spec.
 @derive(cli.Command)
 @cli.Command(name: "bplot", after_help: """
-Agents: run `bplot guide` first.
+Agents: run `bplot guide quick` first.
 
 Examples (from the repository root):
   bplot describe examples/penguins.csv
@@ -46,7 +46,7 @@ pub enum Bplot {
         @cli.Command(short: "w", help: "Write the file instead of printing the changed spec") write: bool
         @cli.Command(help: "Print JSON") json: bool
     }
-    /// Explain how to use bplot. Agents should read this first.
+    /// Explain how to use bplot. Agents should start with `bplot guide quick`.
     Guide {
         @cli.Command(positional: true, value_name: "TOPIC", help: "Read the full guide (start) or choose a topic", default: "start") topic: Topic
         @cli.Command(help: "Print recipes as JSON") json: bool
@@ -100,8 +100,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
 priv const FIRST_PAGE: str = """
 bplot draws good-looking plots from a CSV or TSV file, as PNG or SVG.
 
-  bplot guide              full guide. Agents: read this first
-  bplot guide quick        first plot, editing and saving a spec
+  bplot guide quick        first plot, editing and saving a spec. Agents: read this first
+  bplot guide              full guide
   bplot guide recipes      complete specs to copy: bars, lines, heatmaps, error bars, schedules and more
   bplot describe FILE      a file's columns, what they mean, and their values
   bplot draw FILE ...      draw a plot from a JSON spec, or from a CSV file and flags
@@ -196,11 +196,10 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
             code: "drawn_as_picture", message: "${plot.scene.pictured()} marks are one picture inside the SVG, which keeps the file small. Axes, titles and labels are still shapes and text"
         })
     }
-    if d.save_spec is .Some(path) {
-        let saved = portable_spec(spec, base, path)?
-        save(path, std.bytes.of_str("$saved\n"), "--save-spec")?
-    }
+    // The spec is checked before the first write and saved last, so a bad path for either writes nothing.
+    let saved: Option<str> = if d.save_spec is .Some(path) { .Some(portable_spec(spec, base, path)?) } else { .None }
     save(d.output, image, "--output")?
+    if d.save_spec is .Some(path) && saved is .Some(text) { save(path, std.bytes.of_str("$text\n"), "--save-spec")? }
     plot.report.output = d.output.clone()
     if json { std.json.encode(plot.report) } else { report_text(plot.report) }
 }
@@ -211,6 +210,12 @@ priv fn portable_spec(spec: bplot.Spec, base: str, path: str) -> str needs { std
     let folder = std.path.resolve(if parent == "" { "." } else { parent }) ?? fail only(bplot.Problem {
         code: "cannot_write", at: "--save-spec", message: "can't resolve the folder for `$path`", suggest: "create the folder first"
     })
+    if !exists(folder) {
+        fail only(bplot.Problem { code: "cannot_write", at: "--save-spec", message: "the folder for `$path` doesn't exist", suggest: "create the folder first" })
+    }
+    if exists(path) && !holds_spec(path) {
+        fail only(bplot.Problem { code: "not_a_spec", at: "--save-spec", message: "`$path` already exists and isn't a valid bplot spec, so it was left alone", suggest: "choose another name" })
+    }
     let keys = std.buf.new<str>()
     let values = std.buf.new<std.json.Value>()
     for (name, file) in spec.files() {
@@ -224,6 +229,16 @@ priv fn portable_spec(spec: bplot.Spec, base: str, path: str) -> str needs { std
     let saved = spec.clone()
     saved.data = if spec.data.is_object() { .Object { keys: move keys, values: move values } } else { values[0].clone() }
     std.json.encode_pretty(saved)
+}
+
+priv fn exists(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { _ => false } }
+
+/// Whether the file can be read as a spec, so that saving over it can't destroy something else.
+priv fn holds_spec(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = bplot.Spec.parse(std.text.from_utf8_lossy(std.sys.Fs.read(path)?))?
+        true
+    } catch { _ => false }
 }
 
 /// The value of `--query`. An empty one is probably a mistake in a script.

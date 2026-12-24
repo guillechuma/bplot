@@ -46,6 +46,23 @@ test "saved specs find their data from a different folder" {
     }
 }
 
+test "saving a spec replaces only specs, and a failed draw writes nothing" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        std.sys.Fs.write("package.json", std.bytes.of_str(r#"{"name":"mine"}"#))?
+        let (refused, why) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--save-spec", "package.json"])?
+        assert refused == 1 && why.contains("not_a_spec") && !std.sys.Fs.exists("plot.png")?
+        assert std.sys.Fs.read_text("package.json")? == r#"{"name":"mine"}"#
+        let (no_folder, _) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--save-spec", "nope/p.json"])?
+        assert no_folder == 1 && !std.sys.Fs.exists("plot.png")?
+        let (no_image, _) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--save-spec", "p.json", "-o", "nope/p.png"])?
+        assert no_image == 1 && !std.sys.Fs.exists("p.json")?
+        let (first, _) = bplot_with(["draw", "d.csv", "--x", "height", "--y", "mass", "--save-spec", "p.json"])?
+        let (again, _) = bplot_with(["draw", "d.csv", "--x", "mass", "--y", "height", "--save-spec", "p.json"])?
+        assert first == 0 && again == 0 && std.sys.Fs.read_text("p.json")?.contains(r#""x": "mass""#)
+    }
+}
+
 test "problems exit with 1 and say what to do" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
