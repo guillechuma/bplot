@@ -135,3 +135,34 @@ test "labels on tiles keep their sign and suit their tile" {
     for s in p.scene.shapes { if s is .Text { text, color, .. } { if text is "+6.0" | "−6.0" { assert color == WHITE } } }
     assert times(p, "+6.0") == 1 && times(p, "−6.0") == 1
 }
+
+test "numbers after marks for each color aren't mixed" {
+    let of = r#""aes":{"x":"shop","y":"visits","color":"kind"},"layers":["#
+    for marks in [r#"{"geom":"range"},{"geom":"point","stat":"mean"}"#, r#"{"geom":"point","stat":"mean"}"#, r#"{"geom":"line","stat":"mean"}"#, r#"{"geom":"dash","stat":"mean"}"#, r#"{"geom":"bar","stat":"mean","position":"dodge"}"#] {
+        let p = rates("$of$marks,{\"geom\":\"text\",\"stat\":\"mean\"}]")?
+        let last = p.report.layers[p.report.layers.len() - 1].clone()
+        assert last.marks == 4 && last.stat is .Mean
+        // The means of A new, A old, B new and B old.
+        assert times(p, "11") == 1 && times(p, "14.5") == 1 && times(p, "21.5") == 1 && times(p, "31.5") == 1
+    }
+    let short = rates("$of{\"geom\":\"point\",\"stat\":\"mean\"},{\"geom\":\"text\"}]")?
+    assert times(short, "14.5") == 1 && short.report.layers[1].marks == 4
+}
+
+test "words go to the free side of a range beside them" {
+    // The mean of a, p is as high as the range of a, q, which is close to its right.
+    let p = plot_of(r#"{"data":"d","aes":{"x":"g","y":"v","color":"k"},"layers":[{"geom":"range"},{"geom":"point","stat":"mean"},{"geom":"text"}],"size":[420,400]}"#, "g,k,v\na,p,100\na,p,140\na,q,110\na,q,134\nb,p,90\nb,p,121\nb,q,80\nb,q,141\n")?
+    assert p.report.warnings.len() == 0
+    let ranges: Vec<(f64, f64, f64)> = []
+    for s in p.scene.shapes { if s is .Line { x1, x2, y1, y2, width, .. } { if x1 == x2 && width == 2.0 { ranges.push((x1, y1.min(y2), y1.max(y2))) } } }
+    let seen: u64 = 0
+    for s in p.scene.shapes {
+        if s is .Text { text, x, y, size, .. } {
+            if !(text is "120" | "122" | "105.5" | "110.5") || x < ranges[0].0 - 60.0 { continue }
+            seen += 1
+            let half = font.text_width(text, size, .Regular) / 2.0
+            for (at, top, bottom) in ranges { assert at < x - half || at > x + half || y < top || y - size * font.CAP_HEIGHT > bottom }
+        }
+    }
+    assert ranges.len() == 4 && seen >= 4
+}

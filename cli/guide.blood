@@ -64,9 +64,10 @@ Add `--spec` to print the JSON those flags stand for.
 | The median or mean of each name, over its rows | `dash` after `point`, with `"stat": "median"` |
 | How sure a mean or a share is (error bars) | `range` after `bar`, or before `point`, with `"stat": "mean"` in the other layer |
 | A range you already have, or a schedule | `range` with `aes.low` and `aes.high`, and names or `x` for its place |
+| Studies with their intervals (a forest plot) | the same with `y` for the names, then `point` with `aes.x`, and a `rule` at no effect |
 | The same around a line, as a shaded area | `range` before `line` |
 | A period or a stretch of an axis | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
-| A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}` |
+| A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}`, or a date such as `"x": "2025-09-15"` |
 | Values on bars or tiles, or the medians of boxes | `text` after them, with nothing else |
 | Totals of stacked bars | `text` after `bar`, with `"stat": "sum", "set": {"color": "ink"}` |
 | Names on points | `text` after `point`, with `aes.label` |
@@ -110,6 +111,7 @@ Add `--spec` to print the JSON those flags stand for.
   A tile without rows stays empty.
 - **Points beside names** are spread out a little so they don't cover each other, unless the plot has a
   `line`. `"position": "identity"` keeps them in line.
+- **Titles** of the axes and legends are in `labels`: `x`, `y`, `color` and `size`. An empty one is left out.
 - **Order of names:** first appearance, which also decides their colors. `"scales": {"y": {"sort": "descending"}}` puts the largest
   first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
   On `y`, the first name is at the top.
@@ -148,6 +150,8 @@ the table `data`. To use several, name them:
 - Dividing whole numbers drops the rest: `7/2` is 3. Write `7.0/2` or `1.0 * a / b`.
 - To turn columns into rows, stack them: `SELECT gene, 'before' AS stage, before AS level FROM data
   UNION ALL SELECT gene, 'after', after FROM data`.
+- To sort by something else, end with `ORDER BY`: names keep the order they come in.
+- Days between dates are `julianday(b) - julianday(a)`.
 - For one value per month of each year, use `strftime('%Y-%m', day)`. For the hour, `strftime('%H', time)`.
 - Name worked-out columns with `AS`. Put names with spaces, or that are SQL words, in double quotes.
 - `printf('%.1f', x)`, `sqrt(x)` and window functions work, such as `sum(n) OVER (ORDER BY day)` for a running total.

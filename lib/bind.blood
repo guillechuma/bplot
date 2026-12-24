@@ -125,6 +125,10 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
         if spec.layers[i].geom is .Text && spec.layers[i].position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill) && layers[i].color is .None && (!own_stat || spec.layers[i].set.color is .None) {
             for j in 0..i { if spec.layers[j].geom is .Bar || (spec.layers[j].geom is .Point && spec.layers[j].position is .Some(.Dodge)) { layers[i].color = layers[j].color } }
         }
+        // Numbers worked out like the marks before them stand for the same rows, so they are split like them.
+        if spec.layers[i].geom is .Text && layers[i].color is .None && spec.layers[i].set.color is .None && !(spec.layers[i].stat is .Some(.Identity)) {
+            for j in 0..i { if spec.layers[j].geom is .Point | .Line | .Dash && spec.layers[j].stat == spec.layers[i].stat && layers[j].color is .Some(_) { layers[i].color = layers[j].color } }
+        }
         // Ranges on bars have to be split like them, whatever their color.
         if spec.layers[i].geom is .Range { k.join_bars(i, mut layers, mut spec) }
         if names_medians(spec, i) { for j in 0..i { if spec.layers[j].geom is .Box { layers[i].color = layers[j].color } } }
@@ -369,13 +373,19 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
         // Values worked out for bars go where the bars end.
         for j in 0..i { if spec.layers[j].geom is .Bar { layer.position = spec.layers[j].position } }
     }
+    if wordless && layer.position is .None {
+        // Points and dashes that stand for many rows get their own numbers, also side by side.
+        let asked = layer.stat
+        for j in 0..i {
+            let mark = spec.layers[j].clone()
+            if !(mark.geom is .Point | .Dash) || mark.stat is .None | .Some(.Identity) || !(asked is .None || asked == mark.stat) { continue }
+            layer.stat = mark.stat
+            if mark.position is .Some(.Dodge) { layer.position = .Some(.Dodge) }
+        }
+    }
     if wordless && layer.stat is .None && layer.position is .None {
         // Text without words of its own labels the bars before it.
         for j in 0..i {
-            if spec.layers[j].geom is .Point && spec.layers[j].position is .Some(.Dodge) {
-                layer.stat = spec.layers[j].stat
-                layer.position = .Some(.Dodge)
-            }
             if spec.layers[j].geom is .Bar {
                 let bar = spec.layers[j].clone()
                 layer.stat = bar.stat

@@ -4,6 +4,8 @@ namespace bplot
 priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bars_flat: bool, mut shapes: Vec<Shape>) -> Placed {
     let out = Placed { x: f.x.clone(), y: f.y.clone(), hidden: [], squeezed: false, unsaid: [], cut: [], cut_titles: [], faint: [] }
     let boxes: Vec<Panel> = []
+    // Where ranges are. Words avoid them if there is another place.
+    let bars: Vec<Panel> = []
     // Names of rules go on top of everything, or a line could run through them.
     let labels: Vec<Shape> = []
     let last_bar: Option<u64> = for i in 0..spec.layers.len() { let k = spec.layers.len() - 1 - i; if spec.layers[k].geom is .Bar { break .Some(k) } } else { .None }
@@ -26,7 +28,12 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
             .Box => cut = draw_boxes(spec, art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Range => {
                 let m = art.marks[i].clone()
+                let first = shapes.len()
                 cut = if m.curves.len() > 0 { draw_curves(art.palette, m, f, layer, constant, mut shapes) } else { draw_ranges(spec, art.palette, m, f, layer, b.layers[i].flat, constant, mut shapes) }
+                // Beyond this many, no word finds a free place anyway.
+                if m.len() <= 500 {
+                    for s in shapes[first..shapes.len()] { if s is .Line { x1, y1, x2, y2, .. } { bars.push(Panel { x: x1.min(x2), y: y1.min(y2), w: (x2 - x1).abs(), h: (y2 - y1).abs() }) } }
+                }
             }
             .Density | .Trend => cut = draw_curves(art.palette, art.marks[i], f, layer, constant, mut shapes)
             .Band => cut = draw_band(b, layer, f, constant ?? f.look.rule, mut shapes, mut labels)
@@ -53,7 +60,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 }
                 let on_paper = !over_fills(spec.layers, i)
                 let tight = if names_medians(spec, i) { squeeze_boxes(spec, art.marks[i], f, flat) } else { squeeze(f, flat, art.marks[i].slots) }
-                unsaid = if b.layers[i].ends { draw_names(art.palette, art.marks[i], f, layer, constant, mut boxes, mut shapes) } else { draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, reach, b.layers[i].tile, tight, under, on_paper, mut faint, mut boxes, mut shapes) }
+                unsaid = if b.layers[i].ends { draw_names(art.palette, art.marks[i], f, layer, constant, mut boxes, mut shapes) } else { draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, reach, b.layers[i].tile, tight, under, on_paper, mut faint, bars, mut boxes, mut shapes) }
             }
         }
         out.hidden.push(hidden)
@@ -555,7 +562,7 @@ priv fn draw_names(palette: Palette, m: Marks, f: Frame, layer: Layer, constant:
 
 /// Draws words where they don't cover other words. Returns the marks whose words were left out.
 priv fn draw_words(
-    palette: Palette, m: Marks, f: Frame, sizes: Sizes, layer: Layer, flat: bool, constant: Option<u32>, own_color: bool, reach: Option<(f64, f64)>, on_tiles: bool, tight: f64, under: Option<(Option<u32>, f64)>, on_paper: bool, mut faint: Vec<bool>
+    palette: Palette, m: Marks, f: Frame, sizes: Sizes, layer: Layer, flat: bool, constant: Option<u32>, own_color: bool, reach: Option<(f64, f64)>, on_tiles: bool, tight: f64, under: Option<(Option<u32>, f64)>, on_paper: bool, mut faint: Vec<bool>, bars: Vec<Panel>
     mut boxes: Vec<Panel>, mut shapes: Vec<Shape>
 ) -> Vec<u64> {
     let size = layer.set.size ?? TICK
@@ -602,11 +609,15 @@ priv fn draw_words(
             for side in sides { spots.push(beside(side, x - across, y - down, x + across, y + down, wide, tall)) }
         }
         if inside && constant is .None && !own_color { color = f.look.ink_on(behind) }
+        let second: Option<Panel> = .None
         let found: Option<Panel> = for (x, y) in spots {
             let spot = Panel { x: x - wide / 2.0, y: y - tall / 2.0, w: wide, h: tall }
             let on_page = spot.x >= 2.0 && spot.x + wide <= f.width - 2.0 && spot.y >= 2.0 && spot.y + tall <= f.height - 2.0
-            if on_page && !(for other in boxes { if touching(spot, other) { break true } } else { false }) { break .Some(spot) }
-        } else { .None }
+            if on_page && !(for other in boxes { if touching(spot, other) { break true } } else { false }) {
+                if spots.len() == 1 || !(for bar in bars { if touching(spot, bar) { break true } } else { false }) { break .Some(spot) }
+                if second is .None { second = .Some(spot) }
+            }
+        } else { second }
         if found is .Some(spot) {
             boxes.push(spot)
             if constant is .Some(c) && (inside || on_paper) && contrast(c, behind_or(inside, behind, f.look.paper)) < (if inside { READABLE_INSIDE } else { LEAST_CONTRAST }) { faint.push(inside) }
