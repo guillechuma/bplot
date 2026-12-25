@@ -53,7 +53,7 @@ priv fn nasty_spec(mut random: std.Tape) -> str {
     for channel in ["color", "size", "shape", "label", "low", "high"] { if random.pick(4) == 0 { aes = "$aes,\"$channel\":\"${one_of(mut random, columns)}\"" } }
     let layers = ""
     for k in 0..random.pick(3) + 1 {
-        let geom = one_of(mut random, ["point", "line", "bar", "histogram", "text", "tile", "dash", "box", "density", "trend", "range"])
+        let geom = one_of(mut random, ["point", "line", "bar", "histogram", "text", "tile", "dash", "box", "density", "trend", "range", "bracket"])
         let more = ""
         if random.pick(3) == 0 { more = ",\"stat\":\"${one_of(mut random, ["count", "sum", "mean", "median", "linear", "smooth", "identity"])}\"" }
         if random.pick(4) == 0 { more = "$more,\"position\":\"${one_of(mut random, ["stack", "dodge", "fill", "jitter", "identity"])}\"" }

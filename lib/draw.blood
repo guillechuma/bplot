@@ -44,6 +44,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
             }
             .Density | .Trend => cut = draw_curves(art.palette, art.marks[i], f, layer, constant, mut shapes)
             .Band => cut = draw_band(b, layer, f, constant ?? f.look.rule, mut shapes, mut tags)
+            .Bracket => cut = draw_brackets(spec, art.marks, i, f, b.layers[i].flat, faded(constant ?? f.look.ink, opacity), mut shapes)
             .Rule => cut = draw_rule(b, layer, f, faded(constant ?? f.look.rule, opacity), mut shapes, mut tags)
             .Text => {
                 let own_color = if layer.aes is .Some(a) { a.color is .Some(_) } else { false }

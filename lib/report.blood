@@ -90,6 +90,27 @@ pub struct MeanRange {
     pub high: f64
 }
 
+/// Two groups that a bracket compares.
+@derive(Eq, Show, std.Json)
+pub struct Comparison {
+    @std.Json(omit_empty) pub panel: str = ""
+    /// The name where two colors are compared.
+    @std.Json(omit_empty) pub at: str = ""
+    pub a: str
+    pub b: str
+    /// The rows of both groups.
+    pub rows: Vec<u64>
+    /// Their means, or their medians with `mann_whitney`.
+    @std.Json(omit_empty) pub middles: Vec<f64>
+    /// Welch's t, or the count U of `mann_whitney`.
+    @std.Json(omit_empty) pub statistic: Option<f64> = .None
+    @std.Json(omit_empty) pub df: Option<f64> = .None
+    /// Corrected for the number of comparisons in the layer.
+    @std.Json(omit_empty) pub p: Option<f64> = .None
+    /// The p-value without the correction, when there is one.
+    @std.Json(omit_empty) pub alone: Option<f64> = .None
+}
+
 /// Many points of one color, shape and panel.
 @derive(Eq, Show, std.Json)
 pub struct Cloud {
@@ -136,6 +157,7 @@ pub struct LayerReport {
     @std.Json(omit_empty) pub spreads: Vec<Spread>
     @std.Json(omit_empty) pub fits: Vec<Fit>
     @std.Json(omit_empty) pub ranges: Vec<MeanRange>
+    @std.Json(omit_empty) pub comparisons: Vec<Comparison>
     /// Which values are listed, when it isn't simply the first ones.
     @std.Json(omit_empty) pub listed: str = ""
     /// Values left out of these lists to keep them short.

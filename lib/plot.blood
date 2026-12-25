@@ -69,6 +69,12 @@ priv fn ready(asked: Spec, move table: Table, facts: Vec<Fact>) -> Ready fails {
     for i in 0..spec.layers.len() { marks.push(build_marks(b, spec, i, usable[i].drawn)?) }
     for i in 0..marks.len() {
         if spec.layers[i].geom is .Text && marks[i].to.len() > 0 && !names_medians(spec, i) { marks[i].past = past_ranges(marks[i], marks, spec) }
+        if spec.layers[i].geom is .Bracket {
+            if fills(spec) { fail one(Problem { code: "not_for_geom", at: "layers[$i].geom", message: "a bracket compares the numbers in the rows, and these bars show shares", suggest: "remove the bracket, or the `fill` position" }) }
+            let own = marks[i].clone()
+            rest_on(mut own, marks, spec, b, i)
+            marks[i] = move own
+        }
         if !(spec.layers[i].geom is .Range) { continue }
         for j in 0..i {
             if spec.layers[j].geom is .Bar && spec.layers[j].position is .Some(.Stack) | .Some(.Fill) && marks[j].split_bars {
@@ -156,7 +162,7 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
     let out: Vec<Dropped> = []
     if layer.geom is .Rule | .Band || (u.x is .None && u.y is .None) { return UsableRows { drawn: move drawn, dropped: move out } }
     // The ends of a value axis don't remove rows from a sum or a line: that would change the result.
-    let computed = layer.geom is .Bar | .Range || !(layer.stat is .Some(.Identity)) || layer.position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill)
+    let computed = layer.geom is .Bar | .Range | .Bracket || !(layer.stat is .Some(.Identity)) || layer.position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill)
     let line = layer.geom is .Line || u.ends
     for row in 0..rows {
         let (why, column) = ("", "")
@@ -459,13 +465,13 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 let on_bar = for j in 0..i { if spec.layers[j].geom is .Bar | .Box { break true } } else { false }
                 if on_bar && spec.layers[i].set.color is .None { spec.layers[i].set.color = .Some("ink") }
             }
-            .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box => {}
+            .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box | .Bracket => {}
             .Density => {
                 let on_bars = for l in spec.layers { if l.stat is .Some(.Bin) { break true } } else { false }
                 if on_bars && spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("ink") }
             }
         }
-        if spec.layers[i].set.color is .None && b.layers[i].color is .None && !(spec.layers[i].geom is .Rule | .Text | .Band) { spec.layers[i].set.color = .Some(written(look.category(0))) }
+        if spec.layers[i].set.color is .None && b.layers[i].color is .None && !(spec.layers[i].geom is .Rule | .Text | .Band | .Bracket) { spec.layers[i].set.color = .Some(written(look.category(0))) }
     }
 }
 
@@ -505,7 +511,7 @@ priv fn over_fills(layers: [Layer], i: u64) -> bool {
         match layers[j].geom {
             .Tile => return true
             .Bar | .Histogram | .Box | .Density | .Band => if !words { return true }
-            .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range => {}
+            .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range | .Bracket => {}
         }
     }
     false
@@ -707,6 +713,18 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
             suggest: "say in a caption that the ${if is_shaded(b, spec, u) { "shaded areas" } else { "lines" }} are 95% confidence intervals"
         })
     }
+    for i in 0..spec.layers.len() {
+        if !(spec.layers[i].geom is .Bracket) { continue }
+        let count = art.marks[i].compared.len()
+        let at = "layers[$i]"
+        if spec.layers[i].stat is .Some(.Identity) { notes.push(Problem { code: "given_result", at, message: "the bracket shows `${spec.layers[i].set.label ?? ""}` as the spec has it. Nothing was tested" }); continue }
+        let method = if spec.layers[i].stat is .Some(.MannWhitney) { "the Mann-Whitney test" } else { "Welch's t-test" }
+        let fixed = if count > 1 { ", corrected for $count comparisons with Holm's method" } else { "" }
+        notes.push(Problem {
+            code: "tested_groups", at, message: "the p-values are from $method$fixed. It takes every row for a separate subject, so it isn't for repeated measurements of the same ones"
+            suggest: "say in a caption: ${if spec.layers[i].set.stars ?? false { "* p < 0.05, ** p < 0.01, *** p < 0.001, " } else { "" }}$method$fixed"
+        })
+    }
     for n in read_as {
         // Notes about columns the plot doesn't use would only distract.
         if (for c in b.columns { if n.at == "" || c.name == n.at { break true } } else { false }) { notes.push(n.clone()) }
@@ -826,7 +844,12 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> 
     let layer = spec.layers[i].clone()
     let u = b.layers[i]
     let stat = layer.stat ?? .Identity
-    let out = LayerReport { geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.geom is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [] }
+    let out = LayerReport { geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.geom is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [], comparisons: [] }
+    if layer.geom is .Bracket {
+        out.comparisons = m.compared[0..std.num.min(m.compared.len(), MOST_VALUES)].to_vec()
+        if m.compared.len() > MOST_VALUES { out.more = .Some(m.compared.len() - MOST_VALUES) }
+        return out
+    }
     if layer.geom is .Text | .Rule | .Band || (layer.geom is .Range && stat is .Identity) { return out }
     if layer.geom is .Point && stat is .Identity { list_points(spec, b, i, rows, mut out); return out }
     let along_names = m.bins is .Some(_) || (if u.flat { b.y.kind } else { b.x.kind }) is .Category
@@ -958,6 +981,13 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
     }
     if layer.geom is .Range && m.skipped.len() > 0 {
         warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} means come from a single row, so they have no range: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
+    }
+    if layer.geom is .Bracket && m.skipped.len() > 0 {
+        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} pairs have no test, because a group has a single row or no value differs: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
+    }
+    if layer.geom is .Bracket && placed.cut[i] > 0 {
+        warnings.push(Problem { code: "hidden_brackets", at: at.clone(), message: "${placed.cut[i]} of ${m.versus.len()} brackets have no room over the marks, so they aren't drawn", suggest: if (if b.layers[i].flat { b.x } else { b.y }).domain is .Some(_) { "widen or remove `domain`" } else { "choose fewer `pairs`, or use a larger `size`" } })
+        return
     }
     if layer.geom is .Trend && m.bare.len() > 0 {
         let who = [name.clone() for name in m.bare if name != ""]

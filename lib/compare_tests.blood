@@ -1,0 +1,141 @@
+namespace bplot
+
+/// Two groups that differ and one in between, with ends that are easy to find.
+priv const TRIAL: str = "dose,sex,level,site\nnone,f,1.1,X\nnone,m,2.2,X\nnone,f,3.3,X\nnone,m,4.7,X\nnone,f,5.9,X\nlow,m,2.5,X\nlow,f,6.1,X\nlow,m,7.3,X\nlow,f,8.8,X\nhigh,m,21,X\nhigh,f,22,X\nhigh,m,24,X\nhigh,f,27,X\n"
+
+priv fn trial(layers: str, rest: str = "") -> Plot fails { Problems } { plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"dose\",\"y\":\"level\"},\"layers\":[$layers]$rest}", TRIAL)? }
+
+priv fn untried(layers: str, rest: str = "") -> str { try { let _ = trial(layers, rest)?; "" } catch { Problems { list } => "${list[0].code} ${list[0].at}" } }
+
+/// The bends of each bracket: its two ends, and the line between them.
+priv fn drawn_brackets(p: Plot) -> Vec<Vec<(f64, f64)>> {
+    let out: Vec<Vec<(f64, f64)>> = []
+    for s in p.scene.shapes { if s is .Path { points, width, .. } { if points.len() == 4 && width == 1.2 { out.push(points.clone()) } } }
+    out
+}
+
+/// What a test found, with a p-value that no comparison accepts if there was nothing to test.
+priv fn sure(o: Option<Outcome>) -> Outcome { o ?? Outcome { middles: (0.0, 0.0), statistic: std.f64.NAN, df: .None, p: std.f64.NAN } }
+
+priv fn is_close(a: f64, b: f64) -> bool { (a - b).abs() <= 0.000000001 * b.abs() }
+
+// SciPy 1.x gives these numbers: ttest_ind(equal_var=False), mannwhitneyu and t.sf.
+test "p-values match SciPy" {
+    let (a, b): (Vec<f64>, Vec<f64>) = ([1.1, 2.2, 3.3, 4.7, 5.9], [2.5, 6.1, 7.3, 8.8])
+    let means = sure(welch(a, b))
+    assert is_close(means.statistic, -1.7163534922963775) && is_close(means.df ?? 0.0, 5.279332586412018) && is_close(means.p, 0.14364206593700699)
+    let orders = sure(mann_whitney(a, b))
+    assert orders.statistic == 3.0 && is_close(orders.p, 0.1111111111111111)
+    let (c, d): (Vec<f64>, Vec<f64>) = ([1.0, 2.0, 2.0, 3.0, 5.0], [2.0, 4.0, 5.0, 6.0])
+    let tied = sure(mann_whitney(c, d))
+    assert tied.statistic == 4.5 && is_close(tied.p, 0.21090292605661043)
+    let known: Vec<(f64, f64, f64)> = [(0.0, 3.0, 1.0), (0.5, 1.0, 0.7048327646991335), (2.0, 1.5, 0.22418833035605112), (-3.7, 12.34, 0.0029017746345703817), (40.0, 5.0, 0.00000018411962171772954), (1.96, 1000000.0, 0.04999606758526985), (12.0, 250.7, 1.6212536080553783e-26), (25.0, 249.6, 6.508221563970738e-70)]
+    for (t, df, p) in known { assert is_close(t_both_sides(t, df), p) }
+}
+
+test "a test that can't be done gives nothing" {
+    let (one, same, more): (Vec<f64>, Vec<f64>, Vec<f64>) = ([1.0], [2.0, 2.0], [1.0, 3.0])
+    assert welch(one, more) is .None && welch(same, same) is .None && mann_whitney(one, more) is .None && mann_whitney(same, same) is .None
+    assert welch(same, more) is .Some(_)
+}
+
+test "swapping or moving two groups keeps their p-value" (seed: u64, mut random: std.Tape) {
+    let a: Vec<f64> = [random.pick(1000).to_f64() for _ in 0..2 + random.pick(25)]
+    let b: Vec<f64> = [random.pick(1000).to_f64() for _ in 0..2 + random.pick(25)]
+    let (higher_a, higher_b): (Vec<f64>, Vec<f64>) = ([v + 512.0 for v in a], [v + 512.0 for v in b])
+    if welch(a, b) is .Some(o) {
+        assert o.p >= 0.0 && o.p <= 1.0
+        assert (sure(welch(b, a)).p - o.p).abs() < 0.000000001 && (sure(welch(higher_a, higher_b)).p - o.p).abs() < 0.0000001
+    }
+    if mann_whitney(a, b) is .Some(o) {
+        assert o.p > 0.0 && o.p <= 1.0
+        assert (sure(mann_whitney(b, a)).p - o.p).abs() < 0.000000001 && sure(mann_whitney(higher_a, higher_b)).p == o.p
+    }
+}
+
+test "Holm's correction keeps the order and never lowers a p-value" {
+    let ps: Vec<f64> = [0.01, 0.04, 0.03, 0.8]
+    let fixed = holm(ps)
+    for (i, want) in [(0u64, 0.04f64), (1, 0.09), (2, 0.09), (3, 0.8)] { assert (fixed[i] - want).abs() < 0.000000001 }
+    assert holm([0.02]) == [0.02] && holm([0.6, 0.7]) == [1.0, 1.0]
+}
+
+test "rounding never moves a p-value across 0.05" {
+    for (p, words, mark) in [(0.0004f64, "p < 0.001", "***"), (0.001, "p = 0.001", "**"), (0.0123, "p = 0.012", "*"), (0.04996, "p = 0.04996", "*"), (0.05, "p = 0.050", "ns"), (0.587, "p = 0.59", "ns"), (1.0, "p > 0.99", "ns")] {
+        assert p_words(p) == words && stars(p) == mark
+    }
+}
+
+test "brackets compare every pair, and the report has the numbers" {
+    let p = trial("{\"geom\":\"box\"},{\"geom\":\"bracket\"}")?
+    let found = p.report.layers[1].comparisons.clone()
+    assert found.len() == 3 && drawn_brackets(p).len() == 3
+    assert found[0].a == "none" && found[0].b == "low" && found[0].rows == [5, 4] && found[0].alone == .Some(0.144) && found[0].statistic == .Some(-1.71635)
+    for c in found { assert (c.p ?? 0.0) >= (c.alone ?? 1.0) }
+    let notes = [n.clone() for n in p.report.notes if n.code == "tested_groups"]
+    assert notes.len() == 1 && notes[0].message.contains("corrected for 3 comparisons")
+    let one = trial("{\"geom\":\"box\"},{\"geom\":\"bracket\",\"stat\":\"mann_whitney\",\"pairs\":[[\"low\",\"none\"]]}")?
+    assert times(one, "p = 0.11") == 1 && one.report.layers[1].comparisons[0].alone is .None
+}
+
+test "brackets stay in the panel, over the marks and apart from each other" {
+    for layers in ["{\"geom\":\"box\"}", "{\"geom\":\"point\"}", "{\"geom\":\"bar\",\"stat\":\"mean\"},{\"geom\":\"range\"},{\"geom\":\"text\",\"stat\":\"mean\"}", "{\"geom\":\"density\"}"] {
+        let p = trial("$layers,{\"geom\":\"bracket\"}")?
+        let lines: Vec<f64> = [b[1].1 for b in drawn_brackets(p)]
+        assert lines.len() == 3
+        // The long one is over the two short ones.
+        assert lines[2] < lines[0] - 10.0 && lines[2] < lines[1] - 10.0
+        for y in lines { assert y > 0.0 }
+        for s in p.scene.shapes { if s is .Circle { y, .. } { assert y > lines[2] } }
+        assert [w.clone() for w in p.report.warnings if w.code == "hidden_brackets"].len() == 0
+    }
+}
+
+test "brackets of different layers go over each other" {
+    let p = trial(r#"{"geom":"box"},{"geom":"bracket","pairs":[["none","high"]],"set":{"label":"first"}},{"geom":"bracket","pairs":[["low","high"]]},{"geom":"bracket","pairs":[["none","high"]],"set":{"label":"second"}}"#)?
+    let lines: Vec<f64> = [b[1].1 for b in drawn_brackets(p)]
+    assert lines.len() == 3 && lines[0] < lines[1] - 10.0 && lines[2] < lines[0] - 10.0 && lines[2] > 0.0
+}
+
+test "brackets go to the right of marks that lie down" {
+    let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"level\",\"y\":\"dose\"},\"layers\":[{\"geom\":\"point\"},{\"geom\":\"bracket\"}]}", TRIAL)?
+    let all = drawn_brackets(p)
+    assert all.len() == 3
+    for b in all {
+        assert b[1].0 > b[0].0 && b[1].0 == b[2].0
+        for s in p.scene.shapes { if s is .Circle { x, .. } { assert x < b[0].0 || b[0].0 < all[2][0].0 } }
+    }
+}
+
+test "colors side by side are compared at each name" {
+    let split = plot_of(r#"{"data":"d","aes":{"x":"dose","y":"level","color":"sex"},"layers":[{"geom":"box"},{"geom":"bracket"}]}"#, TRIAL)?
+    let found = split.report.layers[1].comparisons.clone()
+    assert [c.at.clone() for c in found] == ["none", "low", "high"]
+    for c in found { assert c.a == "f" && c.b == "m" }
+    let names = plot_of(r#"{"data":"d","aes":{"x":"dose","y":"level","color":"sex"},"layers":[{"geom":"box"},{"geom":"bracket","pairs":[["none","high"]]}]}"#, TRIAL)?
+    assert names.report.layers[1].comparisons[0].rows == [5, 4]
+}
+
+test "a bracket can show stars, or a result from elsewhere" {
+    let marked = trial("{\"geom\":\"box\"},{\"geom\":\"bracket\",\"pairs\":[[\"none\",\"high\"]],\"set\":{\"stars\":true}}")?
+    assert times(marked, "***") == 1
+    let given = trial("{\"geom\":\"box\"},{\"geom\":\"bracket\",\"pairs\":[[\"none\",\"high\"]],\"set\":{\"label\":\"p = 0.03\"}}")?
+    assert times(given, "p = 0.03") == 1 && given.report.layers[1].comparisons[0].p is .None
+    assert [n.clone() for n in given.report.notes if n.code == "given_result"].len() == 1
+}
+
+test "brackets that can't work say why" {
+    let box = "{\"geom\":\"box\"}"
+    assert untried("{\"geom\":\"bracket\"}") == "no_axes layers[0].geom"
+    assert untried("$box,{\"geom\":\"bracket\",\"pairs\":[[\"none\",\"hihg\"]]}") == "unknown_level layers[1].pairs[0]"
+    assert untried("$box,{\"geom\":\"bracket\",\"pairs\":[[\"none\"]]}") == "wrong_type layers[1].pairs"
+    assert untried("$box,{\"geom\":\"bracket\",\"stat\":\"welch\",\"set\":{\"label\":\"p\"}}") == "not_for_stat layers[1].set.label"
+    assert untried("$box,{\"geom\":\"bracket\",\"stat\":\"mean\"}") == "not_for_geom layers[1].stat"
+    assert untried("{\"geom\":\"box\",\"pairs\":[[\"none\",\"low\"]]}") == "not_for_geom layers[0].pairs"
+    let single = try { let _ = plot_of(r#"{"data":"d","aes":{"x":"g","y":"v"},"layers":[{"geom":"bar"},{"geom":"bracket"}]}"#, "g,v\nA,1.5\nB,2.5\n")?; "" } catch { Problems { list } => list[0].code.clone() }
+    assert single == "too_few_rows"
+    let many = try { let _ = plot_of(r#"{"data":"d","aes":{"x":"g","y":"v"},"layers":[{"geom":"point"},{"geom":"bracket"}]}"#, "g,v\nA,1\nB,2\nC,3\nD,4\nE,5\n")?; "" } catch { Problems { list } => list[0].code.clone() }
+    assert many == "too_many_pairs"
+    let tight = trial("$box,{\"geom\":\"bracket\"}", ",\"scales\":{\"y\":{\"domain\":[0,28]}}")?
+    assert [w.clone() for w in tight.report.warnings if w.code == "hidden_brackets"].len() == 1 && drawn_brackets(tight).len() < 3
+}

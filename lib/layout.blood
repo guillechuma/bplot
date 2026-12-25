@@ -288,7 +288,8 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
     let side_title = if labels.y == .Some("") { 0.0 } else { AXIS_TITLE + 12.0 }
     // How tall panels are if the x labels don't need more room than usual.
     let likely_h = (bottom - title_room - TICK - TICK_GAP + 4.0 - top - strip - gap_y * (down - 1.0)) / down
-    let y_scales: Vec<Scale> = [a.upright(y_ticks(likely_h)) for a in art.y]
+    let y_plans = with_brackets(spec, b, art, false, ((right - margin - side_title) / across).max(40.0), likely_h.max(40.0))
+    let y_scales: Vec<Scale> = [a.upright(y_ticks(likely_h)) for a in y_plans]
     let y_widest: f64 = 0.0
     for s in y_scales { y_widest = y_widest.max(widest(tick_labels(s), TICK)) }
     let y_label_room = (0.3 * width).min(y_widest)
@@ -303,8 +304,9 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
     right = right.min(width - place.least.right + name_room)
     panel_w = (right - left - gap_x * (across - 1.0)) / across - name_room
     let x_scales: Vec<Scale> = []
-    for j in 0..art.x.len() {
-        let x_plan = art.x[j].clone()
+    let x_plans = with_brackets(spec, b, art, true, panel_w.max(40.0), likely_h.max(40.0))
+    for j in 0..x_plans.len() {
+        let x_plan = x_plans[j].clone()
         for i in 0..b.layers.len() {
             let layer = spec.layers[i].clone()
             let within = layer.position is .Some(.Fill) || (layer.position is .Some(.Stack) && art.marks[i].split_bars)
@@ -332,12 +334,13 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
     }
     // With less height there are fewer ticks, but never ones with labels too wide for their room.
     let most = y_ticks(panel_h)
-    for j in 0..art.y.len() {
+    y_plans = with_brackets(spec, b, art, false, panel_w, panel_h)
+    for j in 0..y_plans.len() {
         let fewer = most
-        y_scales[j] = art.y[j].upright(fewer)
-        while !art.y[j].is_names && fewer > 1 && widest(tick_labels(y_scales[j]), TICK) > y_label_room + 0.5 {
+        y_scales[j] = y_plans[j].upright(fewer)
+        while !y_plans[j].is_names && fewer > 1 && widest(tick_labels(y_scales[j]), TICK) > y_label_room + 0.5 {
             fewer -= 1
-            y_scales[j] = art.y[j].scale(fewer)
+            y_scales[j] = y_plans[j].scale(fewer)
         }
     }
     let panels: Vec<Panel> = [

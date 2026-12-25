@@ -170,6 +170,7 @@ confirm 107. So the data can write them:
 | `box` | The middle half of the values, the median, whiskers to 1.5 box lengths, and outliers |
 | `density` | A smooth curve of how common values are. With names on one axis, a violin for each |
 | `range` | A line from `low` to `high`, for error bars and schedules. Without those columns, the 95% confidence interval of a mean, or of a share for a column of 0 and 1. A shaded area when a `line` goes through it |
+| `bracket` | A bracket over two groups with the p-value of their difference: Welch's t-test or Mann-Whitney, corrected with Holm's method for all comparisons in the layer. The axis grows to fit it. `set.label` writes a result from elsewhere |
 | `trend` | A straight line fitted to points with a 95% band, or a smooth one with `"stat": "smooth"`. Both have a 95% band |
 
 `set.color` on a layer means the color column doesn't apply to it, so the layer isn't split either. All

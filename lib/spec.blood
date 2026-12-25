@@ -15,6 +15,8 @@ pub enum Geom {
     Text
     /// A colored cell for each pair of names, as in a heatmap.
     Tile
+    /// A bracket over two groups, with the p-value of their difference.
+    Bracket
     /// A short line at a value, across the place of a name. Good for medians and targets.
     Dash
     /// A shaded stretch of an axis, such as a period.
@@ -47,6 +49,10 @@ pub enum Stat {
     Linear
     /// A line that follows bends, for `trend`.
     Smooth
+    /// Welch's t-test, which compares means, for `bracket`.
+    Welch
+    /// A test that only looks at the order of values, for `bracket`.
+    MannWhitney
 }
 
 /// How marks that share a place are arranged.
@@ -127,6 +133,8 @@ pub struct Settings {
     /// The panel that a note is in, by the name above it.
     @std.Json(omit_empty) pub panel: Option<str> = .None
     @std.Json(omit_empty) pub dashed: Option<bool> = .None
+    /// Whether a bracket shows `**` instead of its p-value.
+    @std.Json(omit_empty) pub stars: Option<bool> = .None
 }
 
 @derive(Eq, Show, std.Json)
@@ -139,11 +147,13 @@ pub struct Layer {
     @std.Json(omit_empty) pub bins: Option<u64> = .None
     @std.Json(omit_empty) pub bin_width: Option<f64> = .None
     @std.Json(omit_empty) pub bandwidth: Option<f64> = .None
+    /// The groups that a bracket compares, two by two.
+    @std.Json(omit_empty) pub pairs: Vec<Vec<str>>
 }
 
 /// A layer with nothing but a geom. A histogram is written out as the bars it stands for.
 pub fn Layer.new(geom: Geom) -> Layer {
-    if geom is .Histogram { Layer { geom: .Bar, set: Settings {}, stat: .Some(.Bin) } } else { Layer { geom, set: Settings {} } }
+    if geom is .Histogram { Layer { geom: .Bar, set: Settings {}, stat: .Some(.Bin), pairs: [] } } else { Layer { geom, set: Settings {}, pairs: [] } }
 }
 
 @derive(Eq, Show, std.Json)
@@ -264,7 +274,7 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
     match g {
         .Point => ["x", "y", "color", "size", "shape"]
         .Line | .Trend => ["x", "y", "color", "group"]
-        .Bar | .Histogram | .Dash | .Box | .Density => ["x", "y", "color"]
+        .Bar | .Histogram | .Dash | .Box | .Density | .Bracket => ["x", "y", "color"]
         .Rule | .Band => []
         .Text => ["x", "y", "color", "label"]
         .Tile => ["x", "y", "color"]
@@ -281,6 +291,7 @@ pub fn Geom.settings(g: Geom) -> Vec<str> {
         .Rule => ["color", "size", "opacity", "x", "y", "label", "dashed"]
         .Text => ["color", "size", "opacity", "x", "y", "label", "side", "panel"]
         .Band => ["color", "opacity", "x", "y", "label"]
+        .Bracket => ["color", "size", "opacity", "label", "stars"]
         .Tile => ["opacity"]
     }
 }
@@ -294,13 +305,14 @@ pub fn Geom.stats(g: Geom) -> Vec<Stat> {
         .Density => [.Density]
         .Trend => [.Linear, .Smooth]
         .Range => [.Identity, .Mean]
+        .Bracket => [.Welch, .MannWhitney, .Identity]
     }
 }
 
 pub fn Geom.positions(g: Geom) -> Vec<Position> {
     match g {
         .Point => [.Identity, .Jitter, .Dodge]
-        .Line | .Rule | .Tile | .Band | .Density | .Trend => [.Identity]
+        .Line | .Rule | .Tile | .Band | .Density | .Trend | .Bracket => [.Identity]
         .Box => [.Dodge]
         .Dash | .Range => [.Identity, .Dodge]
         .Bar | .Histogram => [.Stack, .Dodge, .Fill]
@@ -387,6 +399,8 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
     match part {
         "layer" => {
             if key == "label" && value.is_str() { return .Some("words go in `set.label`, and a column goes in `aes.label`") }
+            if key is "comparisons" | "groups" | "compare" { return .Some("\"pairs\": [[\"one\", \"other\"]]") }
+            if key is "test" | "method" { return .Some("\"stat\": \"welch\" or \"mann_whitney\"") }
             if key == "panel" { return .Some("\"set\": {\"panel\": $written}") }
             if key is "marker" | "symbol" { return .Some("\"set\": {\"shape\": $written}") }
             if key is "color" | "size" | "opacity" | "shape" { return .Some("\"set\": {\"$key\": $written}") }
@@ -444,6 +458,7 @@ priv fn instead_of(geom: str) -> str {
         "heatmap" | "rect" | "cell" | "raster" | "bin2d" | "hex" | "hexbin" | "density2d" => "tile"
         "hline" | "vline" => "`rule` with `\"set\": {\"y\": 0}` or `{\"x\": 0}`"
         "label" => "text"
+        "signif" | "significance" | "comparison" | "comparisons" | "p_value" | "pvalue" | "stat_compare_means" | "annotation" => "bracket"
         _ => ""
     }
 }
@@ -481,9 +496,12 @@ priv fn Reader.choice<T: cli.Value>(mut r: Reader, node: std.json.DocNode, at: s
     r.named<T>(text, child(at, key))
 }
 
+/// What a spec can write for `T`. On a command line these names have dashes.
+fn spec_names<T: cli.Value>() -> Vec<str> { [name.replace("-", "_") for name in cli.Value.choices<T>()] }
+
 priv fn Reader.named<T: cli.Value>(mut r: Reader, text: str, at: str) -> Option<T> {
-    let names = cli.Value.choices<T>()
-    if names.contains(text) { return .Some(cli.Value.read<T>([text.clone()]) ?? return .None) }
+    let names = spec_names<T>()
+    if names.contains(text) { return .Some(cli.Value.read<T>([text.replace("_", "-")]) ?? return .None) }
     r.problems.push(Problem { code: "unknown_name", at: at.clone(), message: "`$text` isn't available. It can be ${listed(names)}", suggest: if at.ends_with(".geom") && instead_of(text) != "" { instead_of(text) } else { closest(text, names) } })
     .None
 }
@@ -809,6 +827,10 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
             if w == 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.bandwidth", message: "this must be above zero" }) }
             if !(geom is .Density) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bandwidth", message: "`bandwidth` is for `density`" }) }
         }
+        if item.get("pairs") is .Some(list) {
+            layer.pairs = r.pairs(list, "$at.pairs")
+            if !(geom is .Bracket) { r.problems.push(Problem { code: "not_for_geom", at: "$at.pairs", message: "`pairs` is for `bracket`" }) }
+        }
         if geom is .Tile {
             if layer.bin_width is .Some(_) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bin_width", message: "tiles have two axes, so they have no single `bin_width`", suggest: "use `bins`" }) }
         } else if (layer.bins is .Some(_) || layer.bin_width is .Some(_)) && !(layer.stat is .Some(.Bin)) {
@@ -848,6 +870,20 @@ priv fn Reader.fits(mut r: Reader, node: std.json.DocNode, at: str, geom: Geom, 
     }
 }
 
+/// Two different names for each bracket.
+priv fn Reader.pairs(mut r: Reader, node: std.json.DocNode, at: str) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    if node.to_value() is .List { items } {
+        for i in 0..items.len() {
+            let names: Vec<str> = if items[i] is .List { items: two } { [two[k].as_str() ?? two[k].encode() for k in 0..two.len()] } else { [] }
+            if names.len() == 2 { if names[0] != names[1] { out.push(move names) } }
+        }
+        if out.len() == items.len() && out.len() > 0 { return out }
+    }
+    r.problems.push(Problem { code: "wrong_type", at: at.clone(), message: "this must be a list with two different names for each bracket", suggest: "[[\"one\", \"other\"]]" })
+    []
+}
+
 priv fn Reader.settings(mut r: Reader, node: std.json.DocNode, at: str) -> Settings {
     let out = Settings {}
     if !r.object(node, at, "set") { return out }
@@ -861,6 +897,7 @@ priv fn Reader.settings(mut r: Reader, node: std.json.DocNode, at: str) -> Setti
     out.side = r.choice<WordSide>(node, at, "side")
     out.panel = r.text(node, at, "panel")
     out.dashed = r.bool(node, at, "dashed")
+    out.stars = r.bool(node, at, "stars")
     if out.color is .Some(name) { r.color(name, "$at.color") }
     out
 }

@@ -45,6 +45,9 @@ struct Marks {
     spreads: Vec<Spread>
     fits: Vec<Fit>
     means: Vec<MeanRange>
+    /// Brackets only: where they go, and what they compare.
+    versus: Vec<Versus>
+    compared: Vec<Comparison>
     /// Text at bars only: where the bar and a range on it end.
     past: Vec<f64>
     /// Groups with too few rows for a trend or a range.
@@ -74,6 +77,7 @@ fn Marks.only(m: Marks, panel: u64) -> Marks {
     out.past = picked(m.past, keep, n)
     out.words = if m.words.len() == n && n > 0 { [m.words[k].clone() for k in keep] } else { m.words.clone() }
     out.outliers = [o for o in m.outliers if m.panel_of(o.0) == panel]
+    out.versus = [v.clone() for v in m.versus if v.panel == panel]
     out
 }
 
@@ -81,11 +85,11 @@ fn Marks.new() -> Marks {
     Marks {
         x: [], y: [], panel: [], split: [], color: [], size: [], shape: [], lo: [], hi: [], from: [], to: []
         value: [], count: [], words: [], row: [], bins: .None, split_bars: false, slots: 1
-        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], means: [], past: [], skipped: [], bare: []
+        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], means: [], versus: [], compared: [], past: [], skipped: [], bare: []
     }
 }
 
-fn Marks.len(m: Marks) -> u64 { std.num.max(std.num.max(m.x.len(), m.to.len()), m.curves.len()) }
+fn Marks.len(m: Marks) -> u64 { std.num.max(std.num.max(m.x.len(), m.to.len()), std.num.max(m.curves.len(), m.versus.len())) }
 
 /// Equal steps along an axis. On a log scale the steps are equal on the page.
 @derive(Copy)
@@ -112,7 +116,7 @@ priv fn summary(stat: Stat, move values: Vec<f64>) -> f64 {
         .Count | .Bin => n.to_f64()
         .Identity | .Sum => sum_of(values)
         .Mean => sum_of(values) / n.to_f64()
-        .Median | .Quartiles | .Density | .Linear | .Smooth => {
+        .Median | .Quartiles | .Density | .Linear | .Smooth | .Welch | .MannWhitney => {
             std.slice.sort_f64(mut values)
             if n % 2 == 1 { values[n / 2] } else { (values[n / 2 - 1] + values[n / 2]) / 2.0 }
         }
@@ -146,6 +150,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     }
     if stat is .Quartiles { return box_marks(b, layer, u, rows, i)? }
     if layer.geom is .Range { return range_marks(b, spec, u, rows, i)? }
+    if layer.geom is .Bracket { return bracket_marks(b, spec, u, rows, i)? }
     if stat is .Density { return density_marks(b, spec, u, rows, i)? }
     if stat is .Linear | .Smooth {
         let m = trend_marks(b, stat, u, rows, i)?

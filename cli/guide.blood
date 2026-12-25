@@ -94,6 +94,7 @@ priv const CHARTS: str = """
 | A number for each name, every row | `point` with the names on `x` or `y` |
 | The median or mean of each name, over its rows | `dash` after `point`, with `"stat": "median"` |
 | How sure a mean or a share is (error bars) | `range` after `bar`, or before `point`, with `"stat": "mean"` in the other layer |
+| Whether two groups differ (p-values, significance stars) | `bracket` after `box`, `point` or `bar`. `"pairs": [["Control", "Drug A"]]` chooses which groups |
 | A range you already have, or a schedule | `range` with `aes.low` and `aes.high`, and names or `x` for its place |
 | Studies with their intervals (a forest plot) | the same with `y` for the names, then `point` with `aes.x`, and a `rule` at no effect |
 | The same around a line, as a shaded area | `range` before `line` |
@@ -146,6 +147,13 @@ priv const STATS: str = """
   column of 0 and 1 they estimate the share. They say how sure the mean is, not how spread the rows are, so say
   what they are in a caption. The report's `ranges` has the numbers. With `color`, ranges and the points or bars
   they belong to go side by side.
+- **Brackets** compare the rows of two groups with Welch's t-test, or `"stat": "mann_whitney"` for values with
+  extreme ones or only an order. All pairs are compared for up to 4 groups, otherwise choose with `pairs`. When
+  colors go side by side, they are compared at each name. The p-values are corrected with Holm's method for every
+  comparison in the layer, so ask only for those you need. Say the test in a caption. The report's `comparisons`
+  has the numbers, with `alone` for p before the correction. `"set": {"stars": true}` shows stars instead.
+  Rows have to be separate subjects. For repeated measurements or any other test, write the result
+  yourself: `"set": {"label": "p = 0.03"}` with `pairs`, in one layer for each result.
 - **Durations** such as `5:30` or `1:06:28` are read as they are, and `set`, `domain` and `ticks` take them too.
   For seconds, for example from a `query`, use `"fields": {"time": "duration"}`. `bin_width` and the
   numbers in the report are in seconds.
@@ -352,6 +360,7 @@ to get the report with the image. Piping either command also selects JSON.
    instead of reading them off the image. More points than that are summed up in `clouds`, one for each color, shape
    and panel: the lowest, median and highest `x` and `y`, and the correlation `r`. Beside names, `spreads` has their
    quarters instead. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
+   `comparisons` has the p-values behind brackets.
    `rows` is how many rows a mean or median stands for.
    `same_values_as` is the position in `layers` of the layer that lists the same numbers.
 4. Read `warnings` and `notes` when present. For `hidden_words`, try `bplot edit plot.json size=wide -w`
@@ -370,7 +379,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 39] = [
+pub const RECIPES: [Recipe; 40] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -528,6 +537,12 @@ pub const RECIPES: [Recipe; 39] = [
   "aes": {"x": "species", "y": "body_mass_g", "color": "sex"},
   "layers": [{"geom": "range"}, {"geom": "point", "stat": "mean"}],
   "labels": {"title": "Males are heavier in every species", "caption": "Dots are means. Lines are their 95% confidence intervals."}
+}"## }
+    Recipe { name: "brackets", about: "Whether groups differ: brackets with p-values, corrected for the number of comparisons", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "species", "y": "body_mass_g"},
+  "layers": [{"geom": "box"}, {"geom": "bracket"}],
+  "labels": {"title": "Gentoos are heavier than both other species", "caption": "Welch's t-test, corrected for 3 comparisons with Holm's method."}
 }"## }
     Recipe { name: "schedule", about: "A schedule or Gantt chart: from a start to an end for each name", spec: r##"{
   "data": "plan.csv",
@@ -737,7 +752,7 @@ priv fn keys_text() -> str {
     }
     parts.push("## What goes with what\n\n| Geom | `aes` | `set` | `stat` | `position` |\n|---|---|---|---|---|")
     let rows: Vec<str> = []
-    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile), ("dash", .Dash), ("band", .Band), ("box", .Box), ("density", .Density), ("trend", .Trend), ("range", .Range)] {
+    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile), ("dash", .Dash), ("band", .Band), ("box", .Box), ("density", .Density), ("trend", .Trend), ("range", .Range), ("bracket", .Bracket)] {
         let stats: Vec<str> = [bplot.name_of(s) for s in geom.stats()]
         let positions: Vec<str> = [bplot.name_of(p) for p in geom.positions()]
         rows.push("| `$name` | ${bplot.listed(geom.channels())} | ${bplot.listed(geom.settings())} | ${bplot.listed(stats)} | ${bplot.listed(positions)} |")

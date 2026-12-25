@@ -118,6 +118,10 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
             k.join_bars(i, mut layers, mut spec)
             continue
         }
+        if spec.layers[i].geom is .Bracket {
+            layers[i] = k.settle_bracket(i, layers[i], mut spec)
+            continue
+        }
         let own_stat = spec.layers[i].stat is .Some(_)
         layers[i].flat = k.settle(i, layers[i], mut spec)
         layers[i].tile = spec.layers[i].geom is .Tile
@@ -566,6 +570,32 @@ priv fn Binder.join_bars(mut k: Binder, i: u64, mut layers: Vec<Uses>, mut spec:
         if repeats { continue }
         if spec.layers[j].position is .Some(.Dodge) { spec.layers[i].position = .Some(.Dodge) }
     }
+}
+
+/// Finds the axis with the names to compare. A color column becomes the group, because the bracket itself isn't
+/// colored by it.
+priv fn Binder.settle_bracket(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> Uses {
+    let at = "layers[$i]"
+    let layer = spec.layers[i].clone()
+    if layer.set.label is .Some(_) && layer.stat is .Some(.Welch) | .Some(.MannWhitney) { k.add(Problem { code: "not_for_stat", at: "$at.set.label", message: "the bracket shows either these words or the p-value of its test", suggest: "remove `label`, or remove `stat`" }) }
+    if layer.set.label is .None && layer.stat is .Some(.Identity) { k.add(Problem { code: "missing_key", at: "$at.set.label", message: "without a test, the bracket needs words", suggest: "p = 0.03" }) }
+    spec.layers[i].stat = .Some(layer.stat ?? if layer.set.label is .Some(_) { .Identity } else { .Welch })
+    spec.layers[i].position = .Some(.Identity)
+    let marks = for l in spec.layers { if !(l.geom is .Bracket | .Rule | .Band | .Text) { break true } } else { false }
+    if !marks { k.add(Problem { code: "no_axes", at: "$at.geom", message: "a `bracket` goes over the marks of another layer", suggest: "add a `box`, `point` or `bar` layer before it" }) }
+    if u.x is .None || u.y is .None {
+        for (channel, column) in [("x", u.x), ("y", u.y)] { if column is .None { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `bracket` needs both `x` and `y`: the groups, and the numbers to compare", suggest: "one of ${listed(k.table.names)}" }) } }
+        return u
+    }
+    let (x, y) = (k.columns[u.x ?? 0].clone(), k.columns[u.y ?? 0].clone())
+    if x.meaning.is_names() == y.meaning.is_names() || !(x.meaning.is_numeric() || y.meaning.is_numeric()) {
+        k.add(Problem { code: "wrong_meaning", at: "$at.geom", message: "a `bracket` compares numbers between names, and `${x.name}` holds ${holds_of(x.meaning).name()} and `${y.name}` ${holds_of(y.meaning).name()}", suggest: if x.meaning.is_names() { "use a column of numbers for one of them" } else { "\"fields\": {\"${x.name}\": \"category\"}" } })
+        return u
+    }
+    let flat = y.meaning.is_names()
+    let color = u.color ?? return Uses { flat, ..u }
+    let names = (if flat { u.y } else { u.x }) ?? 0
+    Uses { flat, color: .None, group: if k.columns[color].meaning.is_names() && color != names { .Some(color) } else { .None }, ..u }
 }
 
 priv fn Binder.settle_tile(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {

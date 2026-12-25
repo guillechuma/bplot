@@ -1,6 +1,6 @@
 ---
 name: bplot
-description: Draw plots and charts (scatter, bubble, line, bar, histogram, boxplot, violin, density, trend line, heatmap, 2D histogram, error bars and confidence intervals, forest plot, schedule or Gantt chart, small multiples, figures of several plots), light or dark, as PNG, SVG or PDF from a CSV or TSV file with the bplot command. Use when asked to plot, chart, graph or visualize data in a file, or to make a figure for a report, paper, journal or slide.
+description: Draw plots and charts (scatter, bubble, line, bar, histogram, boxplot, violin, density, trend line, heatmap, 2D histogram, error bars and confidence intervals, p-value brackets between groups, forest plot, schedule or Gantt chart, small multiples, figures of several plots), light or dark, as PNG, SVG or PDF from a CSV or TSV file with the bplot command. Use when asked to plot, chart, graph or visualize data in a file, or to make a figure for a report, paper, journal or slide.
 ---
 
 # bplot

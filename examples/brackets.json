@@ -1,0 +1,19 @@
+{
+  "data": "penguins.csv",
+  "aes": {
+    "x": "species",
+    "y": "body_mass_g"
+  },
+  "layers": [
+    {
+      "geom": "box"
+    },
+    {
+      "geom": "bracket"
+    }
+  ],
+  "labels": {
+    "title": "Gentoos are heavier than both other species",
+    "caption": "Welch's t-test, corrected for 3 comparisons with Holm's method."
+  }
+}

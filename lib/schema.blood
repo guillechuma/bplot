@@ -35,6 +35,8 @@ pub enum KeyType {
     /// The name of a theme, or the path of a theme file.
     ThemeName
     TextList
+    /// Two names for each item.
+    Pairs
 }
 
 pub struct Key {
@@ -64,7 +66,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("scales", part("scales"), "Changes to the axes and colors")
             key("facet", part("facet"), "Repeat the plot for each value of a column")
             key("labels", part("labels"), "Titles. Axis titles come from column names if left out")
-            key("legend", .Names { names: cli.Value.choices<LegendPlace>() }, "Where the legend goes")
+            key("legend", .Names { names: spec_names<LegendPlace>() }, "Where the legend goes")
             key("theme", .Theme, "The background, with colors that suit it: ${listed(theme_names())}, the path of a theme file, or an object. `bplot guide themes` says what each is for")
             key("size", .Size, "`small` (480×360), `medium` (720×480), `wide` (960×480) or `[width, height]` in pixels. For print, a width such as `\"85mm\"`, or `[\"85mm\", \"60mm\"]` (`cm` and `in` work too): text is then 7 points and PNGs have 300 dpi. Chosen to fit if left out")
         ]
@@ -74,11 +76,11 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("facts", .Selects, "Numbers and names for the figure's titles, as in a spec")
             Key { required: true, ..key("plots", .PartList { part: "plot" }, "The plots in order: the first is `a`, the second `b`, and so on. At most $MOST_PLOTS") }
             key("layout", .TextList, "Where the plots go: a text for each row with the letter of each plot. In `[\"aab\", \"ccc\"]`, `a` is twice as wide as `b`, and `c` is below both. `.` leaves a place empty. Two beside each other if left out")
-            key("letters", .Names { names: cli.Value.choices<Letters>() }, "How the plots are named in the picture. `lower` if left out")
+            key("letters", .Names { names: spec_names<Letters>() }, "How the plots are named in the picture. `lower` if left out")
             key("fields", .Fields, "What columns mean, for all plots that have them")
             key("scales", part("figure_scales"), "The colors, for all plots")
             key("labels", part("figure_labels"), "Titles of the whole figure")
-            key("legend", .Names { names: cli.Value.choices<LegendPlace>() }, "Where legends go. Colors that several plots share have one for the whole figure")
+            key("legend", .Names { names: spec_names<LegendPlace>() }, "Where legends go. Colors that several plots share have one for the whole figure")
             key("theme", .Theme, "The background and colors of the whole figure, as in a spec")
             key("size", .Size, "The size of the whole figure, as in a spec. For two columns of a journal, about `\"180mm\"`")
         ]
@@ -92,7 +94,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("scales", part("scales"), "Changes to the axes and colors")
             key("facet", part("facet"), "Repeat the plot for each value of a column")
             key("labels", part("labels"), "The plot's own titles")
-            key("legend", .Names { names: cli.Value.choices<LegendPlace>() }, "A legend for this plot alone, or `none`")
+            key("legend", .Names { names: spec_names<LegendPlace>() }, "A legend for this plot alone, or `none`")
         ]
         "figure_labels" => [
             key("title", .Text, "Above all plots")
@@ -112,29 +114,31 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("high", .Column, "Column with the high end of each `range`")
         ]
         "layer" => [
-            Key { required: true, ..key("geom", .Names { names: cli.Value.choices<Geom>() }, "The kind of mark") }
+            Key { required: true, ..key("geom", .Names { names: spec_names<Geom>() }, "The kind of mark") }
             key("aes", part("aes"), "Columns for this layer only, on top of the plot's `aes`")
             key("set", part("set"), "Constants for this layer")
-            key("stat", .Names { names: cli.Value.choices<Stat>() }, "What to work out before drawing")
-            key("position", .Names { names: cli.Value.choices<Position>() }, "What to do with marks in the same place")
+            key("stat", .Names { names: spec_names<Stat>() }, "What to work out before drawing")
+            key("position", .Names { names: spec_names<Position>() }, "What to do with marks in the same place")
             key("bins", .Whole { lo: 1, hi: 500 }, "How many equal bins, for a histogram. For a `tile`, the most bins along each axis of numbers or dates")
             key("bin_width", .Number { lo: 0.0, hi: std.f64.INFINITY }, "Width of each bin instead, in the column's units: days for dates, seconds for durations")
             key("bandwidth", .Number { lo: 0.0, hi: std.f64.INFINITY }, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail")
+            key("pairs", .Pairs, "Which groups each `bracket` compares: `[[\"Control\", \"Drug A\"], [\"Control\", \"Drug B\"]]`. All pairs if left out, for up to 4 groups")
         ]
         "set" => [
             key("color", .Color, "A color, such as `#0072b2` or `steelblue`, or `ink` for the color of the theme's words")
             key("size", .Number { lo: 0.5, hi: 100.0 }, "Pixels: a point's diameter, a line's width or a text's height")
-            key("shape", .Names { names: cli.Value.choices<PointShape>() }, "The shape of every `point` in the layer")
+            key("shape", .Names { names: spec_names<PointShape>() }, "The shape of every `point` in the layer")
             key("opacity", .Number { lo: 0.0, hi: 1.0 }, "From 0 to 1")
             key("x", .Place, "A place on the x axis, for `rule` and `text`. For `band`, both ends: `[10, 20]`")
             key("y", .Place, "The same for the y axis")
-            key("label", .Text, "Words, for `rule`, `band` and `text`")
-            key("side", .Names { names: cli.Value.choices<WordSide>() }, "Where `text` goes, seen from what it labels. Chosen to fit if left out")
+            key("label", .Text, "Words, for `rule`, `band` and `text`. On a `bracket`, a result from elsewhere instead of a test")
+            key("side", .Names { names: spec_names<WordSide>() }, "Where `text` goes, seen from what it labels. Chosen to fit if left out")
             key("panel", .Text, "The panel for a `text` with its own `x` and `y`, by the name above it, or `row, column` with `rows` and `cols`. The first one if left out")
             key("dashed", .Bool, "Whether a `line`, `trend` or `rule` is dashed")
+            key("stars", .Bool, "Whether a `bracket` shows `*` for p below 0.05, `**` for 0.01, `***` for 0.001 and `ns` instead of the p-value")
         ]
         "field" => [
-            key("type", .Names { names: cli.Value.choices<Meaning>() }, "What the column means")
+            key("type", .Names { names: spec_names<Meaning>() }, "What the column means")
             key("unit", .Text, "Shown in the axis title")
             key("levels", .TextList, "All the names, in order, for `ordered` and `category`")
             key("format", .Text, "How its numbers are written on axes, marks and legends: `€{,.0f}`, `{.1f} km`, `{.0%}` for 0.15 as 15%, or `{.1s}` for 1.5M")
@@ -145,10 +149,10 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("color", part("color_scale"), "The colors")
         ]
         "axis" => [
-            key("type", .Names { names: cli.Value.choices<ScaleKind>() }, "Follows from the column if left out. The usual reason to set it is `log`")
+            key("type", .Names { names: spec_names<ScaleKind>() }, "Follows from the column if left out. The usual reason to set it is `log`")
             key("domain", .Ends, "The two ends, smaller first. Dates are text: `[\"2024-01-01\", \"2024-12-31\"]`")
             key("reverse", .Bool, "Swap the two ends")
-            key("sort", .Names { names: cli.Value.choices<Sort>() }, "Order names by their value on the other axis: what a layer shows for each, such as the total of a bar or the median of a `box`")
+            key("sort", .Names { names: spec_names<Sort>() }, "Order names by their value on the other axis: what a layer shows for each, such as the total of a bar or the median of a `box`")
             key("ticks", .Places, "Where the labels go, such as `[0, 2, 4, 8]` or `[\"2024-01-01\", \"2024-07-01\"]`. Round numbers if left out, and none with `[]`")
             key("signs", .Bool, "`false` hides minus and plus signs, for plots with two sides such as a population pyramid")
         ]
@@ -222,11 +226,12 @@ priv fn key_schema(k: Key) -> str {
         .Size => "{\"anyOf\":[{\"enum\":[\"small\",\"medium\",\"wide\"]},{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2},$length,{\"type\":\"array\",\"items\":$length,\"minItems\":2,\"maxItems\":2}],$about}"
         .Part { part } => "{\"$$ref\":\"#/$$defs/$part\",$about}"
         .PartList { part } => "{\"type\":\"array\",\"minItems\":1,\"items\":${schema_of(part)},$about}"
-        .Fields => "{\"type\":\"object\",\"additionalProperties\":{\"anyOf\":[{\"enum\":${std.json.encode(cli.Value.choices<Meaning>())}},${schema_of("field")}]},$about}"
+        .Fields => "{\"type\":\"object\",\"additionalProperties\":{\"anyOf\":[{\"enum\":${std.json.encode(spec_names<Meaning>())}},${schema_of("field")}]},$about}"
         .ColorMap | .Selects => "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"},$about}"
         .Palette => "{\"anyOf\":[{\"enum\":${std.json.encode(palette_names())}},{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1}],$about}"
         .Theme => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"},${schema_of("theme")}],$about}"
         .ThemeName => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"}],$about}"
+        .Pairs => "{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":[\"string\",\"number\"]},\"minItems\":2,\"maxItems\":2},$about}"
         .TextList => "{\"type\":\"array\",\"items\":{\"type\":\"string\"},$about}"
     }
 }
