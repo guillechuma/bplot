@@ -5,11 +5,25 @@ priv const FONTS: str = "'OpenMono Nerd', 'OpenMono', monospace"
 
 pub fn Scene.to_svg(scene: Scene) -> std.bytes.Bytes fails { svg.Error, image.Error } {
     let out = std.bytes.Bytes.with_capacity(1024 + scene.shapes.len() * 80)
+    scene.push_svg(mut out, false)?
+    out
+}
+
+/// In a web page the title is a label, because browsers show a `<title>` in a box of their own under the pointer.
+fn Scene.push_svg(scene: Scene, mut out: std.bytes.Bytes, in_page: bool) fails { svg.Error, image.Error } {
     let w = short(scene.width)
     let h = short(scene.height)
-    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${scene.written_length(scene.width)}\" height=\"${scene.written_length(scene.height)}\" viewBox=\"0 0 $w $h\" role=\"img\" font-family=\"$FONTS\">\n<title>")
-    push_escaped(mut out, scene.title)
-    out.push_str("</title>\n<rect width=\"$w\" height=\"$h\" fill=\"${written(scene.paper)}\"/>\n")
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${scene.written_length(scene.width)}\" height=\"${scene.written_length(scene.height)}\" viewBox=\"0 0 $w $h\" role=\"img\" font-family=\"$FONTS\"")
+    if in_page {
+        let title = std.bytes.Bytes.with_capacity(scene.title.len())
+        push_escaped(mut title, scene.title)
+        out.push_str(" aria-label=\"${std.text.from_utf8_lossy(title.view_of()).replace("\"", "&quot;")}\">")
+    } else {
+        out.push_str(">\n<title>")
+        push_escaped(mut out, scene.title)
+        out.push_str("</title>")
+    }
+    out.push_str("\n<rect width=\"$w\" height=\"$h\" fill=\"${written(scene.paper)}\"/>\n")
     let i: u64 = 0
     while i < scene.shapes.len() {
         let end = crowd_end(scene.shapes, i)
@@ -22,7 +36,6 @@ pub fn Scene.to_svg(scene: Scene) -> std.bytes.Bytes fails { svg.Error, image.Er
         i = std.num.max(end, i + 1)
     }
     out.push_str("</svg>\n")
-    out
 }
 
 priv fn Scene.written_length(scene: Scene, length: f64) -> str { if scene.printed() { "${short(length * scene.unit * MM_PER_POINT)}mm" } else { short(length) } }

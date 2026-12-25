@@ -88,6 +88,8 @@ priv struct Place {
     least: Insets = Insets {}
     /// Whether the figure has one legend for the colors of several plots, this one among them.
     colors_shared: bool = false
+    /// See [[Frame.hover]].
+    hover: bool = false
 }
 
 /// A plot with a place for everything except its marks.
@@ -136,6 +138,9 @@ priv struct Placed {
     faint: Vec<Vec<bool>>
     /// Notes on top of points or lines.
     covering: Vec<Covering>
+    /// See [[Scene.hints]] and [[Scene.unhinted]].
+    hints: Vec<Hint> = []
+    unhinted: u64 = 0
 }
 
 priv fn text(x: f64, y: f64, text: str, size: f64, color: u32) -> Shape {
@@ -193,6 +198,8 @@ struct Frame {
     width: f64
     height: f64
     look: Look
+    /// Whether to work out what the marks say in a web page.
+    hover: bool = false
 }
 
 fn Frame.at(f: Frame, panel: u64, x: f64, y: f64) -> (f64, f64) {
@@ -352,7 +359,7 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
     let every: u64 = if tilted { (TICK * 1.3 / slot).ceil().max(1.0).to_u64() } else { 1 }
     Arranged {
         insets: Insets { left, right: width - (right - name_room), top: panels_top, bottom: height - panels_bottom }
-        frame: Frame { xs: [x_scales[if free_x { i } else { 0 }].clone() for i in 0..grid.count], ys: [y_scales[if free_y { i } else { 0 }].clone() for i in 0..grid.count], panels, width, height, look }
+        frame: Frame { xs: [x_scales[if free_x { i } else { 0 }].clone() for i in 0..grid.count], ys: [y_scales[if free_y { i } else { 0 }].clone() for i in 0..grid.count], panels, width, height, look, hover: place.hover }
         legend_x: if sideways { margin } else { width - margin - legend.width }, legend_y: if sideways { legend_y } else { panels_top }, legend
         // Titles stay beside the labels of their axis, also when the panels move to line up with others.
         x_title: (left + (right - left - name_room) / 2.0, panels_bottom + TICK_GAP + x_label_room + title_room - 6.0)

@@ -19,15 +19,16 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
         let (hidden, cut): (f64, u64) = (0.0, 0)
         let unsaid: Vec<u64> = []
         let faint: Vec<bool> = []
+        let spots: Vec<Spot> = []
         match layer.geom {
             .Point => {
-                let (below, outside) = draw_points(spec, art, art.marks[i], f, layer, constant, if b.layers[i].shape is .Some(c) { .Some(b.columns[c].clone()) } else { .None }, mut shapes)
+                let (below, outside) = draw_points(spec, art, art.marks[i], f, layer, constant, if b.layers[i].shape is .Some(c) { .Some(b.columns[c].clone()) } else { .None }, mut spots, mut shapes)
                 hidden = below
                 cut = outside
             }
-            .Line => cut = draw_lines(art.palette, art.marks[i], f, layer, constant, mut shapes)
+            .Line => cut = draw_lines(art.palette, art.marks[i], f, layer, constant, mut spots, mut shapes)
             .Bar | .Histogram => {
-                cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
+                cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut spots, mut shapes)
                 if last_bar == .Some(i) { draw_zero(f, bars_up, bars_flat, mut shapes) }
             }
             .Tile => cut = draw_tiles(b, art.palette, art.marks[i], f, opacity, mut shapes)
@@ -73,6 +74,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 if is_note(layer) { for s in shapes[first..shapes.len()] { if words_box(s) is .Some(p) { notes.push(Note { layer: i, panel: art.marks[i].panel_of(0), box: p }) } } }
             }
         }
+        if spots.len() > MOST_HINTS { out.unhinted += spots.len() } else if spots.len() > 0 { for h in hints_of(spec, b, art.marks[i], i, spots) { out.hints.push(h.clone()) } }
         out.hidden.push(hidden)
         out.unsaid.push(move unsaid)
         out.cut.push(cut)
@@ -105,7 +107,7 @@ priv fn draw_zero(f: Frame, up: bool, flat: bool, mut shapes: Vec<Shape>) {
 
 /// `of` is the column that sets their shape. Returns the share of points hidden below others, and how many
 /// fall outside the axes.
-priv fn draw_points(spec: Spec, art: Art, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, of: Option<Column>, mut shapes: Vec<Shape>) -> (f64, u64) {
+priv fn draw_points(spec: Spec, art: Art, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, of: Option<Column>, mut spots: Vec<Spot>, mut shapes: Vec<Shape>) -> (f64, u64) {
     let n = m.len()
     let centers = Vec.with_capacity<(f64, f64)>(n)
     for i in 0..n { centers.push(f.at(m.panel_of(i), m.x[i], m.y[i])) }
@@ -134,6 +136,7 @@ priv fn draw_points(spec: Spec, art: Art, m: Marks, f: Frame, layer: Layer, cons
         if constant is .None && m.color.len() == 0 { fill = f.look.category(0) }
         let r = if layer.set.size is .Some(d) { d / 2.0 } else if m.size.len() > 0 { art.sizes.radius(m.size[i]) } else { 3.5 }
         let form = layer.set.shape ?? if of is .Some(c) && m.shape.len() > 0 { c.shape_of(m.shape[i]) } else { .Circle }
+        if f.hover { spots.push(spot_at(i, centers[i], r)) }
         shapes.push(point_at(form, centers[i].0, centers[i].1, r, faded(fill, opacity), edge))
     }
     (hidden_share(shown, (layer.set.size ?? 6.0) / 2.0), cut)
@@ -156,7 +159,7 @@ priv fn spread(mut centers: Vec<(f64, f64)>, f: Frame) {
 // ---- Lines
 
 /// Draws one line for each panel and split. Returns how many points fall outside the panel.
-priv fn draw_lines(palette: Palette, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut shapes: Vec<Shape>) -> u64 {
+priv fn draw_lines(palette: Palette, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut spots: Vec<Spot>, mut shapes: Vec<Shape>) -> u64 {
     let width = layer.set.size ?? 2.0
     let opacity = layer.set.opacity ?? 1.0
     let cut: u64 = 0
@@ -173,8 +176,9 @@ priv fn draw_lines(palette: Palette, m: Marks, f: Frame, layer: Layer, constant:
                 draw_run(run, f.panels[panel], width, color, dashed, mut shapes)
                 run = []
             } else {
-                run.push(f.at(panel, m.x[end], m.y[end]))
-                if !f.holds(m, end) { cut += 1 }
+                let at = f.at(panel, m.x[end], m.y[end])
+                run.push(at)
+                if !f.holds(m, end) { cut += 1 } else if f.hover { spots.push(spot_at(end, at, width * 1.25)) }
             }
             end += 1
         }
@@ -273,7 +277,7 @@ priv fn bar_box(m: Marks, i: u64, f: Frame, flat: bool, tight: f64) -> (f64, f64
     (a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1))
 }
 
-priv fn draw_bars(palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool, constant: Option<u32>, mut shapes: Vec<Shape>) -> u64 {
+priv fn draw_bars(palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool, constant: Option<u32>, mut spots: Vec<Spot>, mut shapes: Vec<Shape>) -> u64 {
     let tight = squeeze(f, flat, m.slots)
     let opacity = layer.set.opacity ?? 1.0
     let cut: u64 = 0
@@ -293,6 +297,7 @@ priv fn draw_bars(palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool
             if !flat && y1 - y0 > 3.0 { if m.to[i] > 0.0 { y1 -= 1.0 } else { y0 += 1.0 } }
         }
         let fill = constant ?? if palette.column is .Some(_) && m.color.len() > 0 { palette.of(m.color[i]) } else { f.look.category(0) }
+        if f.hover { spots.push(Spot { mark: i, at: Panel { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, round: false }) }
         shapes.push(.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0, fill: faded(fill, opacity) })
     }
     cut

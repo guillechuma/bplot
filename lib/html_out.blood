@@ -1,0 +1,106 @@
+/// Writing a scene as a web page: the SVG, and a box with the numbers of the mark under the pointer. The page is one
+/// file that loads nothing, so it can be mailed and opened without a network.
+namespace bplot
+
+pub fn Scene.to_html(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
+    let picture = std.bytes.Bytes.with_capacity(1024 + scene.shapes.len() * 80)
+    scene.push_svg(mut picture, true)?
+    let page = html.Buffer.new()
+    page.doctype()
+    page.open("html", [])
+    page.open("head", [])
+    page.void_element("meta", [("charset", "utf-8")])
+    page.void_element("meta", [("name", "viewport"), ("content", "width=device-width, initial-scale=1")])
+    page.element("title", [], scene.title)
+    page.style(html.Css.raw_trusted("${page_colors(scene.paper)}$PAGE_STYLE"))
+    page.close("head")
+    page.open("body", [])
+    // Our own SVG, in which every word from the data is escaped.
+    page.raw_trusted(std.text.from_utf8_lossy(picture.view_of()))
+    if scene.hints.len() > 0 {
+        page.element("div", [("id", "hint"), ("role", "status"), ("hidden", "")], "")
+        page.json_script("application/json", scene.hints, html.Attrs.new().set("id", "hints"))
+        page.script(html.Js.raw_trusted(PAGE_SCRIPT.clone()))
+    }
+    page.close("body")
+    page.close("html")
+    std.bytes.of_str(page.finish().into_str())
+}
+
+/// The page around the plot has its background, and the box the opposite.
+priv fn page_colors(paper: u32) -> str {
+    let ink = if contrast(paper, DARK_INK) > contrast(paper, LIGHT_INK) { DARK_INK } else { LIGHT_INK }
+    ":root{--paper:${written(paper)};--ink:${written(ink)}}"
+}
+
+priv const PAGE_STYLE: str = r#"
+body{margin:0;background:var(--paper)}
+svg{display:block;margin:0 auto;max-width:100%;height:auto}
+#hint{position:fixed;left:0;top:0;pointer-events:none;box-sizing:border-box;max-width:min(320px,100vw);padding:8px 10px;border-radius:6px;background:var(--ink);color:var(--paper);font:13px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}
+#hint b{display:block}
+#hint div{display:flex;justify-content:space-between;gap:16px}
+#hint span:first-child{opacity:.75}
+#hint span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+"#
+
+/// Finds the mark under the pointer, or the nearest one within reach. Words go in as text and never as HTML.
+priv const PAGE_SCRIPT: str = r#"
+(() => {
+  const REACH = 24;
+  const hints = JSON.parse(document.getElementById("hints").textContent);
+  const svg = document.querySelector("svg"), box = document.getElementById("hint");
+  const ring = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  for (const [k, v] of [["fill", "none"], ["stroke", "var(--ink)"], ["stroke-width", 1.5], ["pointer-events", "none"], ["visibility", "hidden"]]) ring.setAttribute(k, v);
+  svg.append(ring);
+  let shown = null;
+
+  const nearest = (x, y) => {
+    let best = null, least = REACH, size = Infinity;
+    for (const h of hints) {
+      const dx = Math.max(h.x - x, 0, x - h.x - h.w), dy = Math.max(h.y - y, 0, y - h.y - h.h);
+      const away = Math.hypot(dx, dy), area = h.w * h.h;
+      // Later marks cover earlier ones, and small ones are harder to hit.
+      if (away < least || (away === least && area <= size)) { best = h; least = away; size = area; }
+    }
+    return best;
+  };
+
+  const hide = () => { shown = null; box.hidden = true; ring.setAttribute("visibility", "hidden"); };
+
+  const show = h => {
+    shown = h;
+    box.replaceChildren();
+    for (let i = 0; i < h.words.length; i += 2) {
+      if (h.words[i] === "") {
+        box.append(Object.assign(document.createElement("b"), { textContent: h.words[i + 1] }));
+        continue;
+      }
+      const line = document.createElement("div");
+      for (const text of [h.words[i], h.words[i + 1]]) line.append(Object.assign(document.createElement("span"), { textContent: text }));
+      box.append(line);
+    }
+    const gap = h.round ? 2 : 0;
+    const place = { x: h.x - gap, y: h.y - gap, width: h.w + 2 * gap, height: h.h + 2 * gap, rx: h.round ? h.w / 2 + gap : 0 };
+    for (const k in place) ring.setAttribute(k, place[k]);
+    ring.setAttribute("visibility", "visible");
+    box.hidden = false;
+  };
+
+  const move = e => {
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    const h = nearest(p.x, p.y);
+    if (!h) return hide();
+    if (h !== shown) show(h);
+    const { width, height } = box.getBoundingClientRect(), room = document.documentElement;
+    const left = e.clientX + 14 + width > room.clientWidth ? e.clientX - 14 - width : e.clientX + 14;
+    const top = e.clientY + 14 + height > room.clientHeight ? e.clientY - 14 - height : e.clientY + 14;
+    box.style.transform = `translate(${Math.max(0, left)}px,${Math.max(0, top)}px)`;
+  };
+
+  svg.addEventListener("pointermove", move);
+  svg.addEventListener("pointerdown", move);
+  svg.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") hide(); });
+  addEventListener("keydown", e => { if (e.key === "Escape") hide(); });
+  addEventListener("scroll", hide, { passive: true });
+})();
+"#

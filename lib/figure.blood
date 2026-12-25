@@ -62,8 +62,8 @@ pub fn Spec.place_in(figure: Spec, i: u64, at: str) -> str {
 }
 
 /// Draws a figure. `inputs` has what each of its `plots` is drawn from, and `facts` the answers to its own.
-/// With `room`, a figure that is larger is laid out again to fit in it.
-pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = [], room: Option<Room> = .None) -> Plot fails { Problems } {
+/// With `room`, a figure that is larger is laid out again to fit in it. With `hover`, the scene has [[Scene.hints]].
+pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = [], room: Option<Room> = .None, hover: bool = false) -> Plot fails { Problems } {
     let figure = asked.clone()
     let (labels, about_facts) = filled(asked, facts)?
     figure.labels = labels
@@ -90,10 +90,14 @@ pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = [], 
     let grid = lined_up(figure, parts, spans, body, common)?
     let report = Report { rows: Rows { read: 0, drawn: 0, dropped: [] }, size: figure.size.clone() ?? .Null, tables: Map.new(), facts: facts.clone(), plots: [], layers: [], scales: [], guesses: [], notes: [], warnings: about_facts }
     figure.plots = []
+    let (hints, unhinted): (Vec<Hint>, u64) = ([], 0)
     for i in 0..parts.len() {
         let place = grid.places[i].clone()
+        place.hover = hover
         let (own, placed) = draw_arranged(parts[i].spec, parts[i].b, parts[i].art, arrange(parts[i].spec, parts[i].b, parts[i].art, place)?, place)
         for s in own { shapes.push(s.moved(grid.corners[i].0, grid.corners[i].1)) }
+        for h in placed.hints { hints.push(h.moved(grid.corners[i].0, grid.corners[i].1)) }
+        unhinted += placed.unhinted
         let (said, spec) = finished(parts[i].clone(), placed)
         report.rows.read += said.rows.read
         report.rows.drawn += said.rows.drawn
@@ -111,7 +115,7 @@ pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = [], 
     if legend.cut.len() > 0 { report.warnings.push(Problem { code: "cut_legend", at: "legend", message: "the legend has no room for the end of ${listed(legend.cut)}", suggest: "use shorter names, or set `legend` to `bottom`" }) }
 
     let title = if figure.labels.title != "" { spoken(figure.labels) } else { std.text.join([spoken(p.spec.labels) for p in parts], "; ") }
-    let scene = Scene { width: place.width, height: place.height, title, shapes, paper: look.paper, unit: page.unit }
+    let scene = Scene { width: place.width, height: place.height, title, shapes, paper: look.paper, unit: page.unit, hints, unhinted }
     if unknown_characters(scene) is .Some(p) { report.warnings.push(p) }
     // Plots with the same data often have the same thing to say.
     report.notes = once(report.notes)

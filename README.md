@@ -1,6 +1,6 @@
 # bplot
 
-Draw PNG, SVG and PDF charts from CSV or TSV files, also compressed as `.gz`. Start with command-line flags, then save an editable
+Draw PNG, SVG, PDF and HTML charts from CSV or TSV files, also compressed as `.gz`. Start with command-line flags, then save an editable
 JSON spec. Every chart comes with a report of what was drawn, dropped or inferred.
 Written in [Blood](https://github.com/anomalyco/blood).
 
@@ -36,7 +36,11 @@ picture itself. Other terminals, and tmux, get dots, blocks and letters. `--styl
 bplot edit penguins.json 'labels.title=Body mass and flipper length' legend=top -w
 bplot check penguins.json
 bplot draw penguins.json -o penguins.svg   # or .pdf
+bplot draw penguins.json -o penguins.html
 ```
+
+The `.html` file is the same picture as a web page. Point at a dot, a bar or a line to see its numbers. It is one file
+that loads nothing, so it can be mailed.
 
 Without `-w`, `edit` previews the changed JSON. With the optional viewer installed,
 `bplot view penguins.json` follows changes to both the spec and its data.

@@ -9,14 +9,14 @@ pub struct Plot {
 }
 
 /// Draws `spec` using `table`, with the answers to its `facts`. For a spec with `plots`, see [[draw_figure]].
-/// With `room`, a plot that is larger is laid out again to fit in it.
-pub fn draw(asked: Spec, move table: Table, facts: Vec<Fact> = [], room: Option<Room> = .None) -> Plot fails { Problems } {
+/// With `room`, a plot that is larger is laid out again to fit in it. With `hover`, the scene has [[Scene.hints]].
+pub fn draw(asked: Spec, move table: Table, facts: Vec<Fact> = [], room: Option<Room> = .None, hover: bool = false) -> Plot fails { Problems } {
     let r = ready(asked, move table, facts)?
     let page = r.spec.page_size() ?? PageSize { w: SIZES[1].1, h: .None, unit: SCREEN_UNIT }
     if room is .Some(most) { page = r.spec.shrink(page, most) }
-    let place = Place { width: page.w, height: page.h ?? SIZES[1].2 }
+    let place = Place { width: page.w, height: page.h ?? SIZES[1].2, hover }
     let (shapes, placed) = draw_arranged(r.spec, r.b, r.art, arrange(r.spec, r.b, r.art, place)?, place)
-    let scene = Scene { width: place.width, height: place.height, title: spoken(r.spec.labels), shapes, paper: r.spec.look().paper, unit: page.unit }
+    let scene = Scene { width: place.width, height: place.height, title: spoken(r.spec.labels), shapes, paper: r.spec.look().paper, unit: page.unit, hints: placed.hints.clone(), unhinted: placed.unhinted }
     let (report, resolved) = finished(move r, placed)
     if unknown_characters(scene) is .Some(p) { report.warnings.push(p) }
     Plot { scene: move scene, report: move report, resolved: move resolved }

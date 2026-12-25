@@ -13,7 +13,7 @@ program written in Blood. Agents are the main users, and people can use it direc
 4. The default look is good enough to publish.
 5. The same spec and data always give the same bytes.
 
-**Not goals for now:** interactivity, 3D, networks, Sankey diagrams, maps, and data wrangling such as
+**Not goals for now:** interactivity beyond [numbers under the pointer](#web-pages), 3D, networks, Sankey diagrams, maps, and data wrangling such as
 joins and pivots.
 
 ## Principles
@@ -219,7 +219,7 @@ that doesn't fit is left out with a warning.
 |---|---|
 | `bplot describe FILE` | Columns, guessed meanings, ranges, missing values, sample values |
 | `bplot check SPEC` | Validates the spec against the data. `--resolved` prints it with every default filled in |
-| `bplot draw SPEC -o plot.png` | Draws the plot and prints a report. The file ending picks PNG, SVG or PDF |
+| `bplot draw SPEC -o plot.png` | Draws the plot and prints a report. The file ending picks PNG, SVG, PDF or a web page |
 | `bplot show FILE` | Shows the plot in the terminal, as an image or with characters. Takes a spec, or the flags of `draw` |
 | `bplot edit SPEC PATH=VALUE...` | Prints a changed spec, or writes it with `-w`. Paths look like those in errors. Refuses changes that make the spec wrong |
 | `bplot view SPEC` | Opens a window that follows changes to the spec and its data, and returns once it is open. The report has the window's process id as `window` |
@@ -284,7 +284,7 @@ what was really drawn.
 
 ```text
 spec + data -> decode -> bind columns -> resolve defaults -> stats -> scales -> layout -> scene -> SVG
-                                                                                           |-> PNG
+                                                                                           |-> PNG, PDF, web page
                                                                                            \-> report
 ```
 
@@ -296,11 +296,25 @@ spec + data -> decode -> bind columns -> resolve defaults -> stats -> scales -> 
 - **Jitter** isn't random. It steps by the golden ratio, which covers the space evenly and always gives
   the same picture. It is on by default when many points share a name on an axis.
 
+### Web pages
+
+`-o plot.html` writes the SVG in a page with a short script. It shows the numbers of the mark under the pointer, or of
+the nearest one, for points, bars and lines.
+
+- **The picture is the same one.** Zooming and filtering would need axes and stats a second time, in JavaScript, and
+  the two could disagree. So the script only looks up words that `bplot` wrote.
+- **Hints are a list beside the shapes.** `Scene.hints` has a place and words for each mark, worked out only for a page.
+  Shapes don't know their rows, so the other formats don't change, and a crowd drawn as one picture has hints too.
+- **Numbers are in full,** because the plot already shows them rounded. A name from a `text` layer comes first, also when
+  there was no room for it in the plot.
+- **One file that loads nothing.** Words go into the page as JSON and are shown as text, never as HTML.
+- A layer with more than 20,000 marks has no hints, and the report says so. Tiles, boxes, ranges and curves have none yet.
+
 ### Packages
 
 | Package | Contents | Access |
 |---|---|---|
-| `bplot` | Everything from decoding to SVG, PNG and PDF bytes, as a library | None (`caps: []`) |
+| `bplot` | Everything from decoding to SVG, PNG, PDF and HTML bytes, as a library | None (`caps: []`) |
 | `bplot_cli` | Arguments, files, terminal output | Files, arguments, standard streams, starting `bplot-view` |
 | `bplot_view` | The window, as a program of its own called `bplot-view` | The same, and the graphics card through `ui` |
 
@@ -338,6 +352,7 @@ a WebAssembly build open.
 | `color` | Parsing colors, and Oklab for palettes and contrast checks | None |
 | `svg` | Its public path, stroke and fill functions draw our shapes for PNG | None |
 | `image` | Writing the PNG file | None |
+| `html` | Building web pages, with everything from the data escaped | None |
 | `verify` | Property tests | Tests only |
 | `bsqlite` | The `query` key | Clock, files, standard streams |
 | `ui`, `ui.app` | The window of `bplot view` | C code for Wayland, X11, fonts and Vulkan, only in `bplot-view` |

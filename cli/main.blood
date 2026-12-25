@@ -62,7 +62,7 @@ pub enum Bplot {
 pub struct DrawArgs {
     @cli.Command(positional: true, value_name: "FILE", help: "A CSV or TSV file, also as .gz, with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
     pub file: str
-    @cli.Command(short: "o", value_name: "PATH", help: "Where to write the plot, ending in .png, .svg or .pdf", default: "plot.png")
+    @cli.Command(short: "o", value_name: "PATH", help: "Where to write the plot, ending in .png, .svg, .pdf or .html", default: "plot.png")
     pub output: str
     @cli.Command(value_name: "SQL", help: "SELECT that makes the rows to plot. The file is the table `data`") pub query: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column for the x axis") pub x: Option<str>
@@ -102,7 +102,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
 
 /// What `bplot` alone prints. It has to be enough for someone who has never seen the program.
 priv const FIRST_PAGE: str = """
-bplot draws good-looking plots from a CSV or TSV file, as PNG, SVG or PDF.
+bplot draws good-looking plots from a CSV or TSV file, as PNG, SVG, PDF or a web page.
 
   bplot guide quick        first plot, editing and saving a spec. Agents: read this first
   bplot guide              full guide
@@ -207,15 +207,24 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
         }
     }
     if d.spec { return tidy(std.json.encode_pretty(spec)) }
-    let (svg, pdf) = (d.output.ends_with(".svg"), d.output.ends_with(".pdf"))
-    if !svg && !pdf && !d.output.ends_with(".png") {
-        fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png, .svg or .pdf", suggest: if d.output.ends_with(".eps") { "${d.output[0..d.output.len() - 4]}.pdf" } else { "plot.png" } })
+    let (svg, pdf, page) = (d.output.ends_with(".svg"), d.output.ends_with(".pdf"), d.output.ends_with(".html"))
+    if !svg && !pdf && !page && !d.output.ends_with(".png") {
+        fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png, .svg, .pdf or .html", suggest: if d.output.ends_with(".eps") { "${d.output[0..d.output.len() - 4]}.pdf" } else { "plot.png" } })
     }
-    let plot = plot_from(spec, base)?
+    let plot = plot_from(spec, base, .None, page)?
     let image = picture_of(plot.scene, d.output)?
-    if (svg || pdf) && plot.scene.pictured() > 0 {
+    if (svg || pdf || page) && plot.scene.pictured() > 0 {
         plot.report.notes.push(bplot.Problem {
-            code: "drawn_as_picture", message: "${plot.scene.pictured()} marks are one picture inside the ${if svg { "SVG" } else { "PDF" }}, which keeps the file small. Axes, titles and labels are still shapes and text"
+            code: "drawn_as_picture", message: "${plot.scene.pictured()} marks are one picture inside the ${if svg { "SVG" } else if pdf { "PDF" } else { "page" }}, which keeps the file small. Axes, titles and labels are still shapes and text"
+        })
+    }
+    if page && plot.scene.unhinted > 0 {
+        plot.report.notes.push(bplot.Problem {
+            code: "too_many_to_point_at", message: "${plot.scene.unhinted} marks show nothing when pointed at, because their layer has more than ${bplot.MOST_HINTS}", suggest: "group the rows with a `stat` or a `query`"
+        })
+    } else if page && plot.scene.hints.len() == 0 {
+        plot.report.notes.push(bplot.Problem {
+            code: "nothing_to_point_at", message: "the page shows the plot without numbers under the pointer, which only points, bars and lines have", suggest: "write a .svg, or add a `point`, `bar` or `line` layer"
         })
     }
     // The spec is checked before the first write and saved last, so a bad path for either writes nothing.
@@ -226,9 +235,9 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
     if json { std.json.encode(plot.report) } else { report_text(plot.report) }
 }
 
-/// The bytes of an SVG, PDF or PNG, by the ending of `path`.
+/// The bytes of an SVG, PDF, web page or PNG, by the ending of `path`.
 priv fn picture_of(scene: bplot.Scene, path: str) -> Vec<u8> fails { bplot.Problems } {
-    try { if path.ends_with(".svg") { scene.to_svg()?.view_of().to_vec() } else if path.ends_with(".pdf") { scene.to_pdf()? } else { scene.to_png()? } } catch {
+    try { if path.ends_with(".svg") { scene.to_svg()?.view_of().to_vec() } else if path.ends_with(".pdf") { scene.to_pdf()? } else if path.ends_with(".html") { scene.to_html()? } else { scene.to_png()? } } catch {
         _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" })
     }
 }
@@ -372,11 +381,12 @@ priv fn load_spec(path: str) -> (bplot.Spec, str) needs { std.sys.Fs, std.sys.St
     (bplot.Spec.parse(text)?, path[0..folder_end].clone())
 }
 
-/// The plot of a spec whose paths start at `base`. With `room`, it is laid out to fit in it.
-priv fn plot_from(spec: bplot.Spec, base: str, room: Option<bplot.Room> = .None) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
-    if !spec.plots.is_empty() { return figure_from(spec, base, room)? }
+/// The plot of a spec whose paths start at `base`. With `room`, it is laid out to fit in it. With `hover`, it says
+/// what its marks are, for a web page.
+priv fn plot_from(spec: bplot.Spec, base: str, room: Option<bplot.Room> = .None, hover: bool = false) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+    if !spec.plots.is_empty() { return figure_from(spec, base, room, hover)? }
     let data = load_data(spec, base, mut Shelf { keeps: false, paths: [], tables: [] })?
-    let plot = bplot.draw(themed(spec, base)?, data.table, data.facts, room)?
+    let plot = bplot.draw(themed(spec, base)?, data.table, data.facts, room, hover)?
     plot.report.tables = data.rows
     for w in data.warnings { plot.report.warnings.push(w.clone()) }
     move plot

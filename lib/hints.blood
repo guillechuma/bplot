@@ -1,0 +1,117 @@
+/// What a web page says about the mark under the pointer. Pictures don't need it, so it is only worked out when
+/// asked for.
+namespace bplot
+
+/// A mark that has something to say, with its place on the page.
+@derive(Eq, Show, std.Json)
+pub struct Hint {
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+    /// Whether the mark is a point, so that a ring goes around it and not a box.
+    pub round: bool
+    /// Pairs of a title and a value, such as `Month` and `Mar`. The first title is empty when the mark has a name.
+    pub words: Vec<str>
+}
+
+/// Where mark `mark` of a layer was drawn.
+struct Spot {
+    mark: u64
+    at: Panel
+    round: bool
+}
+
+/// More marks than this in one layer have no hints, because each takes about 150 bytes.
+pub const MOST_HINTS: u64 = 20000
+
+/// A point, or a place on a line when `r` is small.
+fn spot_at(mark: u64, center: (f64, f64), r: f64) -> Spot { Spot { mark, at: Panel { x: center.0 - r, y: center.1 - r, w: 2.0 * r, h: 2.0 * r }, round: true } }
+
+/// The hints of layer `i`, for the marks that were drawn.
+priv fn hints_of(spec: Spec, b: Bound, m: Marks, i: u64, spots: Vec<Spot>) -> Vec<Hint> {
+    [Hint { x: tenth(s.at.x), y: tenth(s.at.y), w: tenth(s.at.w), h: tenth(s.at.h), round: s.round, words: hint_words(spec, b, m, i, s.mark) } for s in spots]
+}
+
+fn Hint.moved(h: Hint, dx: f64, dy: f64) -> Hint { Hint { x: tenth(h.x + dx), y: tenth(h.y + dy), ..h.clone() } }
+
+priv fn hint_words(spec: Spec, b: Bound, m: Marks, i: u64, k: u64) -> Vec<str> {
+    let u = b.layers[i]
+    let stat = spec.layers[i].stat ?? .Identity
+    let out: Vec<str> = []
+    // Columns that were said already, so that a color that repeats an axis isn't said twice.
+    let said: Vec<u64> = []
+    let row: Option<u64> = if k < m.row.len() { .Some(m.row[k]) } else { .None }
+    if row is .Some(r) {
+        // The names that a text layer writes, which are often left out where marks are crowded.
+        for l in b.layers {
+            if l.label is .Some(c) {
+                let name = label_words(b.columns[c], r)
+                if name == "" || said.contains(c) || !b.columns[c].meaning.is_names() { continue }
+                out.push("")
+                out.push(name)
+                said.push(c)
+            }
+        }
+    }
+    let (place, measure) = if u.flat { (u.y, u.x) } else { (u.x, u.y) }
+    let (place_title, measure_title) = if u.flat { (spec.labels.y.clone(), spec.labels.x.clone()) } else { (spec.labels.x.clone(), spec.labels.y.clone()) }
+    if place is .Some(c) {
+        if !said.contains(c) {
+            let column = b.columns[c].clone()
+            let direct = m.to.len() == 0 && !column.meaning.is_names()
+            out.push(title_or(place_title, titled(column)))
+            out.push(if direct { exact_label(column, if u.flat { m.y[k] } else { m.x[k] }) } else { place_name(b, u, m, k) })
+            said.push(c)
+        }
+    }
+    let value = if m.value.len() > 0 { m.value[k] } else if u.flat { m.x[k] } else { m.y[k] }
+    let signs = (if u.flat { spec.scales.x.signs } else { spec.scales.y.signs }) ?? true
+    if stat is .Count | .Bin {
+        out.push("Count")
+        out.push(number_label(value, 0, .Count))
+    } else if measure is .Some(c) {
+        let column = b.columns[c].clone()
+        // Shares have an axis title of their own, and the amount behind them is said as well.
+        let shares = spec.layers[i].position is .Some(.Fill)
+        out.push(if shares { worked_title(stat, titled(column)) } else { title_or(measure_title, worked_title(stat, titled(column))) })
+        let word = exact_label(column, value)
+        out.push(if signs { word } else { unsigned(word) })
+        said.push(c)
+    }
+    if spec.layers[i].position is .Some(.Fill) && k < m.to.len() {
+        out.push("Share")
+        out.push(value_label((m.to[k] - m.from[k]).abs(), .Fraction))
+    }
+    for (column, values, title) in [(u.color, m.color.clone(), spec.labels.color.clone()), (u.size, m.size.clone(), spec.labels.size.clone()), (u.shape, m.shape.clone(), spec.labels.shape.clone())] {
+        if column is .Some(c) {
+            if said.contains(c) || k >= values.len() { continue }
+            out.push(title_or(title, titled(b.columns[c])))
+            out.push(if values[k].is_nan() { "No value" } else { exact_label(b.columns[c], values[k]) })
+            said.push(c)
+        }
+    }
+    if u.group is .Some(c) {
+        let name = if k < m.split.len() { group_name(b, u, m.split[k]) } else { "" }
+        if name != "" && !said.contains(c) { out.push(titled(b.columns[c])); out.push(name) }
+    }
+    if stat is .Sum | .Mean | .Median && k < m.count.len() {
+        out.push("Rows")
+        out.push(number_label(m.count[k].to_f64(), 0, .Count))
+    }
+    out
+}
+
+/// The spec's own title. An axis can go without one, but a number in a list can't.
+priv fn title_or(own: Option<str>, usual: str) -> str { if own is .Some(t) { if t != "" { return t.replace("\n", " ") } }; usual.clone() }
+
+/// A value with all its digits, up to six decimals. On the page it is rounded, and pointing at it is how to see the rest.
+priv fn exact_label(c: Column, x: f64) -> str {
+    if x.is_nan() || c.meaning.is_names() || c.meaning.is_time() || c.meaning is .Duration { return label_of(c, x) }
+    if c.format is .Some(f) { return f.texts([x], false)[0].clone() }
+    let shown = if c.meaning is .Fraction { x * 100.0 } else { x }
+    if shown != 0.0 && (shown.abs() >= 1.0e15 || shown.abs() < 0.001) { return label_of(c, x) }
+    let near = std.num.parse_f64(std.text.fmt_f64_fixed(shown, 6)) ?? shown
+    let text = number_label(near, std.num.min(step_decimals(near.abs().fract()), 6), c.meaning)
+    if c.unit == "%" && !(c.meaning is .Percent | .Fraction) { "$text%" } else { text }
+}

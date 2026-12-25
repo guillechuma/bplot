@@ -1,0 +1,74 @@
+/// Web pages, and what they say about the mark under the pointer.
+namespace bplot
+
+priv const SHOP: str = "item,day,n,note\nPen,2024-01-01,2,<b>new</b>\nCup,2024-01-02,1234.5,plain\nPen,2024-01-03,4,\n"
+
+priv fn page_of(spec: str, data: str = SHOP) -> Plot fails { Problems } {
+    draw(Spec.parse(spec)?, Table.parse(std.bytes.of_str(data)) ?? fail Problems { list: [] }, [], .None, true)?
+}
+
+/// What each mark says, as `title=value`.
+priv fn said(p: Plot) -> Vec<str> {
+    [std.text.join(["${h.words[2 * i]}=${h.words[2 * i + 1]}" for i in 0..h.words.len() / 2], ", ") for h in p.scene.hints]
+}
+
+test "points, bars and lines say their numbers in full" {
+    let dots = page_of(r#"{"data":"d","aes":{"x":"day","y":"n","color":"item"},"layers":[{"geom":"point"}]}"#)?
+    assert said(dots) == ["Day=2024-01-01, N=2, Item=Pen", "Day=2024-01-02, N=1234.5, Item=Cup", "Day=2024-01-03, N=4, Item=Pen"]
+    let bars = page_of(r#"{"data":"d","aes":{"y":"item","x":"n","color":"item"},"layers":[{"geom":"bar","stat":"mean"}]}"#)?
+    assert said(bars).contains("Item=Pen, Mean n=3, Rows=2") && bars.scene.hints.len() == 2
+    assert said(page_of(r#"{"data":"d","aes":{"x":"item"},"layers":[{"geom":"bar"}]}"#)?).contains("Item=Pen, Count=2")
+    // An axis can go without a title, but a number can't.
+    let line = page_of(r#"{"data":"d","aes":{"x":"day","y":"n"},"layers":[{"geom":"line"}],"labels":{"x":"","y":"Sold"}}"#)?
+    assert said(line)[1] == "Day=2024-01-02, Sold=1234.5"
+}
+
+test "names, shares and hidden signs read as they do in the plot" {
+    let named = page_of(r#"{"data":"d","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"},{"geom":"text","aes":{"label":"note"}}]}"#)?
+    assert said(named)[1] == "=plain, Day=2024-01-02, N=1234.5" && said(named)[2] == "Day=2024-01-03, N=4"
+    let shares = page_of(r#"{"data":"d","aes":{"x":"g","y":"n","color":"k"},"layers":[{"geom":"bar","position":"fill"}]}"#, "g,k,n\na,p,1\na,q,3\n")?
+    assert said(shares).contains("G=a, N=3, Share=75%, K=q")
+    let pyramid = page_of(r#"{"data":"d","aes":{"y":"g","x":"n"},"layers":[{"geom":"bar"}],"scales":{"x":{"signs":false}}}"#, "g,n\na,-5\nb,3\n")?
+    assert said(pyramid).contains("G=a, N=5")
+}
+
+priv fn circles(p: Plot) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for s in p.scene.shapes { if s is .Circle { x, y, .. } { out.push((x, y)) } }
+    out
+}
+
+test "a hint is where its mark is, also in a figure" {
+    let spec = r#"{"data":"d","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}]}"#
+    let table = Table.parse(std.bytes.of_str(SHOP)) ?? fail Problems { list: [] }
+    let part = r#"{"aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}]}"#
+    let figure = draw_figure(Spec.parse("{\"data\":\"d\",\"plots\":[$part,$part]}")?, [Input { table: table.clone() }, Input { table }], [], .None, true)?
+    for p in [page_of(spec)?, figure] {
+        let at = circles(p)
+        assert at.len() == p.scene.hints.len() && at.len() > 0
+        for i in 0..at.len() {
+            let h = p.scene.hints[i].clone()
+            assert (h.x + h.w / 2.0 - at[i].0).abs() < 0.2 && (h.y + h.h / 2.0 - at[i].1).abs() < 0.2
+        }
+    }
+}
+
+test "a page keeps words from the data as words" {
+    let p = page_of(r#"{"data":"d","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"},{"geom":"text","aes":{"label":"note"}}],"labels":{"title":"\"Best\" <script>alert(1)</script> & more"}}"#, SHOP.replace("plain", "</script><img src=x>"))?
+    let page = std.text.from_utf8_lossy(p.scene.to_html()?)
+    assert page.starts_with("<!DOCTYPE html>") && page.contains("aria-label=\"&quot;Best&quot; &lt;script&gt;")
+    assert !page.contains("<script>alert") && !page.contains("<img") && !page.contains("<b>new")
+    // One for the numbers and one that shows them.
+    assert page.split("</script>").len() == 3
+    // Nothing is loaded from elsewhere.
+    let plain = std.text.from_utf8_lossy(page_of(r#"{"data":"d","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}]}"#)?.scene.to_html()?)
+    assert plain.contains("</script>") && !plain.contains("src=") && !plain.contains("https:") && !plain.contains("<link")
+}
+
+test "pictures have no hints, and their SVG is as before" {
+    let spec = Spec.parse(r#"{"data":"d","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}]}"#)?
+    let plain = draw(spec, Table.parse(std.bytes.of_str(SHOP)) ?? fail Problems { list: [] })?
+    let hovered = page_of(r#"{"data":"d","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}]}"#)?
+    assert plain.scene.hints.len() == 0 && plain.scene.to_svg()?.view_of().eq(hovered.scene.to_svg()?.view_of())
+    assert !std.text.from_utf8_lossy(plain.scene.to_html()?).contains("<script")
+}

@@ -73,6 +73,22 @@ test "thousands of marks become a picture inside an SVG" {
     }
 }
 
+test "a web page has the numbers behind its marks, and says when it can't" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str("a,b\n1.5,2\n2.5,4\n"))?
+        let (code, out) = bplot_with(["draw", "d.csv", "--x", "a", "--y", "b", "-o", "p.html"])?
+        assert code == 0 && !out.contains("to_point_at") && std.sys.Fs.read_text("p.html")?.contains(r#"["A","1.5","B","2"]"#)
+        std.sys.Fs.write("t.json", std.bytes.of_str(r#"{"data":"t.csv","aes":{"x":"a","y":"b","color":"c"},"layers":[{"geom":"tile"}]}"#))?
+        std.sys.Fs.write("t.csv", std.bytes.of_str("a,b,c\nx,y,1\nz,y,2\n"))?
+        assert bplot_with(["draw", "t.json", "-o", "p.html"])?.1.contains("nothing_to_point_at")
+        assert !bplot_with(["draw", "t.json", "-o", "p.svg"])?.1.contains("nothing_to_point_at")
+        let rows: Vec<str> = ["a,b"]
+        for i in 0..bplot.MOST_HINTS + 1 { rows.push("${i % 97}.5,${i % 89}.5") }
+        std.sys.Fs.write("d.csv", std.bytes.of_str(std.text.join(rows, "\n")))?
+        assert bplot_with(["draw", "d.csv", "--x", "a", "--y", "b", "-o", "p.html"])?.1.contains("too_many_to_point_at")
+    }
+}
+
 /// The codes that a file's problems have.
 priv fn codes_in(source: str) -> Vec<str> {
     let out: Vec<str> = []
