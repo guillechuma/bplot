@@ -1,4 +1,4 @@
-/// Several plots on one page: lined up, with a letter each, and with one legend for the colors they share.
+/// Several plots on one page: lined up, with a letter each, and with one legend for the colors and shapes they share.
 namespace bplot
 
 /// What one plot of a figure is drawn from.
@@ -24,7 +24,8 @@ priv const MOST_ROUNDS: u64 = 8
 @derive(Copy, Eq, Show)
 struct Span { left: u64, right: u64, top: u64, bottom: u64 }
 
-/// The spec of plot `i` with what it takes from the figure: the data, the colors, the theme and the legend's place.
+/// The spec of plot `i` with what it takes from the figure: the data, the colors, the shapes, the theme and the
+/// legend's place.
 pub fn Spec.part(figure: Spec, i: u64) -> Spec {
     let out = figure.plots[i].clone()
     // A query belongs to its data, so a plot with other data doesn't take it.
@@ -34,6 +35,7 @@ pub fn Spec.part(figure: Spec, i: u64) -> Spec {
     }
     for name in figure.fields.keys() { if out.fields.lookup(name) is .None { if figure.fields.lookup(name) is .Some(field) { out.fields.insert(name.clone(), field) } } }
     if out.scales.color == plain_colors() { out.scales.color = figure.scales.color.clone() }
+    if out.scales.shape.values.is_empty() { out.scales.shape = figure.scales.shape.clone() }
     out.theme = figure.theme.clone()
     if out.legend is .None { out.legend = figure.legend }
     out
@@ -53,7 +55,7 @@ pub fn Spec.place_in(figure: Spec, i: u64, at: str) -> str {
         "data" => !(own.data is .Null)
         "query" => own.query != "" || !(own.data is .Null)
         "fields" => for name in own.fields.keys() { if at == "fields.$name" || at.starts_with("fields.$name.") { break true } } else { false }
-        "scales" => !at.starts_with("scales.color") || own.scales.color != plain_colors()
+        "scales" => if at.starts_with("scales.color") { own.scales.color != plain_colors() } else if at.starts_with("scales.shape") { !own.scales.shape.values.is_empty() } else { true }
         "legend" => own.legend is .Some(_)
         // Files, and what only a figure has.
         _ => false
@@ -70,6 +72,7 @@ pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = [], 
     if figure.legend is .None { figure.legend = .Some(if is_narrow(asked) { .Bottom } else { .Right }) }
     let parts = ready_parts(figure, move inputs)?
     share_colors(mut parts)
+    share_shapes(mut parts)
     let common = common_legend(asked, parts)
 
     let look = asked.look()
@@ -147,11 +150,38 @@ priv fn ready_parts(asked: Spec, move inputs: Vec<Input>) -> Vec<Ready> fails { 
         let Input { table, facts } = move input
         let spec = asked.part(i)
         for name in asked.fields.keys() { if table.find(name) is .None && asked.plots[i].fields.lookup(name) is .None { spec.fields.remove(name) } }
-        try { parts.push(ready(spec, move table, facts)?) } catch { Problems { list } => for p in list { problems.push(Problem { at: asked.place_in(i, p.at), ..p.clone() }) } }
+        // Its colors and shapes can be about names that only some plots have, too.
+        let shared = Shared { color: asked.plots[i].scales.color == plain_colors(), shape: asked.plots[i].scales.shape.values.is_empty() }
+        try { parts.push(ready(spec, move table, facts, shared)?) } catch { Problems { list } => for p in list { problems.push(Problem { at: asked.place_in(i, p.at), ..p.clone() }) } }
         i += 1
+    }
+    if problems.len() == 0 {
+        let (color, shape) = (asked.scales.color.clone(), asked.scales.shape.clone())
+        if color != plain_colors() {
+            let named = [(name.clone(), "values.$name") for name in color.values.keys()]
+            for k in 0..color.dashed.len() { named.push((color.dashed[k].clone(), "dashed[$k]")) }
+            for p in unused_names("color", named, [p.b.color() for p in parts], parts) { problems.push(p.clone()) }
+        }
+        if !shape.values.is_empty() { for p in unused_names("shape", [(name.clone(), "values.$name") for name in shape.values.keys()], [p.b.shape() for p in parts], parts) { problems.push(p.clone()) } }
     }
     if problems.len() > 0 { fail Problems { list: once(problems) } }
     parts
+}
+
+/// What is wrong with the names that a figure gives a color or a shape. `named` has each with its place in the
+/// scale, and `columns` the column of each plot.
+priv fn unused_names(channel: str, named: Vec<(str, str)>, columns: Vec<Option<u64>>, parts: Vec<Ready>) -> Vec<Problem> {
+    let known: Vec<str> = []
+    let any = false
+    for i in 0..parts.len() {
+        // Tiles that count rows have colors without a column.
+        if channel == "color" { for u in parts[i].b.layers { if u.tile { any = true } } }
+        let c = columns[i] ?? continue
+        any = true
+        for level in parts[i].b.columns[c].levels { if !known.contains(level) { known.push(level.clone()) } }
+    }
+    if !any { return [Problem { code: "unused_channel", at: "scales.$channel", message: "no plot has a $channel column", suggest: "add `aes.$channel` to a plot" }] }
+    [Problem { code: "unknown_level", at: "scales.$channel.${n.1}", message: "no plot has a $channel for `${n.0}`. They have ${listed(known)}", suggest: closest(n.0, known) } for n in named if !known.contains(n.0)]
 }
 
 priv fn once(all: Vec<Problem>) -> Vec<Problem> {
@@ -176,6 +206,24 @@ priv fn share_colors(mut parts: Vec<Ready>) {
     }
 }
 
+/// Gives a name the same shape in every plot that has a shape for a column of that name.
+priv fn share_shapes(mut parts: Vec<Ready>) {
+    let names: Map<str, Vec<str>> = Map.new()
+    for p in parts {
+        let c = p.b.shape() ?? continue
+        let all = names.lookup(p.b.columns[c].name) ?? []
+        for level in color_order(p.b.columns[c]) { if !all.contains(level) { all.push(level.clone()) } }
+        names.insert(p.b.columns[c].name.clone(), all)
+    }
+    for i in 0..parts.len() {
+        let c = parts[i].b.shape() ?? continue
+        let all = names.lookup(parts[i].b.columns[c].name) ?? continue
+        // The shapes that names are asked to have, also those of names that this plot lacks, are taken.
+        let given = parts[i].asked.scales.shape.given(all)
+        for level in parts[i].b.columns[c].levels { if place_among(level, all) is .Some(k) { parts[i].spec.scales.shape.values.insert(level.clone(), given[k]) } }
+    }
+}
+
 /// The names that a figure explains once, for all plots that color by `column`.
 priv struct Common {
     /// Whether each plot is one of them.
@@ -189,27 +237,45 @@ priv struct Common {
 /// The first color column that at least two plots would need a legend for. A plot with a `legend` of its own keeps it.
 priv fn common_legend(asked: Spec, parts: Vec<Ready>) -> Option<Common> {
     let columns = [if asked.plots[i].legend is .Some(_) { "" } else { legend_column(parts[i]) } for i in 0..parts.len()]
-    let column = ""
-    for i in 0..columns.len() { if column == "" && columns[i] != "" && place_among(columns[i], columns[i + 1..columns.len()]) is .Some(_) { column = columns[i].clone() } }
-    if column == "" { return .None }
-    let has = [c == column for c in columns]
-    let first = place_among(column, columns) ?? return .None
-    let out = Common { has, title: parts[first].spec.labels.color.clone() ?? "", swatch: color_swatch(parts[first].spec, parts[first].b, parts[first].art.palette), names: ColorNames { names: [], gap: false, other: .None }, palette: parts[first].art.palette.clone() }
-    for i in 0..parts.len() {
-        if !out.has[i] { continue }
+    for i in 0..columns.len() {
+        if columns[i] == "" { continue }
+        let common = common_from(i, columns, parts) ?? continue
+        if [1u8 for has in common.has if has].len() > 1 { return .Some(common) }
+    }
+    .None
+}
+
+/// The legend of plot `first`, with the names of the later plots that it is right for. A plot that has another color
+/// or shape for one of the names needs a legend of its own.
+priv fn common_from(first: u64, columns: Vec<str>, parts: Vec<Ready>) -> Option<Common> {
+    let start = parts[first].clone()
+    let out = Common { has: Vec.filled<bool>(parts.len(), false), title: start.spec.labels.color.clone() ?? "", swatch: color_swatch(start.spec, start.b, start.art.palette), names: ColorNames { names: [], gap: false, other: .None }, palette: start.art.palette.clone() }
+    // The shapes that tell names apart, and not the one that a layer has for all of them.
+    let forms: Map<str, PointShape> = Map.new()
+    for i in first..parts.len() {
+        if columns[i] != columns[first] { continue }
         let p = parts[i].clone()
         let own = color_names(p.spec, p.b, p.art.marks, p.art.palette, p.b.color() ?? continue)
+        let formed = p.b.shape() == p.b.color()
+        let agrees = for n in own.names {
+            if place_among(n.name, [m.name.clone() for m in out.names.names]) is .Some(k) { if out.names.names[k].color != n.color { break false } }
+            if formed { if forms.lookup(n.name) is .Some(form) { if n.form != .Some(form) { break false } } }
+        } else { true }
+        if !agrees { continue }
+        out.has[i] = true
         // A square suits marks of different kinds.
         if color_swatch(p.spec, p.b, p.art.palette) != out.swatch { out.swatch = .Box }
         out.names.gap = out.names.gap || own.gap
-        if out.names.other is .None { out.names.other = own.other }
+        if out.names.other is .None || formed { out.names.other = own.other }
         for n in own.names {
+            if formed { if n.form is .Some(form) { forms.insert(n.name.clone(), form) } }
             if place_among(n.name, [m.name.clone() for m in out.names.names]) is .Some(k) {
                 out.names.names[k].dashed = out.names.names[k].dashed || n.dashed
                 if out.names.names[k].form is .None { out.names.names[k].form = n.form }
             } else { out.names.names.push(n.clone()) }
         }
     }
+    for k in 0..out.names.names.len() { if forms.lookup(out.names.names[k].name) is .Some(form) { out.names.names[k].form = .Some(form) } }
     .Some(out)
 }
 

@@ -45,6 +45,77 @@ test "plots get letters in order, and one legend for the colors they share" {
     assert places_of(figure_of([BIRD_DOTS, WAVES], r#""legend":"none","#)?, "auk").len() == 0
 }
 
+priv const BIRD_SHAPES: str = r#"{"aes":{"x":"wing","y":"mass","color":"kind","shape":"kind"},"layers":[{"geom":"point"}]}"#
+/// The same three kinds in another order, and without the emu.
+priv const TURNED: str = "kind,wing,mass\nemu,1,2\nowl,2,3\nauk,3,4\n"
+priv const TWO: str = "kind,wing,mass\nowl,2,3\nauk,3,4\n"
+
+/// The shape of every point, and then of every swatch in a legend.
+priv fn point_forms(p: Plot) -> Vec<PointShape> {
+    let out: Vec<PointShape> = []
+    for s in p.scene.shapes {
+        if s is .Circle { .. } { out.push(.Circle) }
+        if s is .Marker { form, .. } { out.push(form) }
+    }
+    out
+}
+
+/// `plot` with these shapes of its own.
+priv fn shaped(plot: str, values: str) -> str { plot.replace("\"layers\"", "\"scales\":{\"shape\":{\"values\":$values}},\"layers\"") }
+
+test "a name has the same shape in every plot, and in the legend" {
+    let p = figure_of([BIRD_SHAPES, BIRD_SHAPES], "", [BIRDS, TURNED])?
+    // Auk, owl and emu twice each, then emu, owl and auk, and the legend.
+    assert point_forms(p).eq([.Circle, .Circle, .Triangle, .Triangle, .Square, .Square, .Square, .Triangle, .Circle, .Circle, .Triangle, .Square])
+    assert places_of(p, "Kind").len() == 1
+    let chosen = figure_of([BIRD_SHAPES, BIRD_SHAPES], r#""scales":{"shape":{"values":{"emu":"circle"}}},"#, [BIRDS, TWO])?
+    // The emu's circle is taken in the plot without an emu as well.
+    assert point_forms(chosen).eq([.Triangle, .Triangle, .Square, .Square, .Circle, .Circle, .Square, .Triangle, .Triangle, .Square, .Circle])
+    // Shapes of another column than the colors are the same everywhere too.
+    let apart = BIRD_SHAPES.replace("\"color\":\"kind\",", "")
+    assert point_forms(figure_of([apart.clone(), apart], r#""legend":"none","#, [BIRDS, TURNED])?)[6..9].eq([.Square, .Triangle, .Circle])
+}
+
+test "a plot with other colors or shapes for the same names has its own legend" {
+    let other = shaped(BIRD_SHAPES, r#"{"auk":"plus"}"#)
+    let p = figure_of([BIRD_SHAPES, other.clone()], "")?
+    assert places_of(p, "Kind").len() == 2
+    assert [f for f in point_forms(p) if f is .Plus].len() == 3
+    // The other two still share one.
+    assert places_of(figure_of([BIRD_SHAPES, other.clone(), BIRD_SHAPES], "")?, "Kind").len() == 2
+    assert places_of(figure_of([other.clone(), BIRD_SHAPES, BIRD_SHAPES], "")?, "Kind").len() == 2
+    // The same choice twice is no difference.
+    assert places_of(figure_of([other.clone(), other], "")?, "Kind").len() == 1
+    let red = BIRD_DOTS.replace("\"layers\"", r##""scales":{"color":{"values":{"owl":"#ff0000"}}},"layers""##)
+    assert places_of(figure_of([BIRD_DOTS, red], "")?, "Kind").len() == 2
+    // Points without a shape column have nothing to disagree with, whatever the order.
+    let diamonds = BIRD_DOTS.replace(r#""geom":"point""#, r#""geom":"point","set":{"shape":"diamond"}"#)
+    let mixed = figure_of([diamonds, BIRD_SHAPES], "")?
+    assert places_of(mixed, "Kind").len() == 1 && point_forms(mixed)[12..15].eq([.Circle, .Triangle, .Square])
+}
+
+test "a figure's colors and shapes can be about names that only some plots have" {
+    let both = r##""scales":{"color":{"values":{"emu":"#102030"},"dashed":["emu"]},"shape":{"values":{"emu":"plus"}}},"##
+    let lines = BIRD_DOTS.replace("point", "line")
+    let p = figure_of([BIRD_SHAPES, BOXES, BIRD_DOTS, lines.clone()], both, [BIRDS, BIRDS, TWO, BIRDS])?
+    // Two points, and the emu in the legend.
+    assert [f for f in point_forms(p) if f is .Plus].len() == 3
+    assert wrong_figure([BIRD_SHAPES, BOXES], r#""scales":{"shape":{"values":{"emo":"plus"}}},"#) == "unknown_level scales.shape.values.emo"
+    assert wrong_figure([BIRD_DOTS, BOXES], r#""scales":{"shape":{"values":{"emu":"plus"}}},"#) == "unused_channel scales.shape"
+    assert wrong_figure([lines, BOXES], r#""scales":{"color":{"dashed":["emo"]}},"#) == "unknown_level scales.color.dashed[0]"
+    assert wrong_figure([BOXES], r##""scales":{"color":{"values":{"emu":"#102030"}}},"##) == "unused_channel scales.color"
+    // A plot still has to have the names in its own.
+    assert wrong_figure([shaped(BIRD_SHAPES, r#"{"emo":"plus"}"#)], "") == "unknown_level plots[0].scales.shape.values.emo"
+}
+
+priv fn repeats_shapes(p: Plot) -> bool { [w.code.clone() for w in p.report.warnings].contains("too_many_shapes") }
+
+test "shapes that repeat because of the names in other plots are a warning" {
+    let six = "kind,wing,mass\na,1,1\nb,2,1\nc,3,1\nd,4,1\ne,5,1\nf,6,1\n"
+    assert repeats_shapes(figure_of([BIRD_SHAPES, BIRD_SHAPES], "", [six.clone(), "kind,wing,mass\ng,1,1\na,2,1\n"])?)
+    assert !repeats_shapes(figure_of([BIRD_SHAPES, BIRD_SHAPES], "", [six, "kind,wing,mass\nf,1,1\na,2,1\n"])?)
+}
+
 test "a name has the same color in every plot" {
     let p = figure_of([BIRD_DOTS, BIRD_DOTS], "", [BIRDS, "kind,wing,mass\nowl,1,2\nkiwi,2,3\nauk,3,4\n"])?
     let colors: Map<str, u32> = Map.new()

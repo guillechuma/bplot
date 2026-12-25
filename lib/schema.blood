@@ -80,7 +80,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("layout", .TextList, "Where the plots go: a text for each row with the letter of each plot. In `[\"aab\", \"ccc\"]`, `a` is twice as wide as `b`, and `c` is below both. `.` leaves a place empty. Two beside each other if left out")
             key("letters", .Names { names: spec_names<Letters>() }, "How the plots are named in the picture. `lower` if left out")
             key("fields", .Fields, "What columns mean, for all plots that have them")
-            key("scales", part("figure_scales"), "The colors, for all plots")
+            key("scales", part("figure_scales"), "The colors and shapes, for all plots that have the names")
             key("labels", part("figure_labels"), "Titles of the whole figure")
             key("legend", .Names { names: spec_names<LegendPlace>() }, "Where legends go. Colors that several plots share have one for the whole figure")
             key("theme", .Theme, "The background and colors of the whole figure, as in a spec")
@@ -103,7 +103,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("subtitle", .Text, "Below the title")
             key("caption", .Text, "Small, at the bottom, such as the source")
         ]
-        "figure_scales" => [key("color", part("color_scale"), "The colors")]
+        "figure_scales" => [key("color", part("color_scale"), "The colors"), key("shape", part("shape_scale"), "The shapes of points")]
         "aes" => [
             key("x", .Column, "Column for the x axis")
             key("y", .Column, "Column for the y axis")
@@ -121,7 +121,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("set", part("set"), "Constants for this layer")
             key("stat", .Names { names: spec_names<Stat>() }, "What to work out before drawing")
             key("position", .Names { names: spec_names<Position>() }, "What to do with marks in the same place")
-            key("bins", .Whole { lo: 1, hi: 500 }, "How many equal bins, for a histogram. For a `tile`, the most bins along each axis of numbers or dates")
+            key("bins", .Whole { lo: 1, hi: 500 }, "How many equal bins, for a histogram. A value on an edge is in the bin that starts there. For a `tile`, the most bins along each axis of numbers or dates")
             key("bin_width", .Number { lo: 0.0, hi: std.f64.INFINITY }, "Width of each bin instead, in the column's units: days for dates, seconds for durations")
             key("bandwidth", .Number { lo: 0.0, hi: std.f64.INFINITY }, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail")
             key("pairs", .Pairs, "Which groups each `bracket` compares: `[[\"Control\", \"Drug A\"], [\"Control\", \"Drug B\"]]`. All pairs if left out, for up to 4 groups")
@@ -167,7 +167,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("values", .ColorMap, "A color for each name: `{\"yes\": \"#0072b2\"}`. Names left out get theirs from the palette")
             key("dashed", .TextList, "The names whose lines are dashed: `[\"Budget\"]`")
         ]
-        "shape_scale" => [key("values", .ShapeMap, "A shape for each name: `{\"yes\": \"diamond\"}`. It can be ${listed(spec_names<PointShape>())}. Names left out get the shapes that are left")]
+        "shape_scale" => [key("values", .ShapeMap, "A shape for each name: `{\"yes\": \"diamond\"}`. It can be ${listed(spec_names<PointShape>())}. Names left out get the shapes that are left, in this order")]
         "facet" => [
             key("wrap", .Column, "One panel for each value, in rows that wrap")
             key("columns", .Whole { lo: 1, hi: 20 }, "Panels in each row, with `wrap`")

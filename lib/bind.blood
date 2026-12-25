@@ -96,7 +96,7 @@ priv struct Binder {
 priv fn Binder.add(mut k: Binder, move p: Problem) { if !k.problems.contains(p) { k.problems.push(move p) } }
 
 /// Finds the columns, and fills in each layer's `stat` and `position` in `spec`.
-priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
+priv fn bind(mut spec: Spec, move table: Table, shared: Shared = Shared {}) -> Bound fails { Problems } {
     let k = Binder { spec: spec.clone(), table: move table, columns: [], problems: [] }
     for name in spec.fields.keys() {
         if k.table.find(name) is .None { k.no_column(name, "fields.$name") }
@@ -147,6 +147,7 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
     k.one_scale(layers, "color", [u.color for u in layers])
     k.one_scale(layers, "size", [u.size for u in layers])
     k.one_scale(layers, "shape", [u.shape for u in layers])
+    k.leave_out(layers, shared, mut spec)
     k.check_color(layers, spec)
     k.check_shapes(layers, spec)
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
@@ -687,6 +688,25 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
     if !names { fits_numbers(scale, "`$name`", mut k) }
     if names && (scale.kind is .Some(_) || scale.domain is .Some(_)) { k.add(Problem { code: "wrong_scale", at: "scales.color", message: "`$name` holds names, so its colors have no `type` or `domain`", suggest: "use `values`" }) }
     if scale.kind is .Some(.Time) | .Some(.Category) { k.add(Problem { code: "wrong_scale", at: "scales.color.type", message: "this can be `linear` or `log`" }) }
+}
+
+/// Leaves out what the figure says about names that this plot doesn't have.
+priv fn Binder.leave_out(k: Binder, layers: Vec<Uses>, shared: Shared, mut spec: Spec) {
+    if shared.color {
+        let tiled = for u in layers { if u.tile { break true } } else { false }
+        let picked: Option<u64> = .None
+        for u in layers { if u.color is .Some(c) { picked = .Some(c) } }
+        if picked is .None && !tiled { spec.scales.color = plain_colors() }
+        let levels: Vec<str> = if picked is .Some(c) { k.columns[c].levels.clone() } else { [] }
+        for name in spec.scales.color.values.keys() { if !levels.contains(name) { spec.scales.color.values.remove(name) } }
+        let lines = for i in 0..layers.len() { if spec.layers[i].geom is .Line | .Trend && layers[i].color is .Some(_) { break true } } else { false }
+        spec.scales.color.dashed = [name.clone() for name in spec.scales.color.dashed if lines && levels.contains(name)]
+    }
+    if shared.shape {
+        let picked: Option<u64> = for u in layers { if u.shape is .Some(_) { break u.shape } } else { .None }
+        let levels: Vec<str> = if picked is .Some(c) { k.columns[c].levels.clone() } else { [] }
+        for name in spec.scales.shape.values.keys() { if !levels.contains(name) { spec.scales.shape.values.remove(name) } }
+    }
 }
 
 /// Checks the names that `scales.shape` gives a shape.

@@ -44,17 +44,19 @@ fn point_at(form: PointShape, x: f64, y: f64, r: f64, fill: u32, edge: f64) -> S
 /// The shape of each name of a column. Sorting moves names, but each keeps its shape, as it keeps its color.
 /// Names that `scale` leaves out get the shapes it doesn't use, so that nobody has to list them all.
 fn Column.forms(c: Column, scale: ShapeScale) -> Vec<PointShape> {
-    let left = scale.unused()
-    // When every shape is taken, some have to repeat.
-    if left.len() == 0 { left = [s for s in SHAPES] }
+    let given = scale.given(color_order(c))
     let keeps = c.first.len() == c.levels.len() && !c.meaning.is_ordered()
-    let order = [i for i in 0..c.levels.len()]
-    if keeps { for i in 0..c.first.len() { order[c.first[i]] = i } }
-    let out = Vec.filled<PointShape>(c.levels.len(), .Circle)
+    [given[if keeps { c.first[i] } else { i }] for i in 0..c.levels.len()]
+}
+
+/// The shapes of `names`, which are in the order that they get them.
+fn ShapeScale.given(s: ShapeScale, names: [str]) -> Vec<PointShape> {
+    let left = s.unused()
+    // When every shape is taken, some have to repeat.
+    if left.len() == 0 { left = [form for form in SHAPES] }
+    let out: Vec<PointShape> = []
     let used: u64 = 0
-    for i in order {
-        out[i] = scale.values.lookup(c.levels[i]) ?? { used += 1; left[(used - 1) % left.len()] }
-    }
+    for name in names { out.push(s.values.lookup(name) ?? { used += 1; left[(used - 1) % left.len()] }) }
     out
 }
 

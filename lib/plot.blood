@@ -38,15 +38,19 @@ priv struct Ready {
     about_facts: Vec<Problem>
 }
 
+/// Which scales are the figure's. A plot leaves out what they say about names that it doesn't have.
+@derive(Copy)
+struct Shared { color: bool = false, shape: bool = false }
+
 /// Reads the columns of `table`, and works out the marks, axes and colors.
-priv fn ready(asked: Spec, move table: Table, facts: Vec<Fact>) -> Ready fails { Problems } {
+priv fn ready(asked: Spec, move table: Table, facts: Vec<Fact>, shared: Shared = Shared {}) -> Ready fails { Problems } {
     if asked.theme_file() is .Some(file) { fail Problems { list: [Problem { code: "theme_not_read", at: "theme", message: "the theme file `$file` wasn't read" }] } }
     let spec = asked.clone()
     let (labels, about_facts) = filled(asked, facts)?
     spec.labels = labels
     let read = table.rows
     let read_as = table.notes.clone()
-    let b = bind(mut spec, move table)?
+    let b = bind(mut spec, move table, shared)?
     check_constants(spec, b)?
     let usable: Vec<UsableRows> = [usable_rows(b, i, spec.layers[i], read) for i in 0..spec.layers.len()]
     for i in 0..usable.len() {
@@ -595,9 +599,13 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         let c = b.columns[at].clone()
         scales.push(ScaleReport { channel: "shape", column: c.name.clone(), title: spec.labels.shape.clone() ?? spec.labels.color.clone() ?? "", meaning: c.meaning, kind: .Category, domains: [], levels: c.levels.clone() })
         // Names that the spec gives the same shape are meant to share it.
-        let usual = [1u8 for l in c.levels if asked.scales.shape.values.lookup(l) is .None].len()
-        if usual > asked.scales.shape.unused().len() {
+        let forms = c.forms(spec.scales.shape)
+        let repeats = for i in 0..forms.len() { if asked.scales.shape.values.lookup(c.levels[i]) is .None && [1u8 for form in forms if form == forms[i]].len() > 1 { break true } } else { false }
+        if repeats && c.levels.len() > SHAPES.len() {
             warnings.push(Problem { code: "too_many_shapes", at: "aes.shape", message: "`${c.name}` has ${c.levels.len()} values but there are ${SHAPES.len()} shapes, so some repeat", suggest: "use `facet`, or group the smaller ones as \"other\"" })
+        } else if repeats {
+            // Only in a figure, where the names of the other plots have shapes too.
+            warnings.push(Problem { code: "too_many_shapes", at: "aes.shape", message: "some names in `${c.name}` have the same shape, because there are ${SHAPES.len()} for the names of all plots", suggest: "choose the shapes of this plot in its `scales.shape`" })
         }
     }
     let rows = count_rows(usable, read)

@@ -19,8 +19,11 @@ A spec with `plots` is a figure. Each plot has its own `aes` and `layers`, and w
   beside each other, or below each other on a page for one column.
 - bplot lines up the panels and writes the letters. `"letters": "upper"` writes A, B, C, and `"none"` none.
 - **Data**: a plot can have its own `data` and `query`. Otherwise it uses the figure's.
-- **Colors**: a name has the same color in every plot with that color column, and one legend explains it for all of
-  them. `scales.color` beside `plots` sets colors for the whole figure. A plot with its own `legend` keeps it.
+- **Colors and shapes**: a name has the same color in every plot with that color column, and the same shape in every plot
+  with that shape column. One legend explains the colors for all of them, with the shapes when both are the same column.
+  `scales.color` and `scales.shape` beside `plots` are for the whole figure, and plots without those names ignore them.
+  Inside a plot they replace the figure's. When that gives a name another color or shape there, the plot gets a legend of its own.
+  A plot with its own `legend` keeps it.
 - `theme` and `size` are for the whole figure, and `labels` beside `plots` can have a `title`, `subtitle` and
   `caption`. A paper usually wants no title there. The height follows from the plots if `size` is only a width.
 - In the report, `plots` has the numbers of each plot. `notes` and `warnings` are together at the end, with places

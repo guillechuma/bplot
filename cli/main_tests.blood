@@ -442,7 +442,25 @@ test "describe shows rows, and times as the file has them" {
 
 test "bplot alone names every command, and wrong commands get a hint" {
     for name in COMMANDS { assert FIRST_PAGE.contains("bplot $name ") }
-    assert hint_for("plot").contains("bplot draw FILE") && hint_for("draw").contains("bplot guide") && hint_for("--x").contains("commands")
+    assert hint_for(["plot"]).contains("bplot draw FILE") && hint_for(["draw"]).contains("bplot guide") && hint_for(["--x"]).contains("commands") && hint_for([]).contains("commands")
+    assert hint_for(["guide", "violin"]).contains("bplot guide charts")
+    // Names from other tools, as in a spec.
+    assert hint_for(["draw", "d.csv", "--geom", "violin"]).contains("use `density` with names on one axis")
+    assert hint_for(["show", "d.csv", "--geom=scatter"]).contains("use `point`") && hint_for(["draw", "d.csv", "--geom"]).contains("examples")
+}
+
+test "bins on the command line can have a width, and are checked as in a spec" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("n.csv", std.bytes.of_str("n\n1\n2\n7\n11\n"))?
+        let (code, out) = bplot_with(["draw", "n.csv", "--geom", "histogram", "--x", "n", "--bin-width", "5", "-o", "n.svg", "--json"])?
+        assert code == 0 && out.contains(r#""marks":3"#)
+        for (flags, wrong) in [("--bins 0", "out_of_range"), ("--bin-width 0", "above zero"), ("--bins 4 --bin-width 5", "not both")] {
+            let words: Vec<str> = ["draw", "n.csv", "--geom", "histogram", "--x", "n", "-o", "n.svg", "--json"]
+            for f in flags.split(" ") { words.push(f.clone()) }
+            let (failed, why) = bplot_with(words)?
+            assert failed == 1 && why.contains(wrong)
+        }
+    }
 }
 
 test "view says what is wrong when there is no spec or no window" {

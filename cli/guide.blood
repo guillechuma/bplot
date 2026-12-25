@@ -139,15 +139,19 @@ priv const STATS: str = """
   Rows with an empty label get none. Labels that are the same along a whole line go to its end. A missing value leaves a gap in a line. To choose the place, set `side` to `above`, `below`, `left`, `right` or `center`.
 - **Two sides**, as in a population pyramid: make one side negative in `query`, and add
   `"scales": {"x": {"signs": false}}` to hide the minus signs.
-- **Boxes** hold the middle half of the values, with a line at the median. The whiskers reach the last value
+- **Histograms** put a value on an edge in the bin that starts there: 175 is in `175 – 180`, not in `170 – 175`. Only
+  the last of a number of `bins` also holds the largest value. `bins` sets how many there are, and `bin_width` how wide.
+- **Boxes** hold the middle half of the values, with a line at the median. A quarter that lies between two values goes
+  straight from one to the other, as in R and NumPy, and other tools may differ a little. The whiskers reach the last value
   within 1.5 box lengths, and dots are values beyond. Say so in a caption if readers may not know. The
   report's `low` and `high` are the ends of the whiskers, and `all` has the smallest and largest value.
   With only a few rows for each name, use `point`. A `box` after a `density` fits inside the violin.
   When `point` shows every row over a `box`, the box draws no dots of its own, and
   `{"geom": "dash", "stat": "median"}` on top keeps the median visible.
 - **Densities** leave out the numbers on their own axis, because only the shape matters. After a
-  `histogram`, the curve has the height of the bars. `bandwidth` makes it smoother or more detailed. The ends
-  reach a little past the smallest and largest value.
+  `histogram`, the curve has the height of the bars. `bandwidth` makes it smoother or more detailed, and
+  without it Silverman's rule decides, as in R. The ends reach a little past the smallest and largest value. Without a
+  histogram, every curve or violin has the same area, so its size doesn't say how many rows a group has.
 - **Trends** are fitted separately for each color. The report's `fits` has the slope, `slope_range`
   (95% confidence), `intercept` and `r2`. A smooth trend is loess, fitted around each place to the nearest 75%
   of the points, and the report lists five places on it.
@@ -183,7 +187,7 @@ priv const STYLE: str = """
   first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
   On `y`, the first name is at the top.
 - **Shapes** of names: `"scales": {"shape": {"values": {"control": "circle", "treated": "triangle"}}}`, with the column as
-  `shape` in `aes`. Names left out get the shapes that are left.
+  `shape` in `aes`. Names left out get the shapes that are left, in this order: circle, triangle, square, cross, diamond, plus.
 - **Meanings** are guessed from names and values, and listed under `guesses`. Correct them in `fields`:
   `{"store": "category", "load": "fraction"}`. Codes such as the zip code `01234` keep their zero. `fraction` shows 0.15 as 15%. `delta` centers colors on zero. `rank` puts 1 at the top.
   A date column marked `month` or `weekday` is grouped by it, with all years together.
@@ -294,8 +298,11 @@ A spec with `plots` is a figure. Each plot has its own `aes` and `layers`, and w
   beside each other, or below each other on a page for one column.
 - bplot lines up the panels and writes the letters. `"letters": "upper"` writes A, B, C, and `"none"` none.
 - **Data**: a plot can have its own `data` and `query`. Otherwise it uses the figure's.
-- **Colors**: a name has the same color in every plot with that color column, and one legend explains it for all of
-  them. `scales.color` beside `plots` sets colors for the whole figure. A plot with its own `legend` keeps it.
+- **Colors and shapes**: a name has the same color in every plot with that color column, and the same shape in every plot
+  with that shape column. One legend explains the colors for all of them, with the shapes when both are the same column.
+  `scales.color` and `scales.shape` beside `plots` are for the whole figure, and plots without those names ignore them.
+  Inside a plot they replace the figure's. When that gives a name another color or shape there, the plot gets a legend of its own.
+  A plot with its own `legend` keeps it.
 - `theme` and `size` are for the whole figure, and `labels` beside `plots` can have a `title`, `subtitle` and
   `caption`. A paper usually wants no title there. The height follows from the plots if `size` is only a width.
 - In the report, `plots` has the numbers of each plot. `notes` and `warnings` are together at the end, with places

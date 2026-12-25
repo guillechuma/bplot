@@ -120,13 +120,16 @@ change. So one spec can hold them:
 ```
 
 - Each of `plots` is a spec without `theme`, `size` and what only a figure has. It takes `data`, `query`, `fields`,
-  `scales.color` and `legend` from the figure if it has none. A `query` belongs to its data, so a plot with other
+  `scales.color`, `scales.shape` and `legend` from the figure if it has none. A `query` belongs to its data, so a plot with other
   data doesn't take it.
 - `layout` is the notation of matplotlib's `subplot_mosaic` and of patchwork. The letters are the ones in the picture.
 - `arrange` in `lib/layout.blood` measures what is around the panels of one plot, and `draw_arranged` draws it. A
   figure arranges each plot with the most space that its row and column need, until no plot needs more.
-- A name has one color in all plots that color by a column of that name. The first such column that several plots
-  need a legend for gets one for the whole figure. Color bars, sizes and shapes stay with their plot.
+- A name has one color in all plots that color by a column of that name, and one shape in the same way. The first color
+  column that several plots need a legend for gets one for the whole figure. It has the shapes too when they stand for the
+  same column. A plot whose own `scales` give a name another color or shape keeps its legend, so that no legend is
+  wrong about a plot. Color bars, sizes and shapes of another column stay with their plot.
+- A figure's colors and shapes can be about names that some plots lack. Only a name that no plot has is a mistake.
 - The report has one report for each plot, and all notes and warnings together, with places such as
   `plots[1].layers[0]`. A place in what the figure shares has no `plots` in front.
 - Axes aren't shared: each plot has its own ends. `facet` with one scale is for comparing the same plot.

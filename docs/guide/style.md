@@ -7,7 +7,7 @@
   first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
   On `y`, the first name is at the top.
 - **Shapes** of names: `"scales": {"shape": {"values": {"control": "circle", "treated": "triangle"}}}`, with the column as
-  `shape` in `aes`. Names left out get the shapes that are left.
+  `shape` in `aes`. Names left out get the shapes that are left, in this order: circle, triangle, square, cross, diamond, plus.
 - **Meanings** are guessed from names and values, and listed under `guesses`. Correct them in `fields`:
   `{"store": "category", "load": "fraction"}`. Codes such as the zip code `01234` keep their zero. `fraction` shows 0.15 as 15%. `delta` centers colors on zero. `rank` puts 1 at the top.
   A date column marked `month` or `weekday` is grouped by it, with all years together.

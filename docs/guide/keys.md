@@ -28,7 +28,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - `layout`: Where the plots go: a text for each row with the letter of each plot. In `["aab", "ccc"]`, `a` is twice as wide as `b`, and `c` is below both. `.` leaves a place empty. Two beside each other if left out
 - `letters`: How the plots are named in the picture. `lower` if left out. One of `lower`, `upper`, `none`
 - `fields`: What columns mean, for all plots that have them
-- `scales`: The colors, for all plots
+- `scales`: The colors and shapes, for all plots that have the names
 - `labels`: Titles of the whole figure
 - `legend`: Where legends go. Colors that several plots share have one for the whole figure. One of `right`, `bottom`, `top`, `none`
 - `theme`: The background and colors of the whole figure, as in a spec
@@ -56,6 +56,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 ## `scales` of a figure
 
 - `color`: The colors
+- `shape`: The shapes of points
 
 ## `aes`, in the spec or a layer
 
@@ -76,7 +77,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - `set`: Constants for this layer
 - `stat`: What to work out before drawing. One of `identity`, `count`, `sum`, `mean`, `median`, `bin`, `quartiles`, `density`, `linear`, `smooth`, `welch`, `mann_whitney`
 - `position`: What to do with marks in the same place. One of `identity`, `jitter`, `stack`, `dodge`, `fill`
-- `bins`: How many equal bins, for a histogram. For a `tile`, the most bins along each axis of numbers or dates
+- `bins`: How many equal bins, for a histogram. A value on an edge is in the bin that starts there. For a `tile`, the most bins along each axis of numbers or dates
 - `bin_width`: Width of each bin instead, in the column's units: days for dates, seconds for durations
 - `bandwidth`: How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail
 - `pairs`: Which groups each `bracket` compares: `[["Control", "Drug A"], ["Control", "Drug B"]]`. All pairs if left out, for up to 4 groups
@@ -129,7 +130,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 
 ## `scales.shape`
 
-- `values`: A shape for each name: `{"yes": "diamond"}`. It can be `circle`, `triangle`, `square`, `cross`, `diamond`, `plus`. Names left out get the shapes that are left
+- `values`: A shape for each name: `{"yes": "diamond"}`. It can be `circle`, `triangle`, `square`, `cross`, `diamond`, `plus`. Names left out get the shapes that are left, in this order
 
 ## `facet`
 

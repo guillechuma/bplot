@@ -11,15 +11,19 @@
   Rows with an empty label get none. Labels that are the same along a whole line go to its end. A missing value leaves a gap in a line. To choose the place, set `side` to `above`, `below`, `left`, `right` or `center`.
 - **Two sides**, as in a population pyramid: make one side negative in `query`, and add
   `"scales": {"x": {"signs": false}}` to hide the minus signs.
-- **Boxes** hold the middle half of the values, with a line at the median. The whiskers reach the last value
+- **Histograms** put a value on an edge in the bin that starts there: 175 is in `175 – 180`, not in `170 – 175`. Only
+  the last of a number of `bins` also holds the largest value. `bins` sets how many there are, and `bin_width` how wide.
+- **Boxes** hold the middle half of the values, with a line at the median. A quarter that lies between two values goes
+  straight from one to the other, as in R and NumPy, and other tools may differ a little. The whiskers reach the last value
   within 1.5 box lengths, and dots are values beyond. Say so in a caption if readers may not know. The
   report's `low` and `high` are the ends of the whiskers, and `all` has the smallest and largest value.
   With only a few rows for each name, use `point`. A `box` after a `density` fits inside the violin.
   When `point` shows every row over a `box`, the box draws no dots of its own, and
   `{"geom": "dash", "stat": "median"}` on top keeps the median visible.
 - **Densities** leave out the numbers on their own axis, because only the shape matters. After a
-  `histogram`, the curve has the height of the bars. `bandwidth` makes it smoother or more detailed. The ends
-  reach a little past the smallest and largest value.
+  `histogram`, the curve has the height of the bars. `bandwidth` makes it smoother or more detailed, and
+  without it Silverman's rule decides, as in R. The ends reach a little past the smallest and largest value. Without a
+  histogram, every curve or violin has the same area, so its size doesn't say how many rows a group has.
 - **Trends** are fitted separately for each color. The report's `fits` has the slope, `slope_range`
   (95% confidence), `intercept` and `r2`. A smooth trend is loess, fitted around each place to the nearest 75%
   of the points, and the report lists five places on it.

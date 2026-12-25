@@ -419,7 +419,7 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
             better_place("spec", key, value)
         }
         "figure_labels" => if key is "x" | "y" | "color" | "size" | "shape" { .Some("put it in the `labels` of each plot") } else { .None }
-        "figure_scales" => if key is "x" | "y" | "shape" { .Some("put it in the `scales` of each plot") } else { .None }
+        "figure_scales" => if key is "x" | "y" { .Some("put it in the `scales` of each plot") } else { .None }
         "plot" => if key is "theme" | "size" | "layout" | "letters" { .Some("put it beside `plots`, because it is for the whole figure") } else { better_place("spec", key, value) }
         "spec" => {
             if key is "layout" | "letters" | "mosaic" { return .Some("only a figure has it, which has `plots` instead of `aes` and `layers`. See `bplot guide figures`") }
@@ -444,6 +444,12 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
         "set" => if key is "dash" | "style" | "linestyle" | "line_style" | "linetype" | "line" | "stroke_dash" | "strokeDash" { .Some("\"dashed\": true") } else if key is "marker" | "symbol" { .Some("shape") } else if key == "alpha" { .Some("opacity") } else if key == "fill" { .Some("color") } else if key == "width" { .Some("size") } else { .None }
         _ => .None
     }
+}
+
+/// What to use instead of a geom from another tool, ready to be read after "use".
+pub fn geom_instead(geom: str) -> Option<str> {
+    let other = instead_of(geom)
+    if other == "" { .None } else if other.contains("`") { .Some(other) } else { .Some("`$other`") }
 }
 
 /// What to use instead of a geom from another tool.
@@ -486,11 +492,15 @@ priv fn seconds_for(v: std.json.DocNode) -> str {
     if x.is_nan() { "" } else { "${number_label(x, step_decimals(x), .Year)}, because durations count in seconds here" }
 }
 
+/// The least width of a bin or a curve.
+priv const TINY: f64 = 1.0e-300
+
 priv fn Reader.number(mut r: Reader, node: std.json.DocNode, at: str, key: str, lo: f64, hi: f64) -> Option<f64> {
     let value = node.get(key)?
     if value.as_f64() is .Some(x) {
         if x >= lo && x <= hi { return .Some(x) }
-        r.problems.push(Problem { code: "out_of_range", at: child(at, key), message: "this must be from $lo to $hi", suggest: "${x.max(lo).min(hi)}" })
+        // The smallest number there is stands for any number above zero.
+        r.problems.push(if lo == TINY && x < lo { Problem { code: "out_of_range", at: child(at, key), message: "this must be above zero" } } else { Problem { code: "out_of_range", at: child(at, key), message: "this must be from $lo to $hi", suggest: "${x.max(lo).min(hi)}" } })
     } else {
         r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be a number", suggest: seconds_for(value) })
     }
@@ -660,7 +670,10 @@ priv fn Reader.figure(mut r: Reader, root: std.json.DocNode) -> Spec {
     if !r.object(root, "", "figure") { return spec }
     r.source(root, mut spec, false)
     if root.get("fields") is .Some(node) { r.fields(node, mut spec) }
-    if root.get("scales") is .Some(node) { if r.object(node, "scales", "figure_scales") { if node.get("color") is .Some(color) { spec.scales.color = r.color_scale(color) } } }
+    if root.get("scales") is .Some(node) { if r.object(node, "scales", "figure_scales") {
+        if node.get("color") is .Some(color) { spec.scales.color = r.color_scale(color) }
+        if node.get("shape") is .Some(shape) { spec.scales.shape = r.shape_scale(shape) }
+    } }
     if root.get("labels") is .Some(node) {
         if r.object(node, "labels", "figure_labels") {
             spec.labels = Labels { title: r.text(node, "labels", "title") ?? "", subtitle: r.text(node, "labels", "subtitle") ?? "", caption: r.text(node, "labels", "caption") ?? "" }
@@ -828,9 +841,8 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
             layer.position = .Some(position)
         }
         layer.bins = r.whole(item, at, "bins", 500)
-        layer.bin_width = r.number(item, at, "bin_width", 1.0e-300, LARGEST)
-        if layer.bin_width is .Some(w) { if w == 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.bin_width", message: "this must be above zero" }) } }
-        layer.bandwidth = r.number(item, at, "bandwidth", 1.0e-300, LARGEST)
+        layer.bin_width = r.number(item, at, "bin_width", TINY, LARGEST)
+        layer.bandwidth = r.number(item, at, "bandwidth", TINY, LARGEST)
         if layer.bandwidth is .Some(w) {
             if w == 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.bandwidth", message: "this must be above zero" }) }
             if !(geom is .Density) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bandwidth", message: "`bandwidth` is for `density`" }) }

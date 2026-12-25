@@ -26,6 +26,7 @@ pub struct ShowArgs {
     @cli.Command(help: "What to work out from the rows first") pub stat: Option<bplot.Stat>
     @cli.Command(help: "What to do with marks in the same place") pub position: Option<bplot.Position>
     @cli.Command(help: "How many bins a histogram has") pub bins: Option<u64>
+    @cli.Command(value_name: "WIDTH", help: "How wide each bin is instead, in the column's units: days for dates") pub bin_width: Option<f64>
     @cli.Command(value_name: "COLUMN", help: "Column that splits the plot into panels") pub facet: Option<str>
     @cli.Command(help: "Where the legend goes. Right if left out") pub legend: Option<bplot.LegendPlace>
     @cli.Command(value_name: "THEME", help: "light, dark, print, minimal, tokyo-night, or a .json theme file. Light if left out") pub theme: Option<str>
@@ -37,7 +38,7 @@ pub struct ShowArgs {
 priv fn ShowArgs.drawing(s: ShowArgs) -> DrawArgs {
     DrawArgs {
         file: s.file.clone(), output: "", query: s.query.clone(), x: s.x.clone(), y: s.y.clone(), color: s.color.clone(), size: s.size.clone(), shape: s.shape.clone()
-        label: s.label.clone(), low: s.low.clone(), high: s.high.clone(), geom: s.geom, stat: s.stat, position: s.position, bins: s.bins, facet: s.facet.clone()
+        label: s.label.clone(), low: s.low.clone(), high: s.high.clone(), geom: s.geom, stat: s.stat, position: s.position, bins: s.bins, bin_width: s.bin_width, facet: s.facet.clone()
         legend: s.legend, theme: s.theme.clone(), title: s.title.clone(), save_spec: .None, spec: false, json: false
     }
 }
