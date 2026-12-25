@@ -420,7 +420,7 @@ test "text that isn't JSON gets a message in plain words, and the fix for the us
     assert not_json("{\"layers\":[1,]}") == "expected a JSON value at line 1, column 14, but found `]`|remove the `,` before it"
     assert not_json("{'data':1}") == "expected text in double quotes at line 1, column 2, but found something that isn't JSON|use double quotes: \""
     assert not_json("{\"data\":") == "expected a JSON value at line 1, column 9, but found the end|"
-    assert not_json("{\"data\":\"a") == "expected text in double quotes at line 1, column 9, but found text without its closing quote|"
+    assert not_json("{\"data\":\"a") == "expected text in double quotes at line 1, column 9, but found the end|"
     assert not_json("") == "expected a JSON value at line 1, column 1, but found the end|"
 }
 

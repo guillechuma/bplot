@@ -203,7 +203,7 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
             if smooth_band(xs, ys, places, reach, line) is .Some(off) {
                 curve.low = [ky.uneven(line[s].y - off[s]) for s in 0..TREND_STEPS]
                 curve.high = [ky.uneven(line[s].y + off[s]) for s in 0..TREND_STEPS]
-            } else { m.bare.push(if color != "" { color } else { panel_name(b.grid, c.panel) }) }
+            } else { m.bare.push(if color != "" { color.clone() } else { panel_name(b.grid, c.panel) }) }
         } else { for s in 0..TREND_STEPS {
             let x = places[s]
             curve.place.push(kx.uneven(x))

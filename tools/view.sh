@@ -17,6 +17,9 @@ verb="${1:-}"
 export BLOOD_CC="$root/tools/view-cc"
 prefix="${WGPU_NATIVE:-$HOME/.local/wgpu-native}"
 
+# Where Blood keeps the packages it fetched.
+packages="${BLOOD_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/blood}/v1/pkgs"
+
 mkdir -p target/ui target/view/pkg
 cp tools/ui/package.blood tools/ui/package.lock target/ui/
 if [ "$verb" = lock ]; then
@@ -30,7 +33,7 @@ if ! cmp -s tools/ui/package.lock target/view/pkg/copied.lock; then
     sed -nE 's/^ *hash: "blake3:([0-9a-f]+)"$/\1/p; s/^ *path: "(pkg\/[a-z_\/]+)"$/\1/p' tools/ui/package.lock | paste - - |
         while read -r hash path; do
             mkdir -p "target/view/$path"
-            rsync -a --chmod=u+w "target/ui/.blood/pkgs/$hash/" "target/view/$path/"
+            rsync -a --chmod=u+w "$packages/$hash/" "target/view/$path/"
         done
     cp tools/ui/package.lock target/view/pkg/copied.lock
 fi

@@ -491,7 +491,7 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
             return false
         }
         for (channel, column) in [("x", u.x), ("y", u.y)] {
-            if column is .None { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `${name_of(layer.geom)}` needs both `x` and `y`${if layer.geom is .Range { ", or one of them with `low` and `high`" } else { "" }}", suggest: if layer.geom is .Point { "one of ${listed(k.table.names)}. For one column, use `histogram` or `bar`" } else { example } }) }
+            if column is .None { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `${name_of(layer.geom)}` needs both `x` and `y`${if layer.geom is .Range { ", or one of them with `low` and `high`" } else { "" }}", suggest: if layer.geom is .Point { "one of ${listed(k.table.names)}. For one column, use `histogram` or `bar`" } else { example.clone() } }) }
         }
         return false
     }

@@ -120,7 +120,7 @@ See the [agent skill](skills/bplot/SKILL.md) for a plotting workflow and the
 
 ## Building
 
-Needs Blood 0.0.22 or newer.
+Needs Blood 0.0.23 or newer.
 
 ```sh
 blood pkg fetch            # once, and after a change to package.lock
