@@ -728,6 +728,11 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         })
     }
     for n in read_as {
+        // Lost letters are a mistake in the picture, not a choice, but only if the picture has them.
+        if n.code == "not_utf8" {
+            if (for c in b.columns { if c.name.contains("\u{FFFD}") || (for l in c.levels { if l.contains("\u{FFFD}") { break true } } else { false }) { break true } } else { false }) { warnings.push(n.clone()) }
+            continue
+        }
         // Notes about columns the plot doesn't use would only distract.
         if (for c in b.columns { if n.at == "" || c.name == n.at { break true } } else { false }) { notes.push(n.clone()) }
     }

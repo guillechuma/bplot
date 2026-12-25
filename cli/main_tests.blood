@@ -136,6 +136,26 @@ test "files compressed with gzip are read like others, also from standard input 
     }
 }
 
+test "letters lost because a file isn't in UTF-8 are a warning with the columns" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        // `año` and `Málaga` in Latin-1.
+        std.sys.Fs.write("old.csv", b"a\xF1o,city,n\n2020,M\xE1laga,1\n2021,Oslo,2\n".to_vec())?
+        let (_, described) = bplot_with(["describe", "old.csv"])?
+        assert described.contains("not_utf8") && described.contains("`a�o`, `city`\"") && described.contains("-t UTF-8 old.csv > utf8.csv")
+        let (code, drawn) = bplot_with(["draw", "old.csv", "--x", "city", "--y", "n", "--geom", "bar"])?
+        assert code == 0 && drawn[drawn.find("\"warnings\"") ?? 0..].contains("not_utf8")
+        let (_, asked) = bplot_with(["draw", "old.csv", "--query", "SELECT city, n FROM data", "--x", "city", "--y", "n", "--geom", "bar"])?
+        assert asked[asked.find("\"warnings\"") ?? 0..].contains("not_utf8")
+        // A plot without lost letters has nothing to warn about.
+        assert !bplot_with(["draw", "old.csv", "--x", "n", "--y", "n"])?.1.contains("not_utf8")
+        std.sys.Fs.write("old.csv.gz", std.compress.gzip.compress(b"city,n\nM\xE1laga,1\n"))?
+        let (_, unpacked) = bplot_with(["describe", "old.csv.gz"])?
+        assert unpacked.contains("not_utf8") && !unpacked.contains("-t UTF-8 old.csv.gz")
+        std.sys.Fs.write("new.csv", std.bytes.of_str("año,city,n\n2020,Málaga,1\n"))?
+        assert !bplot_with(["describe", "new.csv"])?.1.contains("not_utf8")
+    }
+}
+
 test "problems exit with 1 and say what to do" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?

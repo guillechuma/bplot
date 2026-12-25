@@ -409,11 +409,16 @@ priv fn load_data(spec: bplot.Spec, base: str, mut shelf: Shelf) -> Loaded needs
 priv fn beside(path: str, base: str) -> str { if path == "-" || path.starts_with("/") { path.clone() } else { "$base$path" } }
 
 priv fn load_table(path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
-    let data = unpacked(read(beside(path, base))?, path)?
+    let raw = read(beside(path, base))?
+    let packed = std.bytes.starts_with(raw, b"\x1F\x8B")
+    let data = unpacked(move raw, path)?
     if not_text(data, path) is .Some(p) { fail only(p) }
-    try { bplot.Table.parse(move data)? } catch {
+    let table = try { bplot.Table.parse(move data)? } catch {
         p => fail only(bplot.Problem { code: p.code.clone(), at: path.clone(), message: p.message.clone(), suggest: p.suggest.clone() })
     }
+    // The command can be copied with the file's own name in it, unless the file has to be unpacked first.
+    if path != "-" && !packed { for i in 0..table.notes.len() { if table.notes[i].code == "not_utf8" { table.notes[i].suggest = table.notes[i].suggest.replace("data.csv", path) } } }
+    move table
 }
 
 /// The most bytes that a file or a compressed file's contents can have.

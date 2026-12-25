@@ -40,8 +40,22 @@ pub fn Table.parse(move data: Vec<u8>) -> Table fails { Problem } {
         rows += 1
     }
     let table = Table { names: move names, rows, notes: [], data: move data, fields: move fields }
+    if table.not_utf8() is .Some(p) { table.notes.push(p) }
     table.tidy(delimiter == ';')
     table
+}
+
+/// The columns whose letters are lost because the file isn't in UTF-8. Older programs, and Excel's plain CSV, write
+/// `é` and `ñ` as one byte that UTF-8 doesn't have.
+priv fn Table.not_utf8(t: Table) -> Option<Problem> {
+    if std.bytes.is_valid_utf8(t.data) { return .None }
+    let hit = ["`${t.names[at]}`" for at in 0..t.names.len() if t.names[at].contains("\u{FFFD}") || (for row in 0..t.rows { if !std.bytes.is_valid_utf8(t.raw(row, at)) { break true } } else { false })]
+    if hit.len() == 0 { return .None }
+    let more = if hit.len() > 5 { " and ${hit.len() - 5} more" } else { "" }
+    .Some(Problem {
+        code: "not_utf8", message: "the file isn't in UTF-8, so letters such as é and ñ are shown as � in ${std.text.join([h.clone() for h in hit[0..std.num.min(hit.len(), 5)]], ", ")}$more"
+        suggest: "iconv -f WINDOWS-1252 -t UTF-8 data.csv > utf8.csv"
+    })
 }
 
 /// A table without rows, to fill with [[Table.push]]. Columns need different names, which
