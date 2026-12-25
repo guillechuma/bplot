@@ -11,4 +11,6 @@ description: Draw plots and charts (scatter, bubble, line, bar, histogram, boxpl
 4. When a title, subtitle or caption quotes a number from the data, don't type it. Let `facts` fill it in, as `bplot guide sql` shows.
 5. Inspect the image and compare rows read with rows drawn. Read warnings and notes; fix or explain omissions that affect the result. See `bplot guide reports` to interpret them.
 
+When a person wants a quick look in their own terminal, tell them the `bplot show` command to run, with the same flags or spec. It needs a terminal, so it doesn't work in an agent's own commands.
+
 `bplot guide recipes` has complete specs to adapt, and `bplot guide keys` lists every key.

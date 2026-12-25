@@ -1,0 +1,77 @@
+namespace bplot
+
+priv const BLUE: u32 = 0x0072_B2FF
+priv const RED: u32 = 0xD55E_00FF
+
+/// `shapes` on a page of 10 by 4 characters.
+priv fn ten_by_four(shapes: Vec<Shape>) -> Characters fails { svg.Error } {
+    Scene { width: 10.0 * COLUMN_WIDTH, height: 4.0 * ROW_HEIGHT, title: "", shapes: shapes.clone() }.to_characters()?
+}
+
+priv fn words(text: str, x: f64, y: f64, align: Align, angle: f64) -> Shape {
+    .Text { x, y, text: text.clone(), size: 12.0, weight: .Regular, align, angle, color: DARK_INK }
+}
+
+test "a letter of an axis is as wide as a column" {
+    assert (font.text_width("0", 12.0, .Regular) - COLUMN_WIDTH).abs() < 0.001
+}
+
+test "bars are blocks, lines are dots, and words are words" {
+    let bar = Shape.Rect { x: 0.0, y: ROW_HEIGHT, w: 3.5 * COLUMN_WIDTH, h: ROW_HEIGHT, fill: BLUE }
+    let line = Shape.Line { x1: 0.0, y1: 2.6 * ROW_HEIGHT, x2: 10.0 * COLUMN_WIDTH, y2: 2.6 * ROW_HEIGHT, width: 2.0, color: RED }
+    let c = ten_by_four([bar, line, words("42%", 10.0 * COLUMN_WIDTH, 11.0, .End, 0.0)])?
+    assert c.written(.None) == "       42%\n███▌\n⠤⠤⠤⠤⠤⠤⠤⠤⠤⠤\n\n"
+    assert c.glyphs[10].ink == BLUE && c.glyphs[20].ink == RED && c.glyphs[20].ground == WHITE
+}
+
+test "what a bar covers doesn't show through it" {
+    let grid = Shape.Line { x1: 0.0, y1: 20.0, x2: 72.0, y2: 20.0, width: 2.0, color: RED }
+    let c = ten_by_four([grid, .Rect { x: 0.0, y: 0.0, w: 72.0, h: 57.6, fill: BLUE }])?
+    for g in c.glyphs { assert g.char == '█' && g.ink == BLUE }
+    // Words on it keep its color behind them.
+    let named = ten_by_four([.Rect { x: 0.0, y: 0.0, w: 72.0, h: 57.6, fill: BLUE }, words("A", 0.0, 11.0, .Start, 0.0)])?
+    assert named.glyphs[0].char == 'A' && named.glyphs[0].ground == BLUE
+}
+
+test "faint grid lines are left out, and circles keep their dots inside their edges" {
+    let c = ten_by_four([.Line { x1: 0.0, y1: 20.0, x2: 72.0, y2: 20.0, width: 1.0, color: 0xE8EA_EEFF }])?
+    assert c.written(.None) == "\n\n\n\n"
+    let bare = ten_by_four([.Circle { x: 36.0, y: 28.8, r: 4.0, fill: RED, edge: 0.0 }])?
+    let edged = ten_by_four([.Circle { x: 36.0, y: 28.8, r: 4.0, fill: RED, edge: 3.0 }])?
+    assert bare.written(.None) == edged.written(.None) && bare.written(.None) != c.written(.None)
+}
+
+test "words that are turned in a picture stay readable" {
+    let down = ten_by_four([words("ab", 1.0, 2.4 * ROW_HEIGHT, .Middle, -90.0)])?
+    assert down.written(.None) == "\na\nb\n\n"
+    // Too long for the page, so it goes in two columns.
+    let two = ten_by_four([words("ab cd", 1.0, 2.4 * ROW_HEIGHT, .Middle, -90.0)])?
+    assert two.written(.None) == "\na\nb c\n  d\n"
+    // Slanted names go below each other when they don't fit beside each other.
+    let slanted = ten_by_four([words("Adelie", 20.0, 12.0, .End, -40.0), words("Gentoo", 45.0, 12.0, .End, -40.0)])?
+    let shown = slanted.written(.None)
+    assert shown.contains("Adelie\n") && shown.contains("Gentoo\n")
+}
+
+test "control characters in the data don't reach the terminal" {
+    let c = ten_by_four([words("a\u{1b}[2J\u{7}漢", 0.0, 11.0, .Start, 0.0)])?
+    let plain = c.written(.None)
+    assert !plain.contains("\u{1b}") && !plain.contains("\u{7}") && plain.starts_with("a�[2J��")
+}
+
+test "each terminal gets the colors it can show" {
+    let c = ten_by_four([.Rect { x: 0.0, y: 0.0, w: 72.0, h: 57.6, fill: BLUE }])?
+    assert c.written(.All).starts_with("\u{1b}[0;38;2;0;114;178;48;2;0;114;178m██████████\u{1b}[0m\n")
+    assert c.written(.Palette).starts_with("\u{1b}[0;38;5;25;48;5;25m██")
+    assert !c.written(.None).contains("\u{1b}")
+    assert nearest(WHITE) == 231 && nearest(0x0000_00FF) == 16 && nearest(0x8080_80FF) == 244
+}
+
+test "a plot is laid out again for a small room, and left alone in a large one" {
+    let spec = Spec.parse(r#"{"data":"d","aes":{"x":"a","y":"b"},"layers":[{"geom":"point"}]}"#)?
+    let data = "a,b\n1,2\n3,4\n"
+    let small = draw(spec, Table.parse(std.bytes.of_str(data))?, [], .Some(Room { w: 400.0, h: 200.0 }))?
+    let large = draw(spec, Table.parse(std.bytes.of_str(data))?, [], .Some(Room { w: 4000.0, h: 2000.0 }))?
+    assert small.scene.width == 400.0 && small.scene.height == 200.0 && std.json.encode(small.report.size) == "[400.0,200.0]"
+    assert large.scene.width == 720.0 && large.scene.height == 480.0
+}

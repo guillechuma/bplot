@@ -1108,6 +1108,19 @@ fn Spec.page_size(spec: Spec) -> Option<PageSize> {
     .None
 }
 
+/// The most that a plot may take, in scene units.
+@derive(Copy, Eq, Show)
+pub struct Room { pub w: f64, pub h: f64 }
+
+/// The size of `page` without what is beyond `most`. The spec gets it too, so that the report tells.
+fn Spec.shrink(mut spec: Spec, page: PageSize, most: Room) -> PageSize {
+    let h = page.h ?? SIZES[1].2
+    if page.w <= most.w && h <= most.h { return page }
+    let (w, h) = (page.w.min(most.w), h.min(most.h))
+    spec.size = .Some(pixels_of(w.round(), h.round()))
+    PageSize { w, h: .Some(h), unit: SCREEN_UNIT }
+}
+
 /// `spec`'s width on paper, with a height of `h` scene units.
 fn with_height(spec: Spec, h: f64) -> std.json.Value {
     let mm = (h * PRINT_UNIT * MM_PER_POINT).max(PAPER_LEAST[1]).min(PAPER_MOST).round()

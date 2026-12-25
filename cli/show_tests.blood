@@ -1,0 +1,75 @@
+namespace bplot_cli
+
+/// What `bplot show` prints in the terminal `t`, and its exit code.
+priv fn shown_in(t: Terminal, more: Vec<str>) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock, std.sys.Process } fails { std.sys.IoError, std.Malformed, cli.Usage } {
+    std.sys.Stdio.Capture.clear_stdout()
+    let args: Vec<str> = ["show", "d.csv", "--x", "height", "--y", "mass"]
+    for m in more { args.push(m.clone()) }
+    let code = run(cli.parse<Bplot>(args)?, t)?
+    (code, std.sys.Stdio.Capture.stdout_text()?)
+}
+
+test "show draws with characters that fit, and the report below" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        std.sys.Stdio.Capture.set_tty(true)
+        let (code, out) = shown_in(Terminal { columns: 60, rows: 24 }, [])?
+        let lines = out.split("\n")
+        assert code == 0 && out.contains("3 of 3 rows drawn") && lines[20].starts_with("3 of 3")
+        for line in lines { assert line.char_count() <= 60 }
+        assert !std.sys.Fs.exists("plot.png")?
+        let (_, colored) = shown_in(Terminal { columns: 60, rows: 24, colors: .All }, ["--theme", "dark"])?
+        assert colored.contains("48;2;22;24;29m")
+        // A plot of characters can be piped, for example into a file.
+        std.sys.Stdio.Capture.set_tty(false)
+        assert shown_in(Terminal {}, ["--style", "characters"])?.1.contains("3 of 3 rows drawn")
+    }
+}
+
+test "show sends an image in parts, as wide as the terminal at most" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        std.sys.Stdio.Capture.set_tty(true)
+        let (code, out) = shown_in(Terminal { columns: 80, rows: 60, across: 8, down: 16, images: true }, [])?
+        assert code == 0 && out.starts_with("\u{1b}_Ga=T,f=100,q=2,c=80,m=1;")
+        let sent = ""
+        let parts = out.split("\u{1b}\\")
+        for i in 0..parts.len() - 1 {
+            let data = parts[i][(parts[i].find(";") ?? 0) + 1..]
+            assert data.len() <= PART && parts[i].contains(if i + 2 == parts.len() { "m=0;" } else { "m=1;" })
+            sent.push(data)
+        }
+        // The picture has a pixel for each of the terminal's.
+        let png = std.enc.base64_decode_vec(sent, std.enc.Base64.Standard)?
+        assert png[1..4].eq("PNG") && std.bytes.load_u32_be(png, 16) == 640
+        assert parts[parts.len() - 1].contains("3 of 3 rows drawn")
+        // A low window limits the height instead.
+        assert shown_in(Terminal { columns: 200, rows: 24, across: 8, down: 16, images: true }, [])?.1.contains("c=60,")
+    }
+}
+
+test "show says why it can't" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        let (piped, why) = shown_in(Terminal {}, [])?
+        assert piped == 1 && why.contains(r#""no_terminal""#) && why.contains("bplot draw d.csv")
+        std.sys.Stdio.Capture.set_tty(true)
+        let (narrow, _) = shown_in(Terminal { columns: 20 }, [])?
+        let args = cli.parse<ShowArgs>(["d.csv", "--x", "height", "--y", "mass"])?
+        assert (try { show(args, Terminal { columns: 20 })? } catch { bplot.Problems { list } => list[0].code.clone() }) == "small_terminal"
+        assert narrow == 1 && std.sys.Stdio.Capture.stderr_text()?.contains("20 characters wide")
+        std.sys.Stdio.Capture.clear_stderr()
+        // Panels need more room than one plot. The spec's size isn't to blame.
+        std.sys.Fs.write("d.csv", std.bytes.of_str("height,mass,kind\n1,2,a\n1,2,b\n1,2,c\n1,2,d\n1,2,e\n1,2,f\n1,2,g\n1,2,h\n1,2,i\n1,2,j\n1,2,k\n1,2,l\n"))?
+        let (low, _) = shown_in(Terminal { columns: 36, rows: 14 }, ["--facet", "kind"])?
+        assert low == 1 && std.sys.Stdio.Capture.stderr_text()?.contains("the terminal is too small")
+    }
+}
+
+test "terminals that show images are known by name, but not inside tmux" {
+    assert shows_images("xterm-ghostty", "", false) && shows_images("xterm-256color", "WezTerm", false) && shows_images("xterm-rex", "rex", false)
+    assert !shows_images("foot", "", false) && !shows_images("alacritty", "", false) && !shows_images("", "", false)
+    assert !shows_images("tmux-256color", "ghostty", false) && !shows_images("xterm-kitty", "", true)
+    assert colors_of("foot", "truecolor", false) is .All && colors_of("xterm-256color", "", false) is .Palette
+    assert colors_of("foot", "truecolor", true) is .None && colors_of("dumb", "", false) is .None
+}

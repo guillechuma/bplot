@@ -80,6 +80,23 @@ test "any data with any spec gives a sound picture or a clear problem" (seed: u6
     } }
 }
 
+test "any data with any spec fits in a small terminal or gives a clear problem" (seed: u64) {
+    // A tape of its own lets it run as native code. The engine that shrinks tapes has too little memory for pictures.
+    let random = std.tape.fresh(seed)
+    let data = nasty_table(mut random)
+    let spec = nasty_spec(mut random)
+    let (across, down) = (34 + random.pick(20), 13 + random.pick(8))
+    try {
+        let table = try { Table.parse(std.bytes.of_str(data))? } catch { p => fail one(p) }
+        let p = draw(Spec.parse(spec)?, table, [], .Some(Room { w: across.to_f64() * COLUMN_WIDTH, h: down.to_f64() * ROW_HEIGHT }))?
+        let c = p.scene.to_characters()?
+        assert c.across <= across && c.down <= down && c.glyphs.len() == c.across * c.down
+    } catch {
+        Problems { list } => assert list.len() > 0 && list[0].message != ""
+        svg.Error.CanvasTooLarge { .. } | svg.Error.InvalidDimension | svg.Error.LimitExceeded => assert false
+    }
+}
+
 test "a damaged spec is refused or drawn, never a crash" (seed: u64, mut random: std.Tape) {
     let bytes: Vec<u8> = std.bytes.of_str(nasty_spec(mut random))
     let junk: [u8] = "{}[]\",:0e-9\\ntrue"

@@ -1,0 +1,141 @@
+/// `bplot show`: the plot in the terminal, as an image or drawn with characters.
+namespace bplot_cli
+
+@derive(Copy, Eq, Show, cli.Value)
+pub enum ShowStyle {
+    /// The picture itself, in terminals that can show one.
+    Image
+    /// Dots, blocks and letters, which work everywhere.
+    Characters
+}
+
+@derive(cli.Command)
+pub struct ShowArgs {
+    @cli.Command(positional: true, value_name: "FILE", help: "A CSV or TSV file, also as .gz, with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
+    pub file: str
+    @cli.Command(value_name: "SQL", help: "SELECT that makes the rows to plot. The file is the table `data`") pub query: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column for the x axis") pub x: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column for the y axis") pub y: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column that sets the color") pub color: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Number column that sets the point size") pub size: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column of names that sets the point shape") pub shape: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column with the words for text") pub label: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column with the low end of a range") pub low: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column with the high end of a range") pub high: Option<str>
+    @cli.Command(help: "What to draw. Points if left out") pub geom: Option<bplot.Geom>
+    @cli.Command(help: "What to work out from the rows first") pub stat: Option<bplot.Stat>
+    @cli.Command(help: "What to do with marks in the same place") pub position: Option<bplot.Position>
+    @cli.Command(help: "How many bins a histogram has") pub bins: Option<u64>
+    @cli.Command(value_name: "COLUMN", help: "Column that splits the plot into panels") pub facet: Option<str>
+    @cli.Command(help: "Where the legend goes. Right if left out") pub legend: Option<bplot.LegendPlace>
+    @cli.Command(value_name: "THEME", help: "light, dark, print, minimal, tokyo-night, or a .json theme file. Light if left out") pub theme: Option<str>
+    @cli.Command(value_name: "TEXT", help: "Plot title") pub title: Option<str>
+    @cli.Command(help: "How to show it. If left out, an image in terminals known to show them, and characters in others") pub style: Option<ShowStyle>
+}
+
+/// The same request for `bplot draw`.
+priv fn ShowArgs.drawing(s: ShowArgs) -> DrawArgs {
+    DrawArgs {
+        file: s.file.clone(), output: "", query: s.query.clone(), x: s.x.clone(), y: s.y.clone(), color: s.color.clone(), size: s.size.clone(), shape: s.shape.clone()
+        label: s.label.clone(), low: s.low.clone(), high: s.high.clone(), geom: s.geom, stat: s.stat, position: s.position, bins: s.bins, facet: s.facet.clone()
+        legend: s.legend, theme: s.theme.clone(), title: s.title.clone(), save_spec: .None, spec: false, json: false
+    }
+}
+
+/// What the terminal is like. Without one, the usual size and plain text.
+@derive(Copy, Eq, Show)
+pub struct Terminal {
+    pub columns: u64 = 100
+    pub rows: u64 = 37
+    /// The size of a character in pixels, or 0 if the terminal doesn't say.
+    pub across: u64 = 0
+    pub down: u64 = 0
+    pub images: bool = false
+    pub colors: bplot.Colors = bplot.Colors.None
+}
+
+/// The terminal that standard output goes to.
+priv fn terminal() -> Terminal needs { std.sys.Env, std.sys.Stdio, std.sys.Tty } {
+    let term = std.sys.Env.var("TERM") ?? ""
+    let split = for name in ["TMUX", "ZELLIJ", "STY"] { if std.sys.Env.var_non_empty(name) is .Some(_) { break true } } else { false }
+    let out = Terminal { images: shows_images(term, std.sys.Env.var("TERM_PROGRAM") ?? "", split) }
+    if !std.sys.Stdio.is_tty(1) { return out }
+    out.colors = colors_of(term, std.sys.Env.var("COLORTERM") ?? "", std.sys.Env.var_non_empty("NO_COLOR") is .Some(_))
+    let stdout: std.os.Fd = std.os.from_raw(1i32)
+    // Borrowed, so it stays open.
+    defer { let _ = std.os.into_raw(move stdout) }
+    let size = try { std.sys.Tty.winsize(stdout)? } catch { std.sys.IoError { .. } => return out }
+    if size.cols > 0 && size.rows > 0 {
+        out.columns = size.cols.to_u64()
+        out.rows = size.rows.to_u64()
+        out.across = size.x_pixels.to_u64() / out.columns
+        out.down = size.y_pixels.to_u64() / out.rows
+    }
+    out
+}
+
+/// Whether the terminal is known to show images sent in Kitty's way. `TERM` also arrives over SSH. Programs that
+/// split a terminal, such as tmux, don't pass images on, but can keep the name of the terminal around them.
+priv fn shows_images(term: str, program: str, split: bool) -> bool {
+    if split || term.starts_with("tmux") || term.starts_with("screen") { return false }
+    term is "xterm-kitty" | "xterm-ghostty" | "xterm-rex" || program is "ghostty" | "rex" | "WezTerm"
+}
+
+priv fn colors_of(term: str, colorterm: str, refused: bool) -> bplot.Colors {
+    if refused || term == "dumb" { .None } else if colorterm is "truecolor" | "24bit" { .All } else { .Palette }
+}
+
+/// Rows that stay free for the report and the next prompt.
+priv const SPARE_ROWS: u64 = 4
+/// The smallest plot, in characters.
+priv const LEAST_COLUMNS: u64 = 34
+priv const LEAST_ROWS: u64 = 13
+/// The size of a character when the terminal doesn't say. The picture is then scaled by the terminal.
+priv const USUAL_ACROSS: u64 = 10
+priv const USUAL_DOWN: u64 = 20
+
+/// The plot for the terminal `t`, and the report below it.
+priv fn show(s: ShowArgs, t: Terminal) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+    let style = s.style ?? if !std.sys.Stdio.is_tty(1) {
+        fail only(bplot.Problem { code: "no_terminal", message: "there is no terminal to show the plot in", suggest: "bplot draw ${s.file} -o plot.png, or add --style characters for plain text" })
+    } else if t.images { ShowStyle.Image } else { ShowStyle.Characters }
+    if t.columns < LEAST_COLUMNS { fail only(bplot.Problem { code: "small_terminal", message: "the terminal is ${t.columns} characters wide, and a plot needs $LEAST_COLUMNS", suggest: "make it wider, or use `bplot draw`" }) }
+    let (spec, base) = spec_for(s.drawing())?
+    let rows = std.num.max(t.rows, LEAST_ROWS + SPARE_ROWS) - SPARE_ROWS
+    if style is .Image {
+        let plot = plot_from(spec, base)?
+        return "${image_code(plot.scene, t, rows)?}\n${report_text(plot.report)}"
+    }
+    let room = bplot.Room { w: t.columns.to_f64() * bplot.COLUMN_WIDTH, h: rows.to_f64() * bplot.ROW_HEIGHT }
+    let plot = try { plot_from(spec, base, .Some(room))? } catch { bplot.Problems { list } => {
+        // The size in the spec isn't to blame.
+        fail bplot.Problems { list: [if p.code == "too_small" { bplot.Problem { code: "small_terminal", message: "the terminal is too small for this plot", suggest: "make it larger, or use `bplot draw`" } } else { p.clone() } for p in list] }
+    } }
+    let drawn = try { plot.scene.to_characters()? } catch { _ => fail cannot_show() }
+    "${drawn.written(t.colors)}${report_text(plot.report)}"
+}
+
+priv fn cannot_show() -> bplot.Problems { only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }) }
+
+/// The most characters of an image that fit in one command for the terminal.
+priv const PART: u64 = 4096
+
+/// The code that makes the terminal show the plot, see https://sw.kovidgoyal.net/kitty/graphics-protocol. Its words are
+/// as large as the terminal's, unless that is too large for the window.
+priv fn image_code(scene: bplot.Scene, t: Terminal, rows: u64) -> str fails { bplot.Problems } {
+    let (across, down) = if t.across > 0 && t.down > 0 { (t.across, t.down) } else { (USUAL_ACROSS, USUAL_DOWN) }
+    let zoom = (across.to_f64() / bplot.COLUMN_WIDTH).min((t.columns * across).to_f64() / scene.width).min((rows * down).to_f64() / scene.height)
+    // A width in whole characters keeps the terminal from stretching the picture.
+    let columns = std.num.max((scene.width * zoom / across.to_f64()).floor().to_u64(), 1)
+    let png = try { scene.to_png_at((columns * across).to_f64() / scene.width)? } catch { _ => fail cannot_show() }
+    let text = std.enc.base64_str(png, std.enc.Base64.Standard)
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let end = std.num.min(at + PART, text.len())
+        // `q=2` keeps the terminal from answering, which would end up in the next prompt.
+        out.push("\u{1b}_G${if at == 0 { "a=T,f=100,q=2,c=$columns," } else { "" }}m=${if end < text.len() { "1" } else { "0" }};${text[at..end]}\u{1b}\\")
+        at = end
+    }
+    out
+}

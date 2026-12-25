@@ -62,7 +62,8 @@ pub fn Spec.place_in(figure: Spec, i: u64, at: str) -> str {
 }
 
 /// Draws a figure. `inputs` has what each of its `plots` is drawn from, and `facts` the answers to its own.
-pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = []) -> Plot fails { Problems } {
+/// With `room`, a figure that is larger is laid out again to fit in it.
+pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = [], room: Option<Room> = .None) -> Plot fails { Problems } {
     let figure = asked.clone()
     let (labels, about_facts) = filled(asked, facts)?
     figure.labels = labels
@@ -73,6 +74,7 @@ pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = []) 
 
     let look = asked.look()
     let page = page_for(mut figure, parts, common)?
+    if room is .Some(most) { page = figure.shrink(page, most) }
     let place = Place { width: page.w, height: page.h ?? SIZES[1].2 }
     let shapes: Vec<Shape> = []
     let (top, bottom) = page_words(figure.labels, place, look, mut shapes)

@@ -9,7 +9,7 @@ pub enum Weight { Regular, Semibold }
 pub const CAP_HEIGHT: f64 = 0.69
 
 /// Stands in for characters the font doesn't have.
-priv const REPLACEMENT: u32 = 0xFFFD
+pub const REPLACEMENT: u32 = 0xFFFD
 
 /// Where `c` is in the font's tables.
 pub fn find_glyph(c: u32) -> Option<u64> {

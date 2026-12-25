@@ -1,0 +1,299 @@
+/// Drawing a scene with the characters of a terminal: braille dots for points and lines, blocks for bars
+/// and tiles, and the words as they are.
+namespace bplot
+
+/// The size of a character in scene units. The words of an axis are as wide in a terminal as in a picture.
+pub const COLUMN_WIDTH: f64 = 7.2
+pub const ROW_HEIGHT: f64 = 14.4
+
+/// How many pixels are looked at across and down one character. Each braille dot has 4 by 4 of them.
+priv const ACROSS: u64 = 8
+priv const DOWN: u64 = 16
+priv const DOT: u64 = 4
+
+/// How much two colors differ, from 0 to 765, before a mark stands out. Lines of a grid stay below it.
+priv const STANDS_OUT: i64 = 90
+/// How many of a dot's 16 pixels a mark has to cover.
+priv const DOT_COVER: u64 = 4
+/// Below this, two colors in one character are drawn as one.
+priv const SAME: i64 = 24
+
+/// From this width, a line is a bar, such as those of a schedule.
+priv const THICK: f64 = 7.0
+
+/// Which colors a terminal can show.
+@derive(Copy, Eq, Show)
+pub enum Colors { None, Palette, All }
+
+/// One character, with `0xRRGGBBAA` colors that hide what is below them.
+@derive(Copy, Eq)
+pub struct Glyph { pub char: u32, pub ink: u32, pub ground: u32, pub bold: bool = false, priv word: bool = false }
+
+/// Rows of characters, from the top.
+pub struct Characters { pub across: u64, pub down: u64, pub glyphs: Vec<Glyph> }
+
+/// The scene as characters. Words in letters that aren't in the bundled font become `�`, as in pictures. That
+/// also keeps control characters in the data away from the terminal.
+pub fn Scene.to_characters(scene: Scene) -> Characters fails { svg.Error } {
+    let across = (scene.width / COLUMN_WIDTH - 0.01).ceil().to_u64()
+    let down = (scene.height / ROW_HEIGHT - 0.01).ceil().to_u64()
+    let page = Panel { x: 0.0, y: 0.0, w: across.to_f64() * COLUMN_WIDTH, h: down.to_f64() * ROW_HEIGHT }
+    let zoom = ACROSS.to_f64() / COLUMN_WIDTH
+    let fills = [s.clone() for s in scene.shapes if s.is_fill()]
+    let marks = [s.without_edge() for s in scene.shapes if !(s is .Text { .. })]
+    // A mark is where the picture with everything differs from the one with only bars, tiles and areas.
+    // So a grid line behind a bar isn't one.
+    let below = picture(fills, page, zoom, scene.paper, scene.paper)?
+    let all = picture(marks, page, zoom, scene.paper, scene.paper)?
+    let glyphs: Vec<Glyph> = []
+    for row in 0..down { for column in 0..across { glyphs.push(glyph_of(below, all, column * ACROSS, row * DOWN, scene.paper)) } }
+    let out = Characters { across, down, glyphs: move glyphs }
+    for s in scene.shapes { if s is .Text { x, y, text, size, weight, align, angle, color } { out.write(text, x, y - size * font.CAP_HEIGHT / 2.0, align, angle, color, weight is .Semibold) } }
+    out
+}
+
+/// Whether blocks show the shape better than dots do.
+priv fn Shape.is_fill(s: Shape) -> bool {
+    match s {
+        .Rect { .. } | .Area { .. } => true
+        .Line { width, .. } => width >= THICK
+        _ => false
+    }
+}
+
+/// Outlines that keep circles apart would rub out the dots beside them.
+priv fn Shape.without_edge(s: Shape) -> Shape {
+    match s {
+        .Circle { x, y, r, fill, .. } => .Circle { x, y, r, fill, edge: 0.0 }
+        .Marker { x, y, r, form, fill, .. } => .Marker { x, y, r, form, fill, edge: 0.0 }
+        _ => s.clone()
+    }
+}
+
+// ---- Shapes
+
+/// The sum of pixels of about one color.
+@derive(Copy)
+priv struct Blend { r: u64 = 0, g: u64 = 0, b: u64 = 0, count: u64 = 0 }
+
+priv fn Blend.add(mut m: Blend, color: u32) {
+    m.r += (color >> 24).to_u64()
+    m.g += ((color >> 16) & 255).to_u64()
+    m.b += ((color >> 8) & 255).to_u64()
+    m.count += 1
+}
+
+priv fn Blend.color(m: Blend) -> u32 {
+    let n = std.num.max(m.count, 1)
+    (((m.r + n / 2) / n).to_u32() << 24) | (((m.g + n / 2) / n).to_u32() << 16) | (((m.b + n / 2) / n).to_u32() << 8) | 255
+}
+
+/// How much two colors differ, from 0 to 765.
+priv fn difference(a: u32, b: u32) -> i64 {
+    let sum: i64 = 0
+    for shift in [24u32, 16, 8] { sum += (((a >> shift) & 255).to_i64() - ((b >> shift) & 255).to_i64()).abs() }
+    sum
+}
+
+priv fn pixel(from: image.Image, x: u64, y: u64) -> u32 {
+    let at = (y * from.w.to_u64() + x) * 4
+    (from.pixels[at].to_u32() << 24) | (from.pixels[at + 1].to_u32() << 16) | (from.pixels[at + 2].to_u32() << 8) | 255
+}
+
+/// Different colors, each with how many pixels have about that color.
+priv fn count_in(mut found: Vec<Blend>, color: u32) {
+    let near = for k in 0..found.len() { if difference(found[k].color(), color) <= SAME { break k } } else { found.len() }
+    if near == found.len() { found.push(Blend {}) }
+    found[near].add(color)
+}
+
+/// The color that most pixels have. An average of several would be a color of none of them, and blur edges.
+priv fn commonest(found: Vec<Blend>) -> u32 {
+    let best = Blend {}
+    for f in found { if f.count > best.count { best = f } }
+    best.color()
+}
+
+/// The commonest color of the `w` by `h` pixels from `x`, `y`. The paper has to have half of them, so that the thin
+/// gaps between tiles don't become wide ones.
+priv fn color_in(from: image.Image, x: u64, y: u64, w: u64, h: u64, paper: u32) -> u32 {
+    let found: Vec<Blend> = []
+    for j in 0..h { for i in 0..w { count_in(mut found, pixel(from, x + i, y + j)) } }
+    if found.len() > 1 { found.retain { f => f.count * 2 >= w * h || difference(f.color(), paper) > SAME } }
+    commonest(found)
+}
+
+/// The commonest color of a character's marks, which differ from what is below them by at least `least`.
+priv fn mark_color(below: image.Image, all: image.Image, x: u64, y: u64, least: i64) -> u32 {
+    let found: Vec<Blend> = []
+    for j in 0..DOWN { for i in 0..ACROSS {
+        let color = pixel(all, x + i, y + j)
+        if difference(color, pixel(below, x + i, y + j)) >= least { count_in(mut found, color) }
+    } }
+    commonest(found)
+}
+
+/// The dots of a braille character, by row and then column.
+priv const BRAILLE_BITS: [u32; 8] = [1, 8, 2, 16, 4, 32, 64, 128]
+priv const BRAILLE: u32 = 0x2800
+/// The blocks that cover the upper left (1), upper right (2), lower left (4) and lower right (8) quarter.
+priv const BLOCKS: [u32; 16] = [' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█']
+
+/// The character for the pixels from `x`, `y`.
+priv fn glyph_of(below: image.Image, all: image.Image, x: u64, y: u64, paper: u32) -> Glyph {
+    let dots: u32 = 0
+    let most: i64 = 0
+    for d in 0..8 {
+        let count: u64 = 0
+        for i in 0..DOT * DOT {
+            let (px, py) = (x + d % 2 * DOT + i % DOT, y + d / 2 * DOT + i / DOT)
+            let far = difference(pixel(all, px, py), pixel(below, px, py))
+            most = std.num.max(most, far)
+            if far > STANDS_OUT { count += 1 }
+        }
+        if count >= DOT_COVER { dots |= BRAILLE_BITS[d] }
+    }
+    let ground = color_in(below, x, y, ACROSS, DOWN, paper)
+    if dots != 0 { return Glyph { char: BRAILLE + dots, ink: mark_color(below, all, x, y, most * 7 / 10), ground } }
+
+    let quarters = [color_in(below, x + i % 2 * (ACROSS / 2), y + i / 2 * (DOWN / 2), ACROSS / 2, DOWN / 2, paper) for i in 0u64..4]
+    let (one, other): (u64, u64) = (0, 0)
+    for i in 0..4 { for j in 0..i { if difference(quarters[i], quarters[j]) > difference(quarters[one], quarters[other]) { one = i; other = j } } }
+    if difference(quarters[one], quarters[other]) < SAME {
+        // A block also shows without colors.
+        return Glyph { char: if difference(ground, paper) > STANDS_OUT { '█' } else { ' ' }, ink: ground, ground }
+    }
+    if difference(quarters[one], paper) < difference(quarters[other], paper) { std.mem.swap(mut one, mut other) }
+    let (ink, rest) = (Blend {}, Blend {})
+    let mask: u64 = 0
+    for i in 0..4 {
+        if difference(quarters[i], quarters[one]) <= difference(quarters[i], quarters[other]) {
+            mask |= 1 << i
+            ink.add(quarters[i])
+        } else { rest.add(quarters[i]) }
+    }
+    Glyph { char: BLOCKS[mask], ink: ink.color(), ground: rest.color() }
+}
+
+// ---- Words
+
+/// How many rows a slanted label takes in a picture, for each of its letters.
+priv const SLANT_ROWS: f64 = 0.32
+
+/// Writes `text` around `x`, `y`, which is the middle of its height.
+priv fn Characters.write(mut c: Characters, text: str, x: f64, y: f64, align: Align, angle: f64, color: u32, bold: bool) {
+    let letters: Vec<u32> = [shown_letter(l) for l in text.chars()]
+    let count = letters.len().to_i64()
+    let shift = match align { .Start => 0.0, .Middle => 0.5, .End => 1.0 } * count.to_f64()
+    let (column, row) = (x / COLUMN_WIDTH, (y / ROW_HEIGHT).floor().to_i64())
+    if angle == -90.0 {
+        // Terminals can't turn letters, so they go below each other, in two columns if they need to.
+        let break_at = if count.to_f64() > c.down.to_f64() * 0.6 { middle_space(letters) } else { count }
+        let split = break_at < count
+        let left = std.num.max(column.floor().to_i64() - if split { 2 } else { 0 }, 0)
+        for i in 0..count {
+            let second = i >= break_at
+            let (first, long): (i64, i64) = if second { (break_at, count - break_at) } else { (0, break_at) }
+            c.put(letters[i.to_u64()], left + if second { 2 } else { 0 }, row - long / 2 + i - first, color, bold)
+        }
+        return
+    }
+    if angle != 0.0 { return c.write_below(letters, column.floor().to_i64(), row, color, bold) }
+    let from = (column - shift).round().to_i64()
+    for i in 0..count { c.put(letters[i.to_u64()], from + i, row, color, bold) }
+}
+
+/// Writes a label that is slanted in pictures straight, in the middle of `column`: on `row`, or below it when other
+/// words are there. It is cut off if there is no room.
+priv fn Characters.write_below(mut c: Characters, letters: Vec<u32>, column: i64, row: i64, color: u32, bold: bool) {
+    let lowest = (letters.len().to_f64() * SLANT_ROWS).ceil().to_i64()
+    let count = letters.len().to_i64()
+    while count > 1 {
+        let from = std.num.max(std.num.min(column - count / 2, c.across.to_i64() - count), 0)
+        for lower in 0i64..=lowest {
+            if !c.is_free(from - 1, from + count, row + lower) { continue }
+            for i in 0..count { c.put(if i == count - 1 && count < letters.len().to_i64() { '…' } else { letters[i.to_u64()] }, from + i, row + lower, color, bold) }
+            return
+        }
+        count -= 1
+    }
+}
+
+/// Whether there are no words from column `from` to column `to`.
+priv fn Characters.is_free(c: Characters, from: i64, to: i64, row: i64) -> bool {
+    if row < 0 || row >= c.down.to_i64() { return false }
+    for column in from..=to {
+        if column < 0 || column >= c.across.to_i64() { continue }
+        if c.glyphs[row.to_u64() * c.across + column.to_u64()].word { return false }
+    }
+    true
+}
+
+priv fn shown_letter(letter: u32) -> u32 { if font.find_glyph(letter) is .Some(_) { letter } else { font.REPLACEMENT } }
+
+/// The space nearest to the middle, or the middle.
+priv fn middle_space(letters: Vec<u32>) -> i64 {
+    let half = letters.len() / 2
+    for away in 0..half { for at in [half - away, half + away] { if at < letters.len() && letters[at] == ' ' { return at.to_i64() } } }
+    half.to_i64()
+}
+
+priv fn Characters.put(mut c: Characters, letter: u32, column: i64, row: i64, color: u32, bold: bool) {
+    if column < 0 || row < 0 || column >= c.across.to_i64() || row >= c.down.to_i64() { return }
+    let at = row.to_u64() * c.across + column.to_u64()
+    let ground = if c.glyphs[at].char is '█' { c.glyphs[at].ink } else { c.glyphs[at].ground }
+    c.glyphs[at] = Glyph { char: letter, ink: over(color, ground), ground, bold, word: true }
+}
+
+/// `color` on `ground`, when it is see-through.
+priv fn over(color: u32, ground: u32) -> u32 {
+    let a = color & 255
+    let out: u32 = 255
+    for shift in [24u32, 16, 8] { out |= ((((color >> shift) & 255) * a + ((ground >> shift) & 255) * (255 - a) + 127) / 255) << shift }
+    out
+}
+
+// ---- What the terminal reads
+
+/// The characters with the codes that color them. Without colors, it is plain text without spaces at the
+/// ends of lines.
+pub fn Characters.written(c: Characters, colors: Colors) -> str {
+    let out = ""
+    for row in 0..c.down {
+        let line = ""
+        let last: Option<Glyph> = .None
+        for glyph in c.glyphs[row * c.across..(row + 1) * c.across] {
+            if !(colors is .None) {
+                let same = if last is .Some(l) { l.ink == glyph.ink && l.ground == glyph.ground && l.bold == glyph.bold } else { false }
+                if !same { line.push("\u{1b}[0;${if glyph.bold { "1;" } else { "" }}38;${code(glyph.ink, colors)};48;${code(glyph.ground, colors)}m") }
+                last = .Some(glyph)
+            }
+            line.push_char(std.text.Char(glyph.char))
+        }
+        out.push(if colors is .None { line.trim_end() } else { line })
+        out.push(if colors is .None { "\n" } else { "\u{1b}[0m\n" })
+    }
+    out
+}
+
+priv fn code(color: u32, colors: Colors) -> str {
+    let (r, g, b) = (color >> 24, (color >> 16) & 255, (color >> 8) & 255)
+    if colors is .All { "2;$r;$g;$b" } else { "5;${nearest(color)}" }
+}
+
+/// The nearest of the 240 colors that every terminal with 256 has: a cube with 6 steps a side, and 24 grays.
+priv fn nearest(color: u32) -> u32 {
+    let (best, far): (u32, i64) = (16, 1000)
+    for i in 16u32..256 {
+        let away = difference(color, palette_color(i))
+        if away < far { best = i; far = away }
+    }
+    best
+}
+
+priv fn step(n: u32) -> u32 { if n == 0 { 0 } else { 55 + n * 40 } }
+
+priv fn palette_color(i: u32) -> u32 {
+    if i >= 232 { let gray = 8 + (i - 232) * 10; return (gray << 24) | (gray << 16) | (gray << 8) | 255 }
+    (step((i - 16) / 36) << 24) | (step((i - 16) / 6 % 6) << 16) | (step((i - 16) % 6) << 8) | 255
+}

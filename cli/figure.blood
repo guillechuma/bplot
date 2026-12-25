@@ -1,8 +1,8 @@
 /// Reading what the plots of a figure are drawn from.
 namespace bplot_cli
 
-/// The figure of a spec with `plots`, whose paths start at `base`.
-priv fn figure_from(spec: bplot.Spec, base: str) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+/// The figure of a spec with `plots`, whose paths start at `base`, and which has to fit in `room`.
+priv fn figure_from(spec: bplot.Spec, base: str, room: Option<bplot.Room>) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let shelf = Shelf { keeps: true, paths: [], tables: [] }
     let inputs: Vec<bplot.Input> = []
     let tables: Vec<Map<str, u64>> = []
@@ -36,7 +36,7 @@ priv fn figure_from(spec: bplot.Spec, base: str) -> bplot.Plot needs { std.sys.F
         } catch { bplot.Problems { list } => for p in list { if !problems.contains(p) { problems.push(p.clone()) } } }
     }
     if problems.len() > 0 { fail bplot.Problems { list: problems } }
-    let plot = bplot.draw_figure(themed(spec, base)?, move inputs, facts)?
+    let plot = bplot.draw_figure(themed(spec, base)?, move inputs, facts, room)?
     for i in 0..tables.len() { plot.report.plots[i].tables = tables[i].clone() }
     for w in warnings { if !plot.report.warnings.contains(w) { plot.report.warnings.push(w.clone()) } }
     move plot

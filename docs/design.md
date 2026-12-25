@@ -220,6 +220,7 @@ that doesn't fit is left out with a warning.
 | `bplot describe FILE` | Columns, guessed meanings, ranges, missing values, sample values |
 | `bplot check SPEC` | Validates the spec against the data. `--resolved` prints it with every default filled in |
 | `bplot draw SPEC -o plot.png` | Draws the plot and prints a report. The file ending picks PNG, SVG or PDF |
+| `bplot show FILE` | Shows the plot in the terminal, as an image or with characters. Takes a spec, or the flags of `draw` |
 | `bplot edit SPEC PATH=VALUE...` | Prints a changed spec, or writes it with `-w`. Paths look like those in errors. Refuses changes that make the spec wrong |
 | `bplot view SPEC` | Opens a window that follows changes to the spec and its data, and returns once it is open. The report has the window's process id as `window` |
 | `bplot guide [TOPIC]` | The agent guide, built in so it matches the installed version. Run `bplot guide --help` for the topic list |
@@ -308,6 +309,21 @@ code and draws on servers too.
 It looks at the files about seven times a second and reads them once they stop changing. The picture is drawn
 again at the size it has in the window, with two pixels per point, because `ui` can't say how dense the
 screen is.
+
+### In the terminal
+
+`bplot show` sends the PNG with Kitty's graphics protocol to terminals known by name to support it. Asking the
+terminal would find more of them, but means reading its answer from the keyboard, and waiting for those that never
+answer. tmux and similar programs don't pass images on, so they get characters.
+
+Characters read the same scene as the other formats. The axis text is 7.2 units wide for each letter, so a
+character stands for 7.2×14.4 units and words fit as they do in a picture. A plot larger than the terminal is laid
+out again in its size, not scaled down. The scene is drawn twice at 8×16 pixels for each character: once with only
+bars, tiles and areas, which become blocks, and once with everything. Where the two differ is a mark, which becomes
+braille dots. So what a bar covers stays hidden without tracking the order of shapes. Letters that aren't in the
+bundled font are replaced, which also keeps control codes in the data away from the terminal.
+
+`tui`, Blood's library for terminal apps, isn't used: it has no charts, and `show` prints once and ends.
 
 The library takes bytes and returns bytes. That keeps output repeatable, makes tests simple, and leaves
 a WebAssembly build open.

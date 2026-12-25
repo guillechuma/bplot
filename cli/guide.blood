@@ -65,6 +65,11 @@ To show a person the plot while you work on it, run `bplot view plot.json` once.
 The window follows every change to the spec and its data. A spec with mistakes keeps the last plot, with the
 mistakes over it. Agents should still draw and inspect a PNG.
 
+`bplot show` puts a plot in a person's own terminal, also over SSH, and takes a spec or the flags of `draw`. It is
+the picture itself in Kitty, Ghostty, WezTerm and Rex, and dots, blocks and letters in others. It is for a quick look:
+characters leave out faint grid lines, and points that are close together blur. Agents see little of it, because
+their commands have no terminal.
+
 When drawing from flags, add `--spec` to print the JSON instead of drawing. To draw and save a reusable spec, use
 `--save-spec reports/plot.json`. The folder must exist. Data paths are relative to the saved spec.
 

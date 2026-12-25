@@ -21,6 +21,15 @@ bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color s
 Open `penguins.png`. Each dot is a penguin. The report says **342 of 344 rows drawn**:
 two rows are missing measurements. Check the report before drawing conclusions.
 
+### Look at it in the terminal
+
+```sh
+bplot show examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species
+```
+
+`show` takes the same flags or a spec, writes no file, and also works over SSH. Kitty, Ghostty, WezTerm and Rex show the
+picture itself. Other terminals, and tmux, get dots, blocks and letters. `--style characters` or `--style image` chooses.
+
 ### Edit, check and export
 
 ```sh

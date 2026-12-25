@@ -9,6 +9,9 @@ pub fn Scene.to_png(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
     if scene.printed() { with_dpi(png) } else { png }
 }
 
+/// A PNG with `zoom` pixels per scene unit.
+pub fn Scene.to_png_at(scene: Scene, zoom: f64) -> Vec<u8> fails { svg.Error, image.Error } { image.png_encode(scene.to_image(zoom)?)? }
+
 /// Pixels per inch of plots with a size on paper.
 pub const PRINT_DPI: f64 = 300.0
 

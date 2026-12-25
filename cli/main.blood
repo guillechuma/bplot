@@ -14,6 +14,7 @@ Examples (from the repository root):
   bplot draw examples/penguins.csv --geom bar --x island --color species -o islands.png
   bplot draw examples/sales.csv --query "SELECT * FROM data WHERE quarter = 'Q4'" --geom bar --x product --y revenue -o sales.png
   bplot draw examples/lines.json -o lines.svg
+  bplot show examples/lines.json --style characters
 
 Exit codes: 0 done, 1 a problem in the spec or data, 2 wrong command-line use.
 Output is text in a terminal, and JSON when piped or with --json.
@@ -34,6 +35,8 @@ pub enum Bplot {
     }
     /// Draw a plot and report what it shows.
     Draw(DrawArgs)
+    /// Show a plot in the terminal, without writing a file.
+    Show(ShowArgs)
     /// Open a window with the plot of a spec. It follows every change to the spec and its data.
     View {
         @cli.Command(positional: true, value_name: "SPEC", help: "JSON spec") spec: str
@@ -83,7 +86,7 @@ pub struct DrawArgs {
     @cli.Command(help: "Print JSON") pub json: bool
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Tty } fails { std.sys.IoError } {
     let first = std.sys.Env.arg(0)
     if first is .None || first == .Some("help") {
         std.sys.Stdio.write_out(FIRST_PAGE)?
@@ -94,7 +97,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
         if code != 0 { std.sys.Stdio.eprintln(hint_for(first ?? "")) }
         return code
     } }
-    run(args)?
+    run(args, terminal())?
 }
 
 /// What `bplot` alone prints. It has to be enough for someone who has never seen the program.
@@ -107,6 +110,7 @@ bplot draws good-looking plots from a CSV or TSV file, as PNG, SVG or PDF.
   bplot guide recipes      complete specs to copy: bars, lines, heatmaps, error bars, schedules and more
   bplot describe FILE      a file's columns, what they mean, and their values
   bplot draw FILE ...      draw a plot from a JSON spec, or from a CSV file and flags
+  bplot show FILE ...      show a plot in the terminal, with the same flags
   bplot check SPEC         find every mistake in a spec without drawing it
   bplot edit SPEC ...      change parts of a spec
   bplot view SPEC          open a window that follows every change to a spec and its data
@@ -117,7 +121,7 @@ All flags: bplot draw --help
 
 """
 
-priv const COMMANDS: [str; 7] = ["describe", "check", "draw", "view", "edit", "guide", "schema"]
+priv const COMMANDS: [str; 8] = ["describe", "check", "draw", "show", "view", "edit", "guide", "schema"]
 
 /// What to try after wrong command-line use.
 priv fn hint_for(first: str) -> str {
@@ -127,17 +131,20 @@ priv fn hint_for(first: str) -> str {
 }
 
 /// Runs one command. Returns the exit code.
-pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
-    let json = !std.sys.Stdio.is_tty(1) || match args {
+pub fn run(args: Bplot, terminal: Terminal = Terminal {}) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
+    // A plot made of characters stays one when it is piped.
+    let shown = if args is .Show(s) { s.style is .Some(_) } else { false }
+    let json = !std.sys.Stdio.is_tty(1) && !shown || match args {
         .Describe { json, .. } => json
         .Check { json, .. } => json
         .View { json, .. } => json
         .Draw(d) => d.json
+        .Show(_) => false
         .Edit { json, .. } => json
         .Guide { json, .. } => json
         .Schema => true
     }
-    let (text, code): (str, u8) = try { (execute(args, json)?, 0) } catch { bplot.Problems { list } => {
+    let (text, code): (str, u8) = try { (execute(args, json, terminal)?, 0) } catch { bplot.Problems { list } => {
         if json { (std.json.encode(bplot.Failure { errors: list }), 1) } else {
             for p in list { std.sys.Stdio.eprintln(problem_text("error", p)) }
             return 1
@@ -147,7 +154,7 @@ pub fn run(args: Bplot) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, 
     code
 }
 
-priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { bplot.Problems } {
+priv fn execute(args: Bplot, json: bool, terminal: Terminal) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { bplot.Problems } {
     match args {
         .Describe { file, query, rows, .. } => {
             let (spec, base) = if file.ends_with(".json") { load_spec(file)? } else { (bplot.Spec.new(file), "") }
@@ -164,6 +171,7 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
             if resolved { if plot.resolved.plots.is_empty() { std.json.encode_pretty(plot.resolved) } else { tidy(std.json.encode_pretty(plot.resolved)) } } else if json { std.json.encode(plot.report) } else { report_text(plot.report) }
         }
         .Draw(d) => draw(d, json)?
+        .Show(s) => show(s, terminal)?
         .View { spec, .. } => view(spec, json)?
         .Edit { spec, changes, write, .. } => {
             let text = edited(std.text.from_utf8_lossy(read(spec)?), changes)?
@@ -176,7 +184,8 @@ priv fn execute(args: Bplot, json: bool) -> str needs { std.sys.Fs, std.sys.Stdi
     }
 }
 
-priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+/// The spec in the file of `d`, or the one that its flags describe. Its paths start at the folder in the second part.
+priv fn spec_for(d: DrawArgs) -> (bplot.Spec, str) needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
     let (spec, base) = if is_spec(d.file) { load_spec(d.file)? } else { (spec_from(d), "") }
     if d.query is .Some(sql) { spec.query = checked(sql)? }
     if is_spec(d.file) { only_for_data(d)? }
@@ -187,6 +196,11 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
     }
     if d.legend is .Some(place) { spec.legend = .Some(place) }
     if d.title is .Some(title) { spec.labels.title = with_breaks(title) }
+    (move spec, move base)
+}
+
+priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+    let (spec, base) = spec_for(d)?
     if d.save_spec is .Some(path) {
         if d.spec || !path.ends_with(".json") {
             fail only(bplot.Problem { code: "bad_save_spec", at: "--save-spec", message: "use a .json path and omit --spec, which only prints" })
@@ -358,11 +372,11 @@ priv fn load_spec(path: str) -> (bplot.Spec, str) needs { std.sys.Fs, std.sys.St
     (bplot.Spec.parse(text)?, path[0..folder_end].clone())
 }
 
-/// The plot of a spec whose paths start at `base`.
-priv fn plot_from(spec: bplot.Spec, base: str) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
-    if !spec.plots.is_empty() { return figure_from(spec, base)? }
+/// The plot of a spec whose paths start at `base`. With `room`, it is laid out to fit in it.
+priv fn plot_from(spec: bplot.Spec, base: str, room: Option<bplot.Room> = .None) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+    if !spec.plots.is_empty() { return figure_from(spec, base, room)? }
     let data = load_data(spec, base, mut Shelf { keeps: false, paths: [], tables: [] })?
-    let plot = bplot.draw(themed(spec, base)?, data.table, data.facts)?
+    let plot = bplot.draw(themed(spec, base)?, data.table, data.facts, room)?
     plot.report.tables = data.rows
     for w in data.warnings { plot.report.warnings.push(w.clone()) }
     move plot
