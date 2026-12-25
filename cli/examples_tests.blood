@@ -11,6 +11,26 @@ test "each focused guide is a section of the full guide" {
     }
 }
 
+test "the pages in docs/guide are the guide" {
+    provide { std.sys.Host } {
+        for (name, topic) in [
+            ("quick", Topic.Quick), ("charts", .Charts), ("stats", .Stats), ("style", .Style), ("themes", .Themes)
+            ("figures", .Figures), ("sql", .Sql), ("reports", .Reports), ("keys", .Keys)
+        ] {
+            let page = std.text.from_utf8_lossy(std.sys.Fs.read("docs/guide/$name.md")?.view_of())
+            // After a change to the guide or the keys, run tools/update_guide.sh.
+            assert page.ends_with("-->\n\n${guide(topic)}\n")
+        }
+    }
+}
+
+test "the gallery shows every recipe" {
+    provide { std.sys.Host } {
+        let page = std.text.from_utf8_lossy(std.sys.Fs.read("examples/README.md")?.view_of())
+        for r in RECIPES { assert page.contains("<img src=\"${r.name}.png\"") && page.contains("**${r.name}** · [spec](${r.name}.json)") && page.contains("<br>${r.about}\n") }
+    }
+}
+
 test "every recipe in the guide draws the saved plot" {
     provide { std.sys.Host } {
         for r in RECIPES {

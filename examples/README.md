@@ -1,32 +1,268 @@
-# Examples
+# Gallery
 
-Open a chart by name or choose **spec** to see how to draw it. From the repository root,
-run `bplot draw examples/trend.json -o trend.png` to try one. Keep the CSV files and the theme file
-beside these specs: their paths are relative to the JSON file.
+40 plots, each with the spec that draws it. Click a picture to see it full size. From the repository root, run
+`bplot draw examples/trend.json -o trend.png` to try one. Keep the CSV files and the theme file beside these specs:
+their paths are relative to the JSON file.
 
-### Compare categories
+## Compare categories
 
-[bars](bars.png) ([spec](bars.json)) · [grouped-bars](grouped-bars.png) ([spec](grouped-bars.json)) · [stacked-bars](stacked-bars.png) ([spec](stacked-bars.json)) · [totals](totals.png) ([spec](totals.json)) · [shares](shares.png) ([spec](shares.json)) · [pyramid](pyramid.png) ([spec](pyramid.json))
+<table>
+<tr>
+<td width="33%" valign="top"><a href="bars.png"><img src="bars.png" alt="bars"></a><br>
 
-### Explore distributions
+**bars** · [spec](bars.json)<br>Totals for each name, largest first, with their values
 
-[histogram](histogram.png) ([spec](histogram.json)) · [curves](curves.png) ([spec](curves.json)) · [boxes](boxes.png) ([spec](boxes.json)) · [violins](violins.png) ([spec](violins.json)) · [medians](medians.png) ([spec](medians.json)) · [means](means.png) ([spec](means.json))
+</td>
+<td width="33%" valign="top"><a href="grouped-bars.png"><img src="grouped-bars.png" alt="grouped-bars"></a><br>
 
-### Compare measurements and uncertainty
+**grouped-bars** · [spec](grouped-bars.json)<br>Values side by side. Changes go up and down from zero
 
-[scatter](scatter.png) ([spec](scatter.json)) · [shapes](shapes.png) ([spec](shapes.json)) · [bubbles](bubbles.png) ([spec](bubbles.json)) · [trend](trend.png) ([spec](trend.json)) · [ranges](ranges.png) ([spec](ranges.json)) · [brackets](brackets.png) ([spec](brackets.json)) · [binned](binned.png) ([spec](binned.json))
+</td>
+<td width="33%" valign="top"><a href="stacked-bars.png"><img src="stacked-bars.png" alt="stacked-bars"></a><br>
 
-### Follow changes over time
+**stacked-bars** · [spec](stacked-bars.json)<br>Totals split into parts
 
-[lines](lines.png) ([spec](lines.json)) · [forecast](forecast.png) ([spec](forecast.json)) · [named-lines](named-lines.png) ([spec](named-lines.json)) · [highlight](highlight.png) ([spec](highlight.json)) · [dark](dark.png) ([spec](dark.json)) · [months](months.png) ([spec](months.json)) · [durations](durations.png) ([spec](durations.json)) · [schedule](schedule.png) ([spec](schedule.json))
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="totals.png"><img src="totals.png" alt="totals"></a><br>
 
-### Combine or split data
+**totals** · [spec](totals.json)<br>Stacked bars with the size of each part and the total
 
-[heatmap](heatmap.png) ([spec](heatmap.json)) · [palette](palette.png) ([spec](palette.json)) · [panels](panels.png) ([spec](panels.json)) · [own-scales](own-scales.png) ([spec](own-scales.json)) · [pace](pace.png) ([spec](pace.json)) · [journal](journal.png) ([PDF](journal.pdf), [spec](journal.json)) · [figure](figure.png) ([spec](figure.json)) · [joined](joined.png) ([spec](joined.json)) · [headline](headline.png) ([spec](headline.json))
+</td>
+<td width="33%" valign="top"><a href="shares.png"><img src="shares.png" alt="shares"></a><br>
 
-### Choose a theme
+**shares** · [spec](shares.json)<br>Parts of a whole, in a fixed order
 
-[print](print.png) ([spec](print.json)) · [minimal](minimal.png) ([spec](minimal.json)) · [tokyo-night](tokyo-night.png) ([spec](tokyo-night.json)) · [own-theme](own-theme.png) ([spec](own-theme.json), [theme file](harbor-theme.json))
+</td>
+<td width="33%" valign="top"><a href="pyramid.png"><img src="pyramid.png" alt="pyramid"></a><br>
+
+**pyramid** · [spec](pyramid.json)<br>Two sides, without minus signs
+
+</td>
+</tr>
+</table>
+
+## Explore distributions
+
+<table>
+<tr>
+<td width="33%" valign="top"><a href="histogram.png"><img src="histogram.png" alt="histogram"></a><br>
+
+**histogram** · [spec](histogram.json)<br>How one number is spread
+
+</td>
+<td width="33%" valign="top"><a href="curves.png"><img src="curves.png" alt="curves"></a><br>
+
+**curves** · [spec](curves.json)<br>How one number is spread in a few groups
+
+</td>
+<td width="33%" valign="top"><a href="boxes.png"><img src="boxes.png" alt="boxes"></a><br>
+
+**boxes** · [spec](boxes.json)<br>Medians, quarters and outliers, side by side
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="violins.png"><img src="violins.png" alt="violins"></a><br>
+
+**violins** · [spec](violins.json)<br>The shape of each group, with its median and quarters
+
+</td>
+<td width="33%" valign="top"><a href="medians.png"><img src="medians.png" alt="medians"></a><br>
+
+**medians** · [spec](medians.json)<br>Every row, with a line at the median of each name
+
+</td>
+<td width="33%" valign="top"><a href="means.png"><img src="means.png" alt="means"></a><br>
+
+**means** · [spec](means.json)<br>Every row, with the mean on top
+
+</td>
+</tr>
+</table>
+
+## Compare measurements and uncertainty
+
+<table>
+<tr>
+<td width="33%" valign="top"><a href="scatter.png"><img src="scatter.png" alt="scatter"></a><br>
+
+**scatter** · [spec](scatter.json)<br>Two numbers, colored by a name
+
+</td>
+<td width="33%" valign="top"><a href="shapes.png"><img src="shapes.png" alt="shapes"></a><br>
+
+**shapes** · [spec](shapes.json)<br>Groups in color and shape, which also works in gray print and for color-blind readers
+
+</td>
+<td width="33%" valign="top"><a href="bubbles.png"><img src="bubbles.png" alt="bubbles"></a><br>
+
+**bubbles** · [spec](bubbles.json)<br>Four columns and names, on a log scale
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="trend.png"><img src="trend.png" alt="trend"></a><br>
+
+**trend** · [spec](trend.json)<br>A straight fit for each color, with a 95% band
+
+</td>
+<td width="33%" valign="top"><a href="ranges.png"><img src="ranges.png" alt="ranges"></a><br>
+
+**ranges** · [spec](ranges.json)<br>Error bars: means with their 95% confidence ranges, side by side
+
+</td>
+<td width="33%" valign="top"><a href="brackets.png"><img src="brackets.png" alt="brackets"></a><br>
+
+**brackets** · [spec](brackets.json)<br>Whether groups differ: brackets with p-values, corrected for the number of comparisons
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="binned.png"><img src="binned.png" alt="binned"></a><br>
+
+**binned** · [spec](binned.json)<br>Where most rows are, for two numbers (a 2D histogram). Best for thousands of rows
+
+</td>
+</tr>
+</table>
+
+## Follow changes over time
+
+<table>
+<tr>
+<td width="33%" valign="top"><a href="lines.png"><img src="lines.png" alt="lines"></a><br>
+
+**lines** · [spec](lines.json)<br>Change over time, with a target
+
+</td>
+<td width="33%" valign="top"><a href="forecast.png"><img src="forecast.png" alt="forecast"></a><br>
+
+**forecast** · [spec](forecast.json)<br>Real numbers that go on as a dashed forecast, with the last real one in both so that the lines join
+
+</td>
+<td width="33%" valign="top"><a href="named-lines.png"><img src="named-lines.png" alt="named-lines"></a><br>
+
+**named-lines** · [spec](named-lines.json)<br>Lines with their names instead of a legend, and a shaded period
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="highlight.png"><img src="highlight.png" alt="highlight"></a><br>
+
+**highlight** · [spec](highlight.json)<br>One line that stands out from the others
+
+</td>
+<td width="33%" valign="top"><a href="dark.png"><img src="dark.png" alt="dark"></a><br>
+
+**dark** · [spec](dark.json)<br>For a dark slide or page
+
+</td>
+<td width="33%" valign="top"><a href="months.png"><img src="months.png" alt="months"></a><br>
+
+**months** · [spec](months.json)<br>Dates added up by month, with chosen colors
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="durations.png"><img src="durations.png" alt="durations"></a><br>
+
+**durations** · [spec](durations.json)<br>Times such as 28:40, with a smooth trend and a goal
+
+</td>
+<td width="33%" valign="top"><a href="schedule.png"><img src="schedule.png" alt="schedule"></a><br>
+
+**schedule** · [spec](schedule.json)<br>A schedule or Gantt chart: from a start to an end for each name
+
+</td>
+</tr>
+</table>
+
+## Combine or split data
+
+<table>
+<tr>
+<td width="33%" valign="top"><a href="heatmap.png"><img src="heatmap.png" alt="heatmap"></a><br>
+
+**heatmap** · [spec](heatmap.json)<br>A number for each pair of names, with its value
+
+</td>
+<td width="33%" valign="top"><a href="palette.png"><img src="palette.png" alt="palette"></a><br>
+
+**palette** · [spec](palette.json)<br>Values above and below zero, with a named palette
+
+</td>
+<td width="33%" valign="top"><a href="panels.png"><img src="panels.png" alt="panels"></a><br>
+
+**panels** · [spec](panels.json)<br>The same plot for each value of a column
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="own-scales.png"><img src="own-scales.png" alt="own-scales"></a><br>
+
+**own-scales** · [spec](own-scales.json)<br>Panels with a scale each, for numbers in different units
+
+</td>
+<td width="33%" valign="top"><a href="pace.png"><img src="pace.png" alt="pace"></a><br>
+
+**pace** · [spec](pace.json)<br>A running total against a dashed line, with commas in the numbers
+
+</td>
+<td width="33%" valign="top"><a href="journal.png"><img src="journal.png" alt="journal"></a><br>
+
+**journal** · [spec](journal.json) · [PDF](journal.pdf)<br>A figure for a paper, one column wide. Draw it with `-o figure.pdf`
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="figure.png"><img src="figure.png" alt="figure"></a><br>
+
+**figure** · [spec](figure.json)<br>Three plots on one page for a paper, with letters and one legend
+
+</td>
+<td width="33%" valign="top"><a href="joined.png"><img src="joined.png" alt="joined"></a><br>
+
+**joined** · [spec](joined.json)<br>Two files joined and worked out with SQL first
+
+</td>
+<td width="33%" valign="top"><a href="headline.png"><img src="headline.png" alt="headline"></a><br>
+
+**headline** · [spec](headline.json)<br>A title and subtitle whose numbers come from the data
+
+</td>
+</tr>
+</table>
+
+## Choose a theme
+
+<table>
+<tr>
+<td width="33%" valign="top"><a href="print.png"><img src="print.png" alt="print"></a><br>
+
+**print** · [spec](print.json)<br>Black axes and no grid, for a journal
+
+</td>
+<td width="33%" valign="top"><a href="minimal.png"><img src="minimal.png" alt="minimal"></a><br>
+
+**minimal** · [spec](minimal.json)<br>Bars with their values, and nothing else
+
+</td>
+<td width="33%" valign="top"><a href="tokyo-night.png"><img src="tokyo-night.png" alt="tokyo-night"></a><br>
+
+**tokyo-night** · [spec](tokyo-night.json)<br>Lines on deep blue
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="own-theme.png"><img src="own-theme.png" alt="own-theme"></a><br>
+
+**own-theme** · [spec](own-theme.json) · [theme file](harbor-theme.json)<br>Colors from a theme file that many plots can share
+
+</td>
+</tr>
+</table>
 
 ## About these files
 

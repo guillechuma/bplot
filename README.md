@@ -1,12 +1,35 @@
 # bplot
 
-Draw PNG, SVG, PDF and HTML charts from CSV or TSV files, also compressed as `.gz`. Start with command-line flags, then save an editable
-JSON spec. Every chart comes with a report of what was drawn, dropped or inferred.
+Draw good-looking charts from a CSV or TSV file, also compressed as `.gz`, and a short JSON spec. They come out as PNG,
+SVG, PDF or a web page with tooltips.
 Written in [Blood](https://github.com/anomalyco/blood).
 
-![Visits in three cities over time, with a target at 200](examples/lines.png)
+<table>
+<tr>
+<td width="33%"><a href="examples/trend.json"><img src="examples/trend.png" alt="Penguins with a straight fit and its band for each species"></a></td>
+<td width="33%"><a href="examples/brackets.json"><img src="examples/brackets.png" alt="Boxes with p-values between them"></a></td>
+<td width="33%"><a href="examples/forecast.json"><img src="examples/forecast.png" alt="Lines that go on as a dashed forecast"></a></td>
+</tr>
+<tr>
+<td width="33%"><a href="examples/violins.json"><img src="examples/violins.png" alt="Violins with boxes inside"></a></td>
+<td width="33%"><a href="examples/tokyo-night.json"><img src="examples/tokyo-night.png" alt="Lines on deep blue"></a></td>
+<td width="33%"><a href="examples/own-theme.json"><img src="examples/own-theme.png" alt="Stacked bars in colors from a theme file"></a></td>
+</tr>
+</table>
 
-[See the spec](examples/lines.json) · [Browse all 40 examples](examples/README.md) · [Build from source](#building)
+Click a chart to see its spec, or [browse all 40](examples/README.md).
+
+[Documentation](docs/README.md) · [Gallery](examples/README.md) · [Build from source](#building)
+
+## Why bplot
+
+- **It says what it drew.** Every chart comes with a report: how many rows were read, drawn and left out, what was
+  guessed, and what may mislead, such as points that hide each other or colors that are hard to tell apart.
+- **Data work stays in the spec.** Filter, join and reshape with SQL, without another script beside the chart.
+- **Titles can't go stale.** Numbers in a title can come from the data, so they change with it.
+- **Mistakes are explained.** A wrong name or key gives its place, what is allowed there and usually a fix. That helps
+  agents as much as people.
+- **It is one program that works offline.** The font is built in, so a PNG looks the same on every machine.
 
 ## Make your first chart
 
@@ -106,18 +129,22 @@ the colors. `layout` says where the plots go, and `size` can be the width of a j
 
 ## Find help
 
-| Task | Command |
-|---|---|
-| Get started or read the full guide | `bplot guide quick` or `bplot guide` |
-| Choose a chart or copy a working spec | `bplot guide charts` or `bplot guide recipes` |
-| Understand aggregation, trends and intervals | `bplot guide stats` |
-| Set labels, colors, scales and ordering | `bplot guide style` |
-| Choose a background and colors | `bplot guide themes` |
-| Put several plots on one page | `bplot guide figures` |
-| Filter, join or reshape data | `bplot guide sql` |
-| Investigate missing rows or hidden labels | `bplot guide reports` |
-| Look up spec keys or get JSON Schema | `bplot guide keys` or `bplot schema` |
+The whole guide is in the program, and [the same pages are here](docs/README.md) to read in a browser.
 
+| Task | Command | Page |
+|---|---|---|
+| Get started | `bplot guide quick` | [Start here](docs/guide/quick.md) |
+| Choose a chart | `bplot guide charts` | [Charts](docs/guide/charts.md) |
+| Copy a working spec | `bplot guide recipes` | [Gallery](examples/README.md) |
+| Understand aggregation, trends and intervals | `bplot guide stats` | [Stats](docs/guide/stats.md) |
+| Set labels, scales, order and shapes | `bplot guide style` | [Style](docs/guide/style.md) |
+| Choose a background and colors | `bplot guide themes` | [Themes](docs/guide/themes.md) |
+| Put several plots on one page | `bplot guide figures` | [Figures](docs/guide/figures.md) |
+| Filter, join or reshape data | `bplot guide sql` | [SQL](docs/guide/sql.md) |
+| Investigate missing rows or hidden labels | `bplot guide reports` | [Reports](docs/guide/reports.md) |
+| Look up spec keys | `bplot guide keys` | [Every key](docs/guide/keys.md) |
+
+`bplot guide` prints everything but the recipes and the keys, and `bplot schema` the JSON Schema.
 For scripts, `describe`, `check` and `draw` print JSON reports when piped or given `--json`.
 See the [agent skill](skills/bplot/SKILL.md) for a plotting workflow and the
 [design notes](docs/design.md) for implementation details.

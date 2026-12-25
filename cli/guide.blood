@@ -46,10 +46,10 @@ check the result. See `keys` for valid options and `recipes` for examples.
    command in it and use the new file, or letters such as é and ñ are missing from the plot.
 2. Write `plot.json`:
 
-   {"data": "data.csv",
-    "aes": {"x": "month", "y": "sales", "color": "region"},
-    "layers": [{"geom": "line"}],
-    "labels": {"title": "Sales doubled in the north"}}
+       {"data": "data.csv",
+        "aes": {"x": "month", "y": "sales", "color": "region"},
+        "layers": [{"geom": "line"}],
+        "labels": {"title": "Sales doubled in the north"}}
 
 3. `bplot draw plot.json -o plot.png` draws it and prints a report. `.svg` and `.pdf` work too, and text in them stays text.
    `.html` is the same picture as a web page in one file, which shows the numbers of the point, bar or place on a line
@@ -312,10 +312,10 @@ priv const SQL: str = """
 `query` is one SQLite `SELECT`. `aes` and `fields` then use the columns it returns. A single file is
 the table `data`. To use several, name them:
 
-   {"data": {"visits": "visits.csv", "cities": "cities.csv"},
-    "query": "SELECT v.day, c.country, v.visits FROM visits v JOIN cities c ON c.city = v.city",
-    "aes": {"x": "day", "y": "visits", "color": "country"},
-    "layers": [{"geom": "line"}]}
+    {"data": {"visits": "visits.csv", "cities": "cities.csv"},
+     "query": "SELECT v.day, c.country, v.visits FROM visits v JOIN cities c ON c.city = v.city",
+     "aes": {"x": "day", "y": "visits", "color": "country"},
+     "layers": [{"geom": "line"}]}
 
 - `bplot describe plot.json` lists what the query returns. For one file, so does
   `bplot describe data.csv --query "SELECT ..."`. `--rows 10` shows the first rows as well.
@@ -341,12 +341,12 @@ the table `data`. To use several, name them:
 
 Don't type numbers from the data into a title, subtitle or caption. Give each a name and a `SELECT` that returns one row:
 
-   {"data": "sales.csv",
-    "query": "SELECT product, sum(revenue) AS revenue FROM data GROUP BY 1",
-    "facts": {"rows": "SELECT count(*) FROM data",
-              "best": "SELECT product, revenue FROM plotted ORDER BY revenue DESC LIMIT 1"},
-    "labels": {"title": "{best.product} earned the most: €{best.revenue:,.0f}K", "caption": "{rows} sales"},
-    "aes": {"x": "revenue", "y": "product"}, "layers": [{"geom": "bar"}]}
+    {"data": "sales.csv",
+     "query": "SELECT product, sum(revenue) AS revenue FROM data GROUP BY 1",
+     "facts": {"rows": "SELECT count(*) FROM data",
+               "best": "SELECT product, revenue FROM plotted ORDER BY revenue DESC LIMIT 1"},
+     "labels": {"title": "{best.product} earned the most: €{best.revenue:,.0f}K", "caption": "{rows} sales"},
+     "aes": {"x": "revenue", "y": "product"}, "layers": [{"geom": "bar"}]}
 
 - The tables are the same as for `query`. `plotted` has the rows that `query` returns, so it needs a `query`.
 - One column is `{rows}`. With several, name them: `{best.product}`.
