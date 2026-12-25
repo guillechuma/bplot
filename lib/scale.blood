@@ -76,7 +76,10 @@ pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
     let ticks = match r.kind {
         .Log => log_ticks(lo, hi, r.meaning, most_ticks)
         .Time => time_ticks(lo, hi, most_ticks)
-        .Linear | .Category => linear_ticks(lo, hi, r.meaning, r.whole, most_ticks)
+        .Linear | .Category => if r.lo < r.hi && r.kind.is_same_place(r.lo, r.hi) {
+            // A round step can be smaller than the gap between adjacent floats. Use the actual ends.
+            [Tick { value: x, label: precise_label(x, r.meaning) } for x in [r.lo, r.hi]]
+        } else { linear_ticks(lo, hi, r.meaning, r.whole, most_ticks) }
     }
     let labels = [t.label.clone() for t in ticks]
     if r.format is .Some(f) {
@@ -145,7 +148,7 @@ pub fn ScaleKind.is_same_place(k: ScaleKind, lo: f64, hi: f64) -> bool {
 
 fn Range.padded(r: Range) -> (f64, f64) {
     let (lo, hi) = (r.lo, r.hi)
-    if r.kind.is_same_place(lo, hi) { hi = lo }
+    if !(r.kind is .Linear) && r.kind.is_same_place(lo, hi) { hi = lo }
     if r.kind is .Log {
         let room = std.f64.pow(10.0, if lo == hi { 0.5 } else { PADDING * (hi.log10() - lo.log10()) })
         // The smallest numbers there are must not become zero, which has no log.
@@ -155,7 +158,10 @@ fn Range.padded(r: Range) -> (f64, f64) {
         let room = if lo != hi { PADDING * (hi - lo) } else { DAY }
         return ((lo - room).max(FIRST_DAY * DAY), (hi + room).min((LAST_DAY + 1.0) * DAY))
     }
-    let room = if lo != hi { PADDING * (hi - lo) } else if lo == 0.0 { 1.0 } else { (lo.abs() * 0.1).max(1.0e-300) }
+    let room = if lo != hi {
+        // Leave room for the outer marks even when ordinary padding rounds away.
+        (PADDING * (hi - lo)).max(std.f64.EPSILON * lo.abs().max(hi.abs()))
+    } else if lo == 0.0 { 1.0 } else { (lo.abs() * 0.1).max(1.0e-300) }
     let more = r.headroom * (hi - lo)
     if r.from_zero {
         return (if lo == 0.0 && hi > 0.0 { 0.0 } else { lo - room - more }, if hi == 0.0 && lo < 0.0 { 0.0 } else { hi + room + more })
@@ -172,6 +178,16 @@ priv fn tick_step(span: f64, most: u64, whole: bool) -> f64 {
         if step >= rough * 0.999999 && (!whole || step == step.floor()) { return step }
     }
     if whole { std.f64.max(1.0, (10.0 * power).ceil()) } else { 10.0 * power }
+}
+
+/// Keep the last digits when they are the only ones that differ.
+priv fn precise_label(x: f64, meaning: Meaning) -> str {
+    let shown = if meaning is .Fraction { 100.0 * x } else { x }
+    if meaning is .Duration { return duration_label(x) }
+    if shown == shown.floor() && shown.abs() < 1.0e18 { return number_label(shown, 0, meaning) }
+    let sign = if meaning is .Delta && shown > 0.0 { "+" } else { "" }
+    let unit = if meaning is .Fraction | .Percent { "%" } else { "" }
+    "$sign${shortest(shown)}$unit"
 }
 
 priv fn linear_ticks(lo: f64, hi: f64, meaning: Meaning, whole: bool, most: u64) -> Vec<Tick> {

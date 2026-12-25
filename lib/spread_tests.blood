@@ -81,6 +81,50 @@ test "a curve over a histogram has the height of its bars" {
     assert alone.resolved.labels.y == .Some("Density") && alone.report.notes.len() == 0
 }
 
+/// Each x is exact, but their mean (10^16 + 3) is between two representable numbers.
+priv const OFFSET_POINTS: str = "x,y\n10000000000000000,0\n10000000000000002,1\n10000000000000004,2\n10000000000000006,3\n"
+
+test "a large offset keeps distinct points apart" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point"}]}"#, OFFSET_POINTS)?
+    let places: Vec<f64> = []
+    for s in p.scene.shapes { if s is .Circle { x, .. } { places.push(x) } }
+    assert p.report.layers[0].values[0].at != p.report.layers[0].values[1].at
+    assert places.len() == 4
+    for i in 1..places.len() { assert places[i] - places[i - 1] > 1.0 }
+}
+
+test "a large offset preserves the correlation reported for a cloud" {
+    let rows = OFFSET_POINTS.replace("x,y\n", "")
+    let data = "x,y\n"
+    for i in 0..10 { data.push(rows) }
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point"}]}"#, data)?
+    assert p.report.layers[0].clouds[0].r == .Some(1.0)
+}
+
+test "a large offset on either axis preserves a straight fit" {
+    for (x, y, slope) in [("x", "y", 0.5f64), ("y", "x", 2.0)] {
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"$x\",\"y\":\"$y\"},\"layers\":[{\"geom\":\"trend\"}]}", OFFSET_POINTS)?
+        let fit = p.report.layers[0].fits[0].clone()
+        assert fit.slope == slope && fit.r2 == 1.0
+        assert fit.slope_range[0] == slope && fit.slope_range[1] == slope
+    }
+}
+
+test "a large offset does not turn a straight line into stairs" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"y","y":"x"},"layers":[{"geom":"trend"}]}"#, OFFSET_POINTS)?
+    let lines: u64 = 0
+    for s in p.scene.shapes {
+        if s is .Path { points, .. } {
+            lines += 1
+            let (a, b) = (points[0], points[points.len() - 1])
+            for q in points {
+                assert ((q.0 - a.0) * (b.1 - a.1) - (q.1 - a.1) * (b.0 - a.0)).abs() < 0.001
+            }
+        }
+    }
+    assert lines > 0
+}
+
 test "straight trends match known answers" {
     let p = spread_plot(r#""aes":{"x":"w","y":"v"},"layers":[{"geom":"point"},{"geom":"trend"}]"#)?
     let fit = p.report.layers[1].fits[0].clone()

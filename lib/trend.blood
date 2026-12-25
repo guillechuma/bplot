@@ -23,6 +23,15 @@ struct Straight {
     n: u64
 }
 
+/// Measure a tight cluster from its lowest value. Subtraction is exact within a factor of two,
+/// even when the mean in the original coordinates would round to one of the observations.
+priv fn take_origin(mut values: Vec<f64>) -> f64 {
+    let (lo, hi) = extent(values)
+    if hi - lo >= lo.abs().min(hi.abs()) { return 0.0 }
+    for v in mut values { v -= lo }
+    lo
+}
+
 priv fn straight_line(xs: [f64], ys: [f64]) -> Straight {
     let n = xs.len().to_f64()
     let (x, y) = (sum_of(xs) / n, sum_of(ys) / n)
@@ -185,6 +194,7 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
             m.skipped.push(if color != "" { color } else { panel_name(b.grid, c.panel) })
             continue
         }
+        let (x0, y0) = if stat is .Smooth { (0.0f64, 0.0f64) } else { (take_origin(mut xs), take_origin(mut ys)) }
         let fit = straight_line(xs, ys)
         if !(stat is .Smooth) && !(fit.spread > 1.0e-290 && (fit.slope * DAY).is_finite()) {
             // The xs are so close together that the squares of their distances vanish.
@@ -194,7 +204,10 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
         let curve = Curve { panel: c.panel, split: c.split, color: c.color, place: [], low: [], high: [], line: [] }
         let t = t_95(n - 2)
         let near = std.num.max((SPAN * n.to_f64()).floor().to_u64(), std.num.min(n, 4))
-        let places: Vec<f64> = [xs[0] + (xs[n - 1] - xs[0]) * s.to_f64() / (TREND_STEPS - 1).to_f64() for s in 0..TREND_STEPS]
+        // A perfect fit needs only its ends. Rounding intermediate heights can turn it into stairs.
+        let places: Vec<f64> = if !(stat is .Smooth) && fit.error == 0.0 { [xs[0], xs[n - 1]] } else {
+            [xs[0] + (xs[n - 1] - xs[0]) * s.to_f64() / (TREND_STEPS - 1).to_f64() for s in 0..TREND_STEPS]
+        }
         let reach = if stat is .Smooth { reaches(xs, places, near) } else { [] }
         if stat is .Smooth {
             let line: Vec<Smooth> = [smooth_at(xs, ys, places[s], reach[s]) for s in 0..TREND_STEPS]
@@ -204,14 +217,16 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
                 curve.low = [ky.uneven(line[s].y - off[s]) for s in 0..TREND_STEPS]
                 curve.high = [ky.uneven(line[s].y + off[s]) for s in 0..TREND_STEPS]
             } else { m.bare.push(if color != "" { color.clone() } else { panel_name(b.grid, c.panel) }) }
-        } else { for s in 0..TREND_STEPS {
-            let x = places[s]
+        } else { for place in places {
+            let x = x0 + place
             curve.place.push(kx.uneven(x))
-            let y = fit.y + fit.slope * (x - fit.x)
-            let off = t * fit.error * (1.0 / n.to_f64() + (x - fit.x) * (x - fit.x) / fit.spread).sqrt()
-            curve.line.push(ky.uneven(y))
-            curve.low.push(ky.uneven(y - off))
-            curve.high.push(ky.uneven(y + off))
+            // Evaluate at the x that can actually be drawn, not the unrounded sample.
+            let dx = (x - x0) - fit.x
+            let y = fit.y + fit.slope * dx
+            let off = t * fit.error * (1.0 / n.to_f64() + dx * dx / fit.spread).sqrt()
+            curve.line.push(ky.uneven(y0 + y))
+            curve.low.push(ky.uneven(y0 + (y - off)))
+            curve.high.push(ky.uneven(y0 + (y + off)))
         } }
         if !(stat is .Smooth) {
             let time = kx is .Time
@@ -221,7 +236,7 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
             m.fits.push(Fit {
                 slope_range: [significant((fit.slope - off) * steep), significant((fit.slope + off) * steep)]
                 panel: panel_name(b.grid, c.panel), color, group: group_name(b, u, c.split), rows: n, slope: significant(fit.slope * steep), slope_unit: unit
-                intercept: if time { .None } else { .Some(significant(fit.y - fit.slope * fit.x)) }, r2: significant(fit.r2)
+                intercept: if time { .None } else { .Some(significant((y0 - fit.slope * x0) + (fit.y - fit.slope * fit.x))) }, r2: significant(fit.r2)
             })
         }
         m.curves.push(move curve)

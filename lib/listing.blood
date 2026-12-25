@@ -23,8 +23,11 @@ priv fn list_points(spec: Spec, b: Bound, i: u64, rows: Vec<u64>, mut out: Layer
     }
     if !b.columns[measure].meaning.is_numeric() { return }
     let names = names_of_points(b, spec, i)
+    let (lo, hi) = extent([b.columns[along].values[r] for r in rows])
+    let precise = b.x.kind is .Linear && !flat && lo < hi && b.x.kind.is_same_place(lo, hi)
     for r in rows {
-        let at = label_of(b.columns[along], b.columns[along].values[r])
+        let x = b.columns[along].values[r]
+        let at = if precise { precise_label(x, b.columns[along].meaning) } else { label_of(b.columns[along], x) }
         let color = if u.color is .Some(c) { color_name(b, u, b.columns[c].values[r]) } else { "" }
         out.values.push(Worked {
             panel: panel_name(b.grid, b.grid.of(r)), at: at.clone(), name: if names is .Some(c) { label_words(b.columns[c], r) } else { "" }
@@ -100,9 +103,11 @@ priv fn ends_and_middle(c: Column, values: Vec<f64>) -> Vec<std.json.Value> {
 
 /// The correlation (Pearson's r) of two lists, as they look on the page. None for fewer than three
 /// points, or when one side is always the same.
-priv fn together(xs: Vec<f64>, ys: Vec<f64>) -> Option<f64> {
+priv fn together(move xs: Vec<f64>, move ys: Vec<f64>) -> Option<f64> {
     let n = xs.len()
     if n < 3 { return .None }
+    let _ = take_origin(mut xs)
+    let _ = take_origin(mut ys)
     let (x_mean, y_mean) = (sum_of(xs) / n.to_f64(), sum_of(ys) / n.to_f64())
     let (xx, yy, xy): (f64, f64, f64) = (0.0, 0.0, 0.0)
     for i in 0..n {

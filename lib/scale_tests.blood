@@ -34,6 +34,16 @@ test "ticks stay inside the scale, in order, and aren't too many" (seed: u64, mu
     }
 }
 
+test "a large offset keeps both ends legible and inside the panel" {
+    for lo in [-1.0e16f64, 1.0e15, 1.0e16] {
+        let hi = lo + 6.0
+        let s = Range { lo, hi }.scale(6)
+        assert s.lo < lo && s.hi > hi && s.hi - s.lo < 20.0
+        assert s.ticks.len() == 2 && s.ticks[0].value == lo && s.ticks[1].value == hi
+        assert s.ticks[0].label != s.ticks[1].label
+    }
+}
+
 test "one value, or none, still makes a usable scale" {
     for values in [[5.0f64], [0.0], [-3.0]] {
         let (lo, hi) = extent(values)
