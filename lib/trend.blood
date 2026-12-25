@@ -19,7 +19,7 @@ struct Straight {
     spread: f64
     /// The typical distance of points from the line.
     error: f64
-    r2: f64
+    r2: Option<f64>
     n: u64
 }
 
@@ -43,8 +43,14 @@ priv fn straight_line(xs: [f64], ys: [f64]) -> Straight {
         syy += dy * dy
     }
     let slope = sxy / sxx
-    let left = (syy - slope * sxy).max(0.0)
-    Straight { slope, x, y, spread: sxx, error: (left / (n - 2.0).max(1.0)).sqrt(), r2: if syy > 0.0 { 1.0 - left / syy } else { 0.0 }, n: xs.len() }
+    // Subtracting the explained sum of squares from syy loses small residuals on steep lines.
+    let left: f64 = 0.0
+    for i in 0..xs.len() {
+        let residual = (ys[i] - y) - slope * (xs[i] - x)
+        left += residual * residual
+    }
+    let r2: Option<f64> = if syy > 0.0 { .Some((1.0 - left / syy).max(0.0)) } else { .None }
+    Straight { slope, x, y, spread: sxx, error: (left / (n - 2.0).max(1.0)).sqrt(), r2, n: xs.len() }
 }
 
 priv const T_FIRST: [f64; 10] = [12.7062, 4.3027, 3.1824, 2.7764, 2.5706, 2.4469, 2.3646, 2.3060, 2.2622, 2.2281]
@@ -233,10 +239,18 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
             let unit = if kx is .Log || ky is .Log { "${if ky is .Log { "log10 of y" } else { "y" }} per ${if kx is .Log { "log10 of x" } else if time { "day" } else { "1 of x" }}" } else if time { if b.columns[u.y ?? 0].meaning is .Duration { "seconds per day" } else { "per day" } } else { "" }
             let steep = if time { DAY } else { 1.0 }
             let off = t * fit.error / fit.spread.sqrt()
+            let (lo, slope, hi) = ((fit.slope - off) * steep, fit.slope * steep, (fit.slope + off) * steep)
+            // Keep extra digits if rounding moves the slope or either end by over 1% of the half-width.
+            let (low, middle, high) = (significant(lo), significant(slope), significant(hi))
+            let narrow = off > 0.0 && (low - lo).abs().max((high - hi).abs()).max((middle - slope).abs()) > 0.01 * off * steep
             m.fits.push(Fit {
-                slope_range: [significant((fit.slope - off) * steep), significant((fit.slope + off) * steep)]
-                panel: panel_name(b.grid, c.panel), color, group: group_name(b, u, c.split), rows: n, slope: significant(fit.slope * steep), slope_unit: unit
-                intercept: if time { .None } else { .Some(significant((y0 - fit.slope * x0) + (fit.y - fit.slope * fit.x))) }, r2: significant(fit.r2)
+                slope_range: if narrow { [lo, hi] } else { [low, high] }
+                panel: panel_name(b.grid, c.panel), color, group: group_name(b, u, c.split), rows: n, slope: if narrow { slope } else { middle }, slope_unit: unit
+                intercept: if time { .None } else { .Some(significant((y0 - fit.slope * x0) + (fit.y - fit.slope * fit.x))) }
+                r2: if fit.r2 is .Some(r) {
+                    let short = significant(r)
+                    .Some(if short == 1.0 { r } else { short })
+                } else { .None }
             })
         }
         m.curves.push(move curve)

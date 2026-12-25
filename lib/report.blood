@@ -139,7 +139,8 @@ pub struct Fit {
     @std.Json(omit_empty) pub slope_unit: str = ""
     @std.Json(omit_empty) pub intercept: Option<f64> = .None
     /// The share of the differences in y that the line explains, from 0 to 1.
-    pub r2: f64
+    /// Absent when every y is the same.
+    @std.Json(omit_empty) pub r2: Option<f64> = .None
 }
 
 @derive(Eq, Show, std.Json)

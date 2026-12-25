@@ -105,7 +105,7 @@ test "a large offset on either axis preserves a straight fit" {
     for (x, y, slope) in [("x", "y", 0.5f64), ("y", "x", 2.0)] {
         let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"$x\",\"y\":\"$y\"},\"layers\":[{\"geom\":\"trend\"}]}", OFFSET_POINTS)?
         let fit = p.report.layers[0].fits[0].clone()
-        assert fit.slope == slope && fit.r2 == 1.0
+        assert fit.slope == slope && fit.r2 == .Some(1.0)
         assert fit.slope_range[0] == slope && fit.slope_range[1] == slope
     }
 }
@@ -130,12 +130,12 @@ test "straight trends match known answers" {
     let fit = p.report.layers[1].fits[0].clone()
     // By hand: the middles are 4 and 6, and the sums of products are 28, 56 and 252.
     assert fit.rows == 7 && fit.slope == significant(56.0 / 28.0) && fit.intercept == .Some(significant(6.0 - 4.0 * 56.0 / 28.0))
-    assert fit.r2 == significant(56.0 * 56.0 / 28.0 / 252.0)
+    assert fit.r2 == .Some(significant(56.0 * 56.0 / 28.0 / 252.0))
     // The errors sum to 140, so the slope is off by at most 2.5706 * sqrt(140 / 5 / 28).
     assert (fit.slope_range[0] + 0.5706).abs() < 0.0001 && (fit.slope_range[1] - 4.5706).abs() < 0.0001
     for (free, want) in [(1u64, 12.7062f64), (11, 2.2010), (30, 2.0423), (100, 1.9840)] { assert (t_95(free) - want).abs() < 0.0006 }
     let days = plot_of(r#"{"data":"d","aes":{"x":"day","y":"v"},"layers":[{"geom":"trend"}]}"#, "day,v\n2024-01-01,1\n2024-01-02,3\n2024-01-03,5\n2024-01-05,9\n")?
-    assert days.report.layers[0].fits[0].slope == 2.0 && days.report.layers[0].fits[0].slope_unit == "per day" && days.report.layers[0].fits[0].r2 == 1.0
+    assert days.report.layers[0].fits[0].slope == 2.0 && days.report.layers[0].fits[0].slope_unit == "per day" && days.report.layers[0].fits[0].r2 == .Some(1.0)
 }
 
 test "smooth trends follow a parabola exactly" (seed: u64, mut random: std.Tape) {

@@ -1,0 +1,75 @@
+namespace bplot
+
+priv fn trend_of(data: str) -> Fit fails { Problems } {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"trend"}]}"#, data)?
+    p.report.layers[0].fits[0].clone()
+}
+
+test "constant responses have no r2, unlike a trend that explains none of the variation" {
+    let flat = trend_of("x,y\n0,5\n1,5\n2,5\n3,5\n")?
+    assert flat.slope == 0.0 && flat.intercept == .Some(5.0)
+    assert !std.json.encode(flat).contains("\"r2\"")
+    let unrelated = trend_of("x,y\n0,1\n1,-1\n2,-1\n3,1\n")?
+    assert std.json.encode(unrelated).contains("\"r2\":0")
+}
+
+test "small residuals survive a steep slope and report rounding" {
+    // Residuals +1, -1, -1, +1 have zero sum and zero covariance with x.
+    // SSE = 4, df = 2 and Sxx = 5, so the 95% half-width is t(2) * sqrt(2/5).
+    let fit = trend_of("x,y\n0,1\n1,99999999\n2,199999999\n3,300000001\n")?
+    let off = 4.3027 * 0.4f64.sqrt()
+    assert fit.slope == 1.0e8 && (fit.r2 ?? 1.0) < 1.0
+    assert (fit.slope_range[0] - (fit.slope - off)).abs() < 0.00001
+    assert (fit.slope_range[1] - (fit.slope + off)).abs() < 0.00001
+    let small = trend_of("x,y\n0,0.00000001\n1,0.99999999\n2,1.99999999\n3,3.00000001\n")?
+    assert small.slope_range[0] < small.slope && small.slope_range[1] > small.slope
+}
+
+// NIST StRD, Norris: ozone monitor calibration. Check before report rounding.
+// https://www.itl.nist.gov/div898/strd/lls/data/LINKS/DATA/Norris.dat
+test "Norris regression matches the NIST certified estimates and standard errors" {
+    let xs: Vec<f64> = [
+        0.2, 337.4, 118.2, 884.6, 10.1, 226.5, 666.3, 996.3, 448.6,
+        777.0, 558.2, 0.4, 0.6, 775.5, 666.9, 338.0, 447.5, 11.6,
+        556.0, 228.1, 995.8, 887.6, 120.2, 0.3, 0.3, 556.8, 339.1,
+        887.2, 999.0, 779.0, 11.1, 118.3, 229.2, 669.1, 448.9, 0.5
+    ]
+    let ys: Vec<f64> = [
+        0.1, 338.8, 118.1, 888.0, 9.2, 228.1, 668.5, 998.5, 449.1,
+        778.9, 559.2, 0.3, 0.1, 778.1, 668.8, 339.3, 448.9, 10.8,
+        557.7, 228.3, 998.0, 888.8, 119.6, 0.3, 0.6, 557.6, 339.3,
+        888.0, 998.5, 778.9, 10.2, 117.6, 228.9, 668.4, 449.2, 0.2
+    ]
+    let fit = straight_line(xs, ys)
+    assert (fit.slope - 1.00211681802045).abs() < 1.0e-13
+    assert (fit.y - fit.slope * fit.x + 0.262323073774029).abs() < 1.0e-12
+    assert (fit.error - 0.884796396144373).abs() < 1.0e-12
+    assert (fit.error / fit.spread.sqrt() - 0.000429796848199937).abs() < 1.0e-15
+    assert ((fit.r2 ?? 0.0) - 0.999993745883712).abs() < 1.0e-14
+}
+
+test "a change of units, origin and row order preserves a fit" (seed: u64, mut random: std.Tape) {
+    let n = 6 + random.pick(18)
+    let xs: Vec<f64> = [i.to_f64() for i in 0..n]
+    let ys: Vec<f64> = [3.0 * x + random.pick(5).to_f64() for x in xs]
+    let base = straight_line(xs, ys)
+    let scale = 2.0 * (random.pick(10) + 1).to_f64()
+    let order: Vec<u64> = [i for i in 0..n]
+    for i in 1..n {
+        let j = random.pick(i + 1)
+        let saved = order[i]
+        order[i] = order[j]
+        order[j] = saved
+    }
+    let a: Vec<f64> = [1.0e16 + scale * xs[i] for i in order]
+    let b: Vec<f64> = [2.0 * ys[i] - 1.0e16 for i in order]
+    assert together(a.clone(), b.clone()) == together(xs.clone(), ys.clone())
+    let _ = take_origin(mut a)
+    let _ = take_origin(mut b)
+    let fit = straight_line(a, b)
+    assert (fit.slope * scale - 2.0 * base.slope).abs() < 1.0e-12
+    assert (fit.error - 2.0 * base.error).abs() < 1.0e-12
+    assert ((fit.r2 ?? 0.0) - (base.r2 ?? 1.0)).abs() < 1.0e-12
+    let exact = straight_line(a, [2.0 * x for x in a])
+    assert exact.error == 0.0 && exact.r2 == .Some(1.0)
+}

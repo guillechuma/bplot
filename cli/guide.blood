@@ -153,7 +153,8 @@ priv const STATS: str = """
   without it Silverman's rule decides, as in R. The ends reach a little past the smallest and largest value. Without a
   histogram, every curve or violin has the same area, so its size doesn't say how many rows a group has.
 - **Trends** are fitted separately for each color. The report's `fits` has the slope, `slope_range`
-  (95% confidence), `intercept` and `r2`. A smooth trend is loess, fitted around each place to the nearest 75%
+  (95% confidence), `intercept` and `r2`. When all the y values are the same, `r2` is undefined and left out.
+  A smooth trend is loess, fitted around each place to the nearest 75%
   of the points, and the report lists five places on it.
   On a log axis the line is straight on the page. For one trend over all colors, give
   it a constant color: `{"geom": "trend", "set": {"color": "ink"}}`.
