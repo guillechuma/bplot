@@ -7,6 +7,9 @@ struct Curve {
     panel: u64
     split: u64
     color: f64
+    /// Straight trends on linear axes store distances from these origins until projection.
+    place_origin: f64 = 0.0
+    height_origin: f64 = 0.0
     place: Vec<f64>
     /// Empty when only the line is drawn.
     low: Vec<f64>

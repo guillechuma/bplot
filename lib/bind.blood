@@ -812,7 +812,8 @@ priv fn Binder.domain(mut k: Binder, ends: Vec<std.json.Value>, times: bool, clo
         k.add(Problem { code: "out_of_range", at: at.clone(), message: "the first end must be smaller than the second. To swap them, set `reverse`", suggest: "[${ends[1].encode()}, ${ends[0].encode()}]" })
         return .None
     }
-    if kind.is_same_place(lo, hi) {
+    // A linear axis maps distinct floats directly, even when there is no round tick between them.
+    if !(kind is .Linear) && kind.is_same_place(lo, hi) {
         k.add(Problem { code: "out_of_range", at: at.clone(), message: "the two ends are too close to each other" })
         return .None
     }

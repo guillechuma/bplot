@@ -34,9 +34,12 @@ pub fn ScaleKind.uneven(k: ScaleKind, x: f64) -> f64 {
 }
 
 /// Where `x` falls along the axis: 0 at the start and 1 at the end.
-pub fn Scale.share(s: Scale, x: f64) -> f64 {
+pub fn Scale.share(s: Scale, x: f64) -> f64 { s.share_from(x, 0.0) }
+
+/// Subtract the origin from the axis start instead of adding it to a small fitted value.
+fn Scale.share_from(s: Scale, x: f64, origin: f64) -> f64 {
     let lo = s.kind.even(s.lo)
-    let share = (s.kind.even(x) - lo) / (s.kind.even(s.hi) - lo)
+    let share = (s.kind.even(x) - (lo - origin)) / (s.kind.even(s.hi) - lo)
     if s.reversed { 1.0 - share } else { share }
 }
 

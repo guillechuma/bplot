@@ -250,7 +250,8 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
         }
         for c in marks[i].curves {
             let lists: Vec<Vec<f64>> = if marks[i].across == is_x { [c.low.clone(), c.high.clone(), c.line.clone()] } else { [c.place.clone()] }
-            for list in lists { for v in list { if v.is_finite() && !(side.kind is .Log && v <= 0.0) { lo = lo.min(v); hi = hi.max(v) } } }
+            let origin = if marks[i].across == is_x { c.height_origin } else { c.place_origin }
+            for list in lists { for v in list { if v.is_finite() && !(side.kind is .Log && v <= 0.0) { lo = lo.min(origin + v); hi = hi.max(origin + v) } } }
             // The height of a density stands on zero, like a bar.
             if spec.layers[i].geom is .Density && marks[i].across == is_x && c.line.len() > 0 { bars = true }
         }

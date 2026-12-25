@@ -223,17 +223,21 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
                 curve.low = [ky.uneven(line[s].y - off[s]) for s in 0..TREND_STEPS]
                 curve.high = [ky.uneven(line[s].y + off[s]) for s in 0..TREND_STEPS]
             } else { m.bare.push(if color != "" { color.clone() } else { panel_name(b.grid, c.panel) }) }
-        } else { for place in places {
-            let x = x0 + place
-            curve.place.push(kx.uneven(x))
-            // Evaluate at the x that can actually be drawn, not the unrounded sample.
-            let dx = (x - x0) - fit.x
-            let y = fit.y + fit.slope * dx
-            let off = t * fit.error * (1.0 / n.to_f64() + dx * dx / fit.spread).sqrt()
-            curve.line.push(ky.uneven(y0 + y))
-            curve.low.push(ky.uneven(y0 + (y - off)))
-            curve.high.push(ky.uneven(y0 + (y + off)))
-        } }
+        } else {
+            // Adding a large origin here rounds the fitted line and its band into steps.
+            if kx is .Linear { curve.place_origin = x0 }
+            if ky is .Linear { curve.height_origin = y0 }
+            let (start, base) = (x0 - curve.place_origin, y0 - curve.height_origin)
+            for place in places {
+                let dx = place - fit.x
+                let y = fit.y + fit.slope * dx
+                let off = t * fit.error * (1.0 / n.to_f64() + dx * dx / fit.spread).sqrt()
+                curve.place.push(kx.uneven(start + place))
+                curve.line.push(ky.uneven(base + y))
+                curve.low.push(ky.uneven(base + (y - off)))
+                curve.high.push(ky.uneven(base + (y + off)))
+            }
+        }
         if !(stat is .Smooth) {
             let time = kx is .Time
             let unit = if kx is .Log || ky is .Log { "${if ky is .Log { "log10 of y" } else { "y" }} per ${if kx is .Log { "log10 of x" } else if time { "day" } else { "1 of x" }}" } else if time { if b.columns[u.y ?? 0].meaning is .Duration { "seconds per day" } else { "per day" } } else { "" }

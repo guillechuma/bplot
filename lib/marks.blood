@@ -159,8 +159,8 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         let m = trend_marks(b, stat, u, rows, i)?
         if !u.ends { return m }
         for c in m.curves {
-            m.x.push(c.place[c.place.len() - 1])
-            m.y.push(c.line[c.line.len() - 1])
+            m.x.push(c.place_origin + c.place[c.place.len() - 1])
+            m.y.push(c.height_origin + c.line[c.line.len() - 1])
             m.panel.push(c.panel)
             m.split.push(c.split)
             m.color.push(c.color)

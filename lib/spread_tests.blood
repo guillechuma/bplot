@@ -112,8 +112,35 @@ test "a large offset on either axis preserves a straight fit" {
 
 test "a large offset does not turn a straight line into stairs" {
     let p = plot_of(r#"{"data":"d","aes":{"x":"y","y":"x"},"layers":[{"geom":"trend"}]}"#, OFFSET_POINTS)?
-    let lines: u64 = 0
+    assert_straight(p.scene)
+}
+
+test "a noisy fit and its band stay smooth at a large offset" {
+    let data = "x,y\n0,10000000000000000\n1,10000000000000002\n2,10000000000000006\n3,10000000000000006\n4,10000000000000008\n5,10000000000000010\n"
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"trend"}]}"#, data)?
+    assert_straight(p.scene)
+    let bands: u64 = 0
     for s in p.scene.shapes {
+        if s is .Area { points, .. } {
+            bands += 1
+            for i in 1..points.len() / 2 { assert points[i].1 < points[i - 1].1 }
+        }
+    }
+    assert bands == 1
+}
+
+test "explicit linear domains keep distinct ends at a large offset" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"y","y":"x"},"layers":[{"geom":"point"}],"scales":{"y":{"domain":[10000000000000000,10000000000000010]}}}"#, OFFSET_POINTS)?
+    assert p.report.rows.drawn == 4
+    let heights: Vec<f64> = []
+    for s in p.scene.shapes { if s is .Circle { y, .. } { heights.push(y) } }
+    assert heights.len() == 4
+    for i in 1..heights.len() { assert heights[i - 1] - heights[i] > 1.0 }
+}
+
+priv fn assert_straight(scene: Scene) {
+    let lines: u64 = 0
+    for s in scene.shapes {
         if s is .Path { points, .. } {
             lines += 1
             let (a, b) = (points[0], points[points.len() - 1])

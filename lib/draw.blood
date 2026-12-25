@@ -426,8 +426,13 @@ priv fn draw_boxes(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Laye
 // ---- Curves
 
 /// Where a curve is at a place, given its height there.
-priv fn Frame.curve_at(f: Frame, panel: u64, across: bool, place: f64, height: f64) -> (f64, f64) {
-    if across { f.at(panel, height, place) } else { f.at(panel, place, height) }
+priv fn Frame.curve_at(f: Frame, c: Curve, across: bool, place: f64, height: f64) -> (f64, f64) {
+    if across { return f.at(c.panel, height, place) }
+    if c.place_origin == 0.0 && c.height_origin == 0.0 { return f.at(c.panel, place, height) }
+    let p = f.panels[c.panel]
+    let x = f.xs[c.panel].share_from(place, c.place_origin)
+    let y = f.ys[c.panel].share_from(height, c.height_origin)
+    (p.x + p.w * x, p.y + p.h * (1.0 - y))
 }
 
 /// Draws densities, violins and trends. Returns how many places on lines fall outside the panel.
@@ -442,13 +447,13 @@ priv fn draw_curves(palette: Palette, m: Marks, f: Frame, layer: Layer, constant
             let color = faded(constant ?? palette.of(c.color), opacity)
             if !lines {
                 if c.low.len() == 0 { continue }
-                let points: Vec<(f64, f64)> = [f.curve_at(c.panel, m.across, c.place[k], c.high[k]) for k in 0..c.place.len()]
-                for k in 0..c.place.len() { let j = c.place.len() - 1 - k; points.push(f.curve_at(c.panel, m.across, c.place[j], c.low[j])) }
+                let points: Vec<(f64, f64)> = [f.curve_at(c, m.across, c.place[k], c.high[k]) for k in 0..c.place.len()]
+                for k in 0..c.place.len() { let j = c.place.len() - 1 - k; points.push(f.curve_at(c, m.across, c.place[j], c.low[j])) }
                 for q in mut points { q = (q.0.max(p.x).min(p.x + p.w), q.1.max(p.y).min(p.y + p.h)) }
                 shapes.push(.Area { points: points.clone(), fill: faded(color, if layer.geom is .Trend | .Range { 0.16 } else { PALE }) })
                 if layer.geom is .Range {
                     for k in 0..c.place.len() {
-                        let ends = [f.curve_at(c.panel, m.across, c.place[k], v) for v in [c.low[k], c.high[k]]]
+                        let ends = [f.curve_at(c, m.across, c.place[k], v) for v in [c.low[k], c.high[k]]]
                         if !inside(ends[0], p) || !inside(ends[1], p) { cut += 1 }
                     }
                     // An area needs two places, but one alone shouldn't vanish.
@@ -460,7 +465,7 @@ priv fn draw_curves(palette: Palette, m: Marks, f: Frame, layer: Layer, constant
                 continue
             }
             if c.line.len() == 0 { continue }
-            let run: Vec<(f64, f64)> = [f.curve_at(c.panel, m.across, c.place[k], c.line[k]) for k in 0..c.place.len()]
+            let run: Vec<(f64, f64)> = [f.curve_at(c, m.across, c.place[k], c.line[k]) for k in 0..c.place.len()]
             for q in run { if !inside(q, p) { cut += 1 } }
             draw_run(run, p, width, color, layer.geom is .Trend && palette.dashes(layer, c.color), mut shapes)
         }

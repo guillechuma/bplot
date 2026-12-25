@@ -386,8 +386,8 @@ priv fn Versus.clear_marks(mut v: Versus, o: Marks, flat: bool) {
         if !value.is_nan() && v.spans(o.panel_of(k), at) { v.top = v.top.max(value) }
     }
     for c in o.curves {
-        if c.low.len() == 0 || !v.spans(c.panel, (c.low[0] + c.high[0]) / 2.0) { continue }
-        for value in c.place { v.top = v.top.max(value) }
+        if c.low.len() == 0 || !v.spans(c.panel, c.height_origin + (c.low[0] + c.high[0]) / 2.0) { continue }
+        for value in c.place { v.top = v.top.max(c.place_origin + value) }
     }
 }
 
