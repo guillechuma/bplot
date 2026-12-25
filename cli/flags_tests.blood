@@ -1,0 +1,103 @@
+/// Flags mean the same as the spec they stand for, and so do their mistakes.
+namespace bplot_cli
+
+/// Settings of a layer and columns that have no flag, because they need a spec: a list, an object, or more than one layer.
+priv const NO_FLAG: [str; 5] = ["layers[0].aes", "layers[0].set", "layers[0].pairs", "layers[0].bandwidth", "aes.group"]
+
+test "every setting has a flag, or is left out on purpose" {
+    let places: Vec<str> = [f.place.clone() for f in cli.parse<PlotArgs>(["d.csv"])?.flags()]
+    let wanted: Vec<str> = []
+    for k in bplot.keys_of("aes") { wanted.push("aes.${k.name}") }
+    for k in bplot.keys_of("layer") { wanted.push("layers[0].${k.name}") }
+    let missing: Vec<str> = [w.clone() for w in wanted if !places.contains(w) && !(for n in NO_FLAG { if n == w { break true } } else { false })]
+    assert std.text.join(missing, " ") == ""
+    for n in NO_FLAG { assert wanted.contains(n) && !places.contains(n) }
+}
+
+priv const HERD: str = "kind,farm,mass,age,day\ncow,A,600,5,2024-01-01\nsheep,B,80,3,2024-01-02\ncow,B,NA,4,2024-01-05\ngoat,A,60,,2024-02-01\nsheep,A,75,2,2024-02-03\ncow,A,640,6,2024-02-04\n"
+
+priv fn one(mut random: std.Tape, of: Vec<str>) -> str { of[random.pick(of.len())].clone() }
+
+/// Flags that often make sense, with some that don't.
+priv fn some_flags(mut random: std.Tape) -> Vec<str> {
+    let columns: Vec<str> = ["kind", "farm", "mass", "age", "day", "kind", "mass", "nope"]
+    let numbers: Vec<str> = ["0", "1", "3", "7.5", "500", "501", "1e9", "1e300", "nan", "0.001", "18446744073709551615"]
+    let out: Vec<str> = []
+    for (flag, often) in [("x", 9u64), ("y", 7), ("color", 4), ("size", 1), ("shape", 2), ("label", 1), ("low", 1), ("high", 1), ("facet", 1)] {
+        if random.pick(10) < often { out.push("--$flag=${one(mut random, columns.clone())}") }
+    }
+    if random.pick(5) > 0 { out.push("--geom=${one(mut random, ["point", "line", "bar", "histogram", "histogram", "text", "tile", "box", "density", "trend", "range", "dash", "rule"])}") }
+    if random.pick(4) == 0 { out.push("--stat=${one(mut random, ["count", "sum", "mean", "median", "bin", "smooth"])}") }
+    if random.pick(5) == 0 { out.push("--position=${one(mut random, ["stack", "dodge", "fill", "identity"])}") }
+    if random.pick(3) == 0 { out.push("--bins=${one(mut random, numbers.clone())}") }
+    if random.pick(3) == 0 { out.push("--bin-width=${one(mut random, numbers.clone())}") }
+    if random.pick(6) == 0 { out.push("--legend=${one(mut random, ["top", "none", "bottom"])}") }
+    if random.pick(8) == 0 { out.push("--title=Cows {and} \"sheep\"") }
+    out
+}
+
+test "flags, their spec and its resolved spec draw the same, or are refused alike" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(HERD))?
+        for _ in 0..6 {
+            let words: Vec<str> = ["draw", "d.csv", "-o", "a.svg"]
+            for f in some_flags(mut random) { words.push(f.clone()) }
+            // A number too large for the flag never gets here.
+            let (code, out) = try { bplot_with(words.clone())? } catch { cli.Usage { .. } => continue, _ => ? }
+            assert code <= 1 && out.contains(if code == 0 { "\"ok\":true" } else { "\"errors\":[{" })
+            words.push("--spec")
+            let (printed, spec) = bplot_with(words)?
+            // Mistakes in the spec itself are found before it is printed.
+            assert printed == 0 || code == 1
+            if printed != 0 { continue }
+            std.sys.Fs.write("s.json", std.bytes.of_str(spec))?
+            let (again, _) = bplot_with(["draw", "s.json", "-o", "b.svg"])?
+            assert again == code
+            if code != 0 { continue }
+            assert std.sys.Fs.read("a.svg")? == std.sys.Fs.read("b.svg")?
+            let (_, full) = bplot_with(["check", "s.json", "--resolved"])?
+            std.sys.Fs.write("r.json", std.bytes.of_str(full))?
+            let (last, why) = bplot_with(["draw", "r.json", "-o", "c.svg"])?
+            assert last == 0 || why == ""
+            assert std.sys.Fs.read("a.svg")? == std.sys.Fs.read("c.svg")?
+        }
+    }
+}
+
+/// The first problem of `bplot draw d.csv` with `flags`.
+priv fn told(flags: Vec<str>) -> bplot.Problem needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock, std.sys.Process } fails { std.sys.IoError, std.Malformed, cli.Usage, std.json.Bad } {
+    let words: Vec<str> = ["draw", "d.csv", "-o", "a.svg"]
+    for f in flags { words.push(f.clone()) }
+    let (_, out) = bplot_with(words)?
+    std.json.decode<bplot.Failure>(out)?.errors[0].clone()
+}
+
+test "mistakes in flags are called by the name of the flag" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(HERD))?
+        assert told(["--geom=histogram", "--x=mass", "--bins=0"])?.at == "--bins"
+        assert told(["--geom=histogram", "--x=mass", "--bin-width=0"])?.at == "--bin-width"
+        let near = told(["--x=mas", "--y=age"])?
+        assert near.at == "--x" && near.suggest == "mass"
+        // About two flags at once, so about neither.
+        assert told(["--geom=histogram", "--x=mass", "--bins=4", "--bin-width=5"])?.at == ""
+        // A spec keeps its own places.
+        std.sys.Fs.write("s.json", std.bytes.of_str(r#"{"data":"d.csv","aes":{"x":"mas","y":"age"},"layers":[{"geom":"point"}]}"#))?
+        assert bplot_with(["draw", "s.json"])?.1.contains(r#""at":"aes.x""#)
+    }
+}
+
+/// What a program is told about these words.
+priv fn usage(words: Vec<str>) -> bplot.Problem {
+    try { let _ = cli.parse<Bplot>(words.clone())?; bplot.Problem { code: "", message: "" } } catch { wrong => wrong_usage(wrong, words).errors[0].clone() }
+}
+
+test "a command line that can't be read is a problem like any other" {
+    let near = usage(["draw", "d.csv", "--bin-widt", "5"])
+    assert near.code == "wrong_usage" && near.at == "--bin-widt" && near.suggest == "--bin-width" && near.message == "unexpected argument '--bin-widt' found"
+    let violin = usage(["draw", "d.csv", "--geom", "violin"])
+    assert violin.at == "--geom" && violin.message.starts_with("invalid value 'violin'") && violin.suggest.contains("`density`")
+    let bare = usage(["draw"])
+    assert bare.message.contains("<FILE>") && !bare.message.contains("\n") && !bare.message.contains("Usage")
+}

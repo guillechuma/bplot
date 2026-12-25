@@ -134,6 +134,15 @@ change. So one spec can hold them:
   `plots[1].layers[0]`. A place in what the figure shares has no `plots` in front.
 - Axes aren't shared: each plot has its own ends. `facet` with one scale is for comparing the same plot.
 
+### One way in
+
+- Flags become a spec that is read like a file, so both have the same checks. `PlotArgs.flags` in `cli/flags.blood` is
+  the only list of what each flag stands for. The spec, the refusal of data flags for a spec, and the names in error
+  messages follow from it. A test fails when a setting has no flag and isn't in its list of exceptions.
+- `BinCount` and `Width` in `lib/limits.blood` have their limits in the type, so an unchecked number doesn't compile.
+  Most other limits depend on the data and are checked with it.
+- The random tests draw any figure, compare each point of a figure with the legends, and compare flags with their spec.
+
 ### Facts in titles
 
 A title such as "Chairs bring in 39% of revenue" is what people remember, and it is where an agent has to type a

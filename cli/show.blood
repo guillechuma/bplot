@@ -11,36 +11,8 @@ pub enum ShowStyle {
 
 @derive(cli.Command)
 pub struct ShowArgs {
-    @cli.Command(positional: true, value_name: "FILE", help: "A CSV or TSV file, also as .gz, with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
-    pub file: str
-    @cli.Command(value_name: "SQL", help: "SELECT that makes the rows to plot. The file is the table `data`") pub query: Option<str>
-    @cli.Command(value_name: "COLUMN", help: "Column for the x axis") pub x: Option<str>
-    @cli.Command(value_name: "COLUMN", help: "Column for the y axis") pub y: Option<str>
-    @cli.Command(value_name: "COLUMN", help: "Column that sets the color") pub color: Option<str>
-    @cli.Command(value_name: "COLUMN", help: "Number column that sets the point size") pub size: Option<str>
-    @cli.Command(value_name: "COLUMN", help: "Column of names that sets the point shape") pub shape: Option<str>
-    @cli.Command(value_name: "COLUMN", help: "Column with the words for text") pub label: Option<str>
-    @cli.Command(value_name: "COLUMN", help: "Column with the low end of a range") pub low: Option<str>
-    @cli.Command(value_name: "COLUMN", help: "Column with the high end of a range") pub high: Option<str>
-    @cli.Command(help: "What to draw. Points if left out") pub geom: Option<bplot.Geom>
-    @cli.Command(help: "What to work out from the rows first") pub stat: Option<bplot.Stat>
-    @cli.Command(help: "What to do with marks in the same place") pub position: Option<bplot.Position>
-    @cli.Command(help: "How many bins a histogram has") pub bins: Option<u64>
-    @cli.Command(value_name: "WIDTH", help: "How wide each bin is instead, in the column's units: days for dates") pub bin_width: Option<f64>
-    @cli.Command(value_name: "COLUMN", help: "Column that splits the plot into panels") pub facet: Option<str>
-    @cli.Command(help: "Where the legend goes. Right if left out") pub legend: Option<bplot.LegendPlace>
-    @cli.Command(value_name: "THEME", help: "light, dark, print, minimal, tokyo-night, or a .json theme file. Light if left out") pub theme: Option<str>
-    @cli.Command(value_name: "TEXT", help: "Plot title") pub title: Option<str>
+    pub plot: PlotArgs
     @cli.Command(help: "How to show it. If left out, an image in terminals known to show them, and characters in others") pub style: Option<ShowStyle>
-}
-
-/// The same request for `bplot draw`.
-priv fn ShowArgs.drawing(s: ShowArgs) -> DrawArgs {
-    DrawArgs {
-        file: s.file.clone(), output: "", query: s.query.clone(), x: s.x.clone(), y: s.y.clone(), color: s.color.clone(), size: s.size.clone(), shape: s.shape.clone()
-        label: s.label.clone(), low: s.low.clone(), high: s.high.clone(), geom: s.geom, stat: s.stat, position: s.position, bins: s.bins, bin_width: s.bin_width, facet: s.facet.clone()
-        legend: s.legend, theme: s.theme.clone(), title: s.title.clone(), save_spec: .None, spec: false, json: false
-    }
 }
 
 /// What the terminal is like. Without one, the usual size and plain text.
@@ -97,11 +69,15 @@ priv const USUAL_DOWN: u64 = 20
 
 /// The plot for the terminal `t`, and the report below it.
 priv fn show(s: ShowArgs, t: Terminal) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+    try { shown(s, t)? } catch { bplot.Problems { list } => fail s.plot.in_flags(list) }
+}
+
+priv fn shown(s: ShowArgs, t: Terminal) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let style = s.style ?? if !std.sys.Stdio.is_tty(1) {
-        fail only(bplot.Problem { code: "no_terminal", message: "there is no terminal to show the plot in", suggest: "bplot draw ${s.file} -o plot.png, or add --style characters for plain text" })
+        fail only(bplot.Problem { code: "no_terminal", message: "there is no terminal to show the plot in", suggest: "bplot draw ${s.plot.file} -o plot.png, or add --style characters for plain text" })
     } else if t.images { ShowStyle.Image } else { ShowStyle.Characters }
     if t.columns < LEAST_COLUMNS { fail only(bplot.Problem { code: "small_terminal", message: "the terminal is ${t.columns} characters wide, and a plot needs $LEAST_COLUMNS", suggest: "make it wider, or use `bplot draw`" }) }
-    let (spec, base) = spec_for(s.drawing())?
+    let (spec, base) = spec_for(s.plot)?
     let rows = std.num.max(t.rows, LEAST_ROWS + SPARE_ROWS) - SPARE_ROWS
     if style is .Image {
         let plot = plot_from(spec, base)?

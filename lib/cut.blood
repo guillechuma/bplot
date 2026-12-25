@@ -73,7 +73,8 @@ priv fn cut_axis(c: Column, kind: ScaleKind, rows: Vec<u64>, layer: Layer, i: u6
         }
     }
     let whole = c.meaning.is_whole() || (for x in steps { if x != x.floor() { break false } } else { true })
-    let bins = round_bins(lo, hi, layer.bins ?? tile_bins(rows.len()), whole, c, kind, "layers[$i].bins")?
+    let most: u64 = if layer.bins is .Some(n) { n } else { tile_bins(rows.len()) }
+    let bins = round_bins(lo, hi, most, whole, c, kind, "layers[$i].bins")?
     let slot = Vec.filled<u64>(c.values.len(), 0)
     for k in 0..rows.len() { slot[rows[k]] = bin_at(bins, positions[k]) }
     let ends: Vec<f64> = [kind.uneven(bins.start + k.to_f64() * bins.width) for k in 0..bins.count + 1]

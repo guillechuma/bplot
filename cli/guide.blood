@@ -388,6 +388,7 @@ to get the report with the image. Piping either command also selects JSON.
    Inspect the image too: a successful command can still leave labels out.
 
 Exit status 0 means success, 1 means a data, spec or file problem, and 2 means incorrect CLI usage.
+All of them are JSON when piped. When drawing from flags, `at` names the flag, such as `--bins`.
 For a failed check, read each error's `message`, plus `at` and `suggest` when present. Fix the spec
 and check again: column errors may only appear after the spec itself is valid.
 """

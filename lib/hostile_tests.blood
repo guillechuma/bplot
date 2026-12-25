@@ -97,6 +97,59 @@ test "any data with any spec fits in a small terminal or gives a clear problem" 
     }
 }
 
+/// A figure of odd plots, some with data of their own.
+test "any figure gives a sound picture or a clear problem" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let plots: Vec<str> = []
+    let tables: Vec<str> = []
+    for _ in 0..random.pick(4) + 1 {
+        plots.push(nasty_spec(mut random).replace("\"data\":\"d\",", "").replace(",\"size\":[240,180]", ""))
+        tables.push(nasty_table(mut random))
+    }
+    let more = one_of(mut random, ["", r#""legend":"bottom","#, r#""letters":"none","#, r#""scales":{"shape":{"values":{"k1":"plus"}}},"#, r##""scales":{"color":{"values":{"k1":"#ff0000","k2":"#00ff00"}}},"##])
+    try { assert is_sound(figure_of(plots, more, tables)?) } catch { Problems { list } => {
+        assert list.len() > 0
+        for problem in list { assert problem.code != "" && problem.message != "" }
+    } }
+}
+
+/// Points that all have a shape and a color for their kind, in an order of their own.
+priv fn kinds_table(mut random: std.Tape) -> str {
+    let out = "kind,wing,mass\n"
+    let from = random.pick(4)
+    for k in 0..random.pick(3) + 2 { out.push("${["auk", "owl", "emu", "tit", "jay"][(from + k * 2) % 5]},${random.pick(50)},${random.pick(50)}\n") }
+    out
+}
+
+test "a legend is true about every point of a figure" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let (plots, tables): (Vec<str>, Vec<str>) = ([], [])
+    for _ in 0..random.pick(3) + 2 {
+        let table = kinds_table(mut random)
+        // The name of the first row, which every table has.
+        let name = table.split("\n")[1].split(",")[0].clone()
+        plots.push(match random.pick(4) {
+            0 => shaped(BIRD_SHAPES, "{\"$name\":\"${one_of(mut random, ["plus", "diamond", "circle"])}\"}")
+            1 => BIRD_SHAPES.replace("\"layers\"", "\"scales\":{\"color\":{\"values\":{\"$name\":\"#ff0000\"}}},\"layers\"")
+            _ => BIRD_SHAPES.clone()
+        })
+        tables.push(table)
+    }
+    let p = figure_of(plots, "", tables)?
+    let (points, legends): (Vec<(PointShape, u32)>, Vec<(PointShape, u32)>) = ([], [])
+    for s in p.scene.shapes {
+        let (form, fill, edge) = match s {
+            .Circle { fill, edge, .. } => (PointShape.Circle, fill, edge)
+            .Marker { form, fill, edge, .. } => (form, fill, edge)
+            _ => continue
+        }
+        // Only points have an edge that keeps them apart.
+        if edge > 0.0 { points.push((form, fill >> 8)) } else { legends.push((form, fill >> 8)) }
+    }
+    assert points.len() > 0 && legends.len() > 0
+    for point in points { assert legends.contains(point) }
+}
+
 test "a damaged spec is refused or drawn, never a crash" (seed: u64, mut random: std.Tape) {
     let bytes: Vec<u8> = std.bytes.of_str(nasty_spec(mut random))
     let junk: [u8] = "{}[]\",:0e-9\\ntrue"

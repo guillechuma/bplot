@@ -1,0 +1,67 @@
+/// Numbers that the compiler keeps within their limits. A plain number has to be checked before it becomes one, so
+/// nothing that divides by them has to wonder.
+namespace bplot
+
+/// How many bins there are.
+pub type BinCount = u64 where self >= 1 && self <= 500
+
+impl std.Eq for BinCount {
+    fn eq(a: BinCount, b: BinCount) -> bool {
+        let x: u64 = a
+        let y: u64 = b
+        x == y
+    }
+}
+
+impl std.Show for BinCount {
+    fn show(x: BinCount, mut s: str) {
+        let plain: u64 = x
+        s.push("$plain")
+    }
+}
+
+impl std.Json for BinCount {
+    fn absent() -> BinCount fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "a number of bins", found: .Missing } }
+    fn to_json(x: BinCount, mut out: [u8], mut at: u64) {
+        let plain: u64 = x
+        std.Json.to_json(plain, mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> BinCount fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> BinCount fails { std.json.Bad } {
+        let start = at
+        let plain: u64 = std.Json.from_json_at(bytes, mut at, depth)?
+        BinCount.check(plain) ?? fail std.json.Bad { at: start, expected: "a number of bins", found: .Number }
+    }
+}
+
+/// How wide a bin or the bell of a density is.
+pub type Width = f64 where self >= 1.0e-300 && self <= 1.0e100
+
+impl std.Eq for Width {
+    fn eq(a: Width, b: Width) -> bool {
+        let x: f64 = a
+        let y: f64 = b
+        x == y
+    }
+}
+
+impl std.Show for Width {
+    fn show(x: Width, mut s: str) {
+        let plain: f64 = x
+        s.push("$plain")
+    }
+}
+
+impl std.Json for Width {
+    fn absent() -> Width fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "a width above zero", found: .Missing } }
+    fn to_json(x: Width, mut out: [u8], mut at: u64) {
+        let plain: f64 = x
+        std.Json.to_json(plain, mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Width fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Width fails { std.json.Bad } {
+        let start = at
+        let plain: f64 = std.Json.from_json_at(bytes, mut at, depth)?
+        Width.check(plain) ?? fail std.json.Bad { at: start, expected: "a width above zero", found: .Number }
+    }
+}

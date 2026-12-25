@@ -144,9 +144,9 @@ pub struct Layer {
     pub set: Settings
     @std.Json(omit_empty) pub stat: Option<Stat> = .None
     @std.Json(omit_empty) pub position: Option<Position> = .None
-    @std.Json(omit_empty) pub bins: Option<u64> = .None
-    @std.Json(omit_empty) pub bin_width: Option<f64> = .None
-    @std.Json(omit_empty) pub bandwidth: Option<f64> = .None
+    @std.Json(omit_empty) pub bins: Option<BinCount> = .None
+    @std.Json(omit_empty) pub bin_width: Option<Width> = .None
+    @std.Json(omit_empty) pub bandwidth: Option<Width> = .None
     /// The groups that a bracket compares, two by two.
     @std.Json(omit_empty) pub pairs: Vec<Vec<str>>
 }
@@ -492,18 +492,22 @@ priv fn seconds_for(v: std.json.DocNode) -> str {
     if x.is_nan() { "" } else { "${number_label(x, step_decimals(x), .Year)}, because durations count in seconds here" }
 }
 
-/// The least width of a bin or a curve.
-priv const TINY: f64 = 1.0e-300
-
 priv fn Reader.number(mut r: Reader, node: std.json.DocNode, at: str, key: str, lo: f64, hi: f64) -> Option<f64> {
     let value = node.get(key)?
     if value.as_f64() is .Some(x) {
         if x >= lo && x <= hi { return .Some(x) }
-        // The smallest number there is stands for any number above zero.
-        r.problems.push(if lo == TINY && x < lo { Problem { code: "out_of_range", at: child(at, key), message: "this must be above zero" } } else { Problem { code: "out_of_range", at: child(at, key), message: "this must be from $lo to $hi", suggest: "${x.max(lo).min(hi)}" } })
+        r.problems.push(Problem { code: "out_of_range", at: child(at, key), message: "this must be from $lo to $hi", suggest: "${x.max(lo).min(hi)}" })
     } else {
         r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be a number", suggest: seconds_for(value) })
     }
+    .None
+}
+
+priv fn Reader.width(mut r: Reader, node: std.json.DocNode, at: str, key: str) -> Option<Width> {
+    let value = node.get(key)?
+    let x = value.as_f64() ?? { let _ = r.number(node, at, key, 0.0, LARGEST); return .None }
+    if Width.check(x) is .Some(width) { return .Some(width) }
+    r.problems.push(Problem { code: "out_of_range", at: child(at, key), message: if x > 1.0 { "numbers can't be above 10¹⁰⁰" } else { "this must be above zero" } })
     .None
 }
 
@@ -840,11 +844,10 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
             }
             layer.position = .Some(position)
         }
-        layer.bins = r.whole(item, at, "bins", 500)
-        layer.bin_width = r.number(item, at, "bin_width", TINY, LARGEST)
-        layer.bandwidth = r.number(item, at, "bandwidth", TINY, LARGEST)
-        if layer.bandwidth is .Some(w) {
-            if w == 0.0 { r.problems.push(Problem { code: "out_of_range", at: "$at.bandwidth", message: "this must be above zero" }) }
+        if r.whole(item, at, "bins", 500) is .Some(n) { layer.bins = BinCount.check(n) }
+        layer.bin_width = r.width(item, at, "bin_width")
+        layer.bandwidth = r.width(item, at, "bandwidth")
+        if layer.bandwidth is .Some(_) {
             if !(geom is .Density) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bandwidth", message: "`bandwidth` is for `density`" }) }
         }
         if item.get("pairs") is .Some(list) {

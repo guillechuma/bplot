@@ -1,0 +1,119 @@
+/// The flags that describe a plot, and what is said about wrong ones.
+namespace bplot_cli
+
+/// The same for `draw` and `show`.
+@derive(cli.Command)
+pub struct PlotArgs {
+    @cli.Command(positional: true, value_name: "FILE", help: "A CSV or TSV file, also as .gz, with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
+    pub file: str
+    @cli.Command(value_name: "SQL", help: "SELECT that makes the rows to plot. The file is the table `data`") pub query: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column for the x axis") pub x: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column for the y axis") pub y: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column that sets the color") pub color: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Number column that sets the point size") pub size: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column of names that sets the point shape") pub shape: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column with the words for text") pub label: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column with the low end of a range") pub low: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Column with the high end of a range") pub high: Option<str>
+    @cli.Command(help: "What to draw. Points if left out") pub geom: Option<bplot.Geom>
+    @cli.Command(help: "What to work out from the rows first") pub stat: Option<bplot.Stat>
+    @cli.Command(help: "What to do with marks in the same place") pub position: Option<bplot.Position>
+    @cli.Command(help: "How many bins a histogram has") pub bins: Option<u64>
+    @cli.Command(value_name: "WIDTH", help: "How wide each bin is instead, in the column's units: days for dates") pub bin_width: Option<f64>
+    @cli.Command(value_name: "COLUMN", help: "Column that splits the plot into panels") pub facet: Option<str>
+    @cli.Command(help: "Where the legend goes. Right if left out") pub legend: Option<bplot.LegendPlace>
+    @cli.Command(value_name: "THEME", help: "light, dark, print, minimal, tokyo-night, or a .json theme file. Light if left out") pub theme: Option<str>
+    @cli.Command(value_name: "TEXT", help: "Plot title") pub title: Option<str>
+}
+
+/// A flag that stands for one place in a spec.
+struct Flag {
+    name: str
+    place: str
+    /// As the spec has it, or none without the flag.
+    json: Option<str>
+}
+
+priv fn json_of<T: std.Json>(x: Option<T>) -> Option<str> { if x is .Some(v) { .Some(std.json.encode(v)) } else { .None } }
+
+/// The flags that a spec has places for. What they mean, which files they are for and what their mistakes are called
+/// all follow from this list.
+fn PlotArgs.flags(p: PlotArgs) -> Vec<Flag> {
+    let all = [
+        ("x", "aes.x", json_of(p.x)), ("y", "aes.y", json_of(p.y)), ("color", "aes.color", json_of(p.color)), ("size", "aes.size", json_of(p.size))
+        ("shape", "aes.shape", json_of(p.shape)), ("label", "aes.label", json_of(p.label)), ("low", "aes.low", json_of(p.low)), ("high", "aes.high", json_of(p.high))
+        ("geom", "layers[0].geom", json_of(p.geom)), ("stat", "layers[0].stat", json_of(p.stat)), ("position", "layers[0].position", json_of(p.position))
+        ("bins", "layers[0].bins", json_of(p.bins)), ("bin-width", "layers[0].bin_width", json_of(p.bin_width)), ("facet", "facet.wrap", json_of(p.facet))
+    ]
+    [Flag { name: "--${f.0}", place: f.1.clone(), json: f.2.clone() } for f in all]
+}
+
+/// The spec that the flags describe. It is read like a file, so flags can't say what a spec can't.
+fn PlotArgs.to_spec(p: PlotArgs) -> bplot.Spec fails { bplot.Problems } {
+    let changes: Vec<str> = []
+    for f in p.flags() { if f.json is .Some(value) { changes.push("${f.place}=$value") } }
+    let start = "{\"data\":${std.json.encode(p.file)},\"aes\":{},\"layers\":[{\"geom\":\"point\"}]}"
+    bplot.Spec.parse(with_changes(start, changes, [])?)?
+}
+
+/// Fails if a flag that describes data was given for a spec, which already says those things.
+fn PlotArgs.only_for_data(p: PlotArgs) fails { bplot.Problems } {
+    let file = if p.file == "-" { "plot.json" } else { p.file.clone() }
+    let wrong = [bplot.Problem { code: "needs_data", at: f.name.clone(), message: "this flag is for CSV and TSV files, and `${p.file}` is a spec", suggest: "bplot edit $file '${f.place}=...' -w" } for f in p.flags() if f.json is .Some(_)]
+    if wrong.len() > 0 { fail bplot.Problems { list: wrong } }
+}
+
+/// The problems of a plot from flags, with the names of the flags instead of places in a spec that nobody wrote.
+fn PlotArgs.in_flags(p: PlotArgs, list: Vec<bplot.Problem>) -> bplot.Problems {
+    if is_spec(p.file) { return bplot.Problems { list: list.clone() } }
+    let out: Vec<bplot.Problem> = []
+    for problem in list {
+        let said = problem.clone()
+        if said.at == "layers[0]" { said.at = "" }
+        for f in p.flags() {
+            if said.at == f.place { said.at = f.name.clone() }
+            said.message = said.message.replace("`${f.place}`", "`${f.name}`")
+            said.suggest = said.suggest.replace("`${f.place}`", "`${f.name}`")
+        }
+        out.push(said)
+    }
+    bplot.Problems { list: out }
+}
+
+// ---- Wrong command lines
+
+/// What a program gets for a command line that can't be read, in the form of every other mistake.
+priv fn wrong_usage(wrong: cli.Usage, words: [str]) -> bplot.Failure {
+    let text = wrong.message.split("\n\n")[0].clone()
+    let out = bplot.Problem { code: "wrong_usage", message: std.text.join([line.trim().clone() for line in text.replace("error: ", "").split("\n")], " "), suggest: hint_for(words) }
+    if wrong.kind is .Error { err } {
+        match err {
+            .UnknownFlag { flag, suggestion, .. } => {
+                out.at = flag.clone()
+                if suggestion is .Some(other) { out.suggest = other.clone() }
+            }
+            .InvalidValue { flag, .. } | .MissingValue { flag, .. } | .Duplicate { flag, .. } | .UnexpectedValue { flag, .. } => { out.at = flag.clone() }
+            _ => {}
+        }
+    }
+    bplot.Failure { errors: [out] }
+}
+
+priv fn command_line() -> Vec<str> needs { std.sys.Env } {
+    let words: Vec<str> = []
+    while std.sys.Env.arg(words.len()) is .Some(word) { words.push(word) }
+    words
+}
+
+/// What to try after wrong command-line use.
+priv fn hint_for(words: [str]) -> str {
+    let first = if words.len() > 0 { words[0].clone() } else { "" }
+    if first == "guide" { return "`bplot guide charts` lists every kind of plot, and `bplot guide keys` everything a spec can have." }
+    for i in 0..words.len() {
+        let geom = if words[i] == "--geom" && i + 1 < words.len() { words[i + 1].clone() } else if words[i].starts_with("--geom=") { words[i]["--geom=".len()..words[i].len()].clone() } else { continue }
+        if bplot.geom_instead(geom) is .Some(other) { return "Instead of `$geom`, use $other. `bplot guide charts` lists every kind of plot." }
+    }
+    for name in COMMANDS { if name == first { return "`bplot guide` explains this command, with examples." } }
+    if first.starts_with("-") { return "Run `bplot` alone to see the commands." }
+    "To draw a file, use `bplot draw FILE`. Run `bplot` alone to see the other commands."
+}

@@ -168,7 +168,7 @@ priv fn density_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
         let sorted: Vec<f64> = [kind.even(x) for x in raw]
         // Next to large numbers, a much smaller distance is lost to rounding.
         let narrowest = NARROWEST.max(0.0000000001 * sorted[0].abs().max(sorted[sorted.len() - 1].abs()))
-        let width = if layer.bandwidth is .Some(w) { if kind is .Time { w * DAY } else { w } } else { bandwidth_for(sorted).max(narrowest) }
+        let width = if layer.bandwidth is .Some(w) { w * if kind is .Time { DAY } else { 1.0 } } else { bandwidth_for(sorted).max(narrowest) }
         if width < narrowest {
             fail Problems { list: [Problem { code: "out_of_range", at: "layers[$i].bandwidth", message: "this is too small for numbers as large as these", suggest: "leave out `bandwidth`" }] }
         }
