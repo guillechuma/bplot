@@ -57,7 +57,7 @@ pub const PARTS: [str; 15] = ["spec", "figure", "plot", "figure_labels", "figure
 pub fn keys_of(name: str) -> Vec<Key> {
     match name {
         "spec" => [
-            Key { required: true, ..key("data", .Data, "Path to a CSV or TSV file, relative to the spec. `-` is standard input. With `query`, it can name several: `{\"visits\": \"visits.csv\", \"stores\": \"stores.csv\"}`") }
+            Key { required: true, ..key("data", .Data, "Path to a CSV or TSV file, also compressed with gzip, relative to the spec. `-` is standard input. With `query`, it can name several: `{\"visits\": \"visits.csv\", \"stores\": \"stores.csv\"}`") }
             key("query", .Text, "One SQLite `SELECT` that makes the rows to plot. A single file is the table `data`")
             key("facts", .Selects, "Numbers and names for the titles, each from a `SELECT` that returns one row: `{\"top\": \"SELECT max(revenue) FROM data\"}`. Write `{top}` or `{top:,.1f}` in `labels.title`, `subtitle` or `caption`. The rows that `query` returns are the table `plotted`")
             Key { required: true, ..key("aes", part("aes"), "Which column each channel shows") }

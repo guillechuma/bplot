@@ -111,6 +111,31 @@ test "a spec takes a title and a legend from flags, and refuses the flags that d
     }
 }
 
+test "files compressed with gzip are read like others, also from standard input and in queries" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        let packed = std.compress.gzip.compress(std.bytes.of_str(DATA))
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        std.sys.Fs.write("d.csv.gz", packed)?
+        assert bplot_with(["describe", "d.csv.gz"])? == bplot_with(["describe", "d.csv"])?
+        std.sys.Stdio.Capture.feed(packed)
+        assert bplot_with(["describe", "-"])?.1.contains(r#""rows":3"#)
+        std.sys.Fs.write("s.json", std.bytes.of_str(r#"{"data":"-","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}]}"#))?
+        std.sys.Stdio.Capture.feed(packed)
+        assert bplot_with(["check", "s.json"])?.1.contains(r#""drawn":3"#)
+        let (_, asked) = bplot_with(["draw", "d.csv.gz", "--query", "SELECT * FROM data WHERE kind = 'a'", "--x", "height", "--y", "mass"])?
+        assert asked.contains(r#""drawn":2"#)
+        // Tools such as bgzip write several parts, one after the other.
+        let parts = std.compress.gzip.compress(std.bytes.of_str("a,b\n1,2\n"))
+        parts.append_copy(std.compress.gzip.compress(std.bytes.of_str("3,4\n")))
+        std.sys.Fs.write("parts.gz", parts)?
+        assert bplot_with(["describe", "parts.gz"])?.1.contains(r#""rows":2"#)
+        // Cut short, it says so instead of plotting a part.
+        std.sys.Fs.write("cut.csv.gz", packed[0..packed.len() - 9].to_vec())?
+        let (code, why) = bplot_with(["describe", "cut.csv.gz"])?
+        assert code == 1 && why.contains("damaged_gzip")
+    }
+}
+
 test "problems exit with 1 and say what to do" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?

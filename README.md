@@ -1,6 +1,6 @@
 # bplot
 
-Draw PNG, SVG and PDF charts from CSV or TSV files. Start with command-line flags, then save an editable
+Draw PNG, SVG and PDF charts from CSV or TSV files, also compressed as `.gz`. Start with command-line flags, then save an editable
 JSON spec. Every chart comes with a report of what was drawn, dropped or inferred.
 Written in [Blood](https://github.com/anomalyco/blood).
 

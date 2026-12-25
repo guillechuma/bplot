@@ -40,7 +40,8 @@ check the result. See `keys` for valid options and `recipes` for examples.
 
 ## Writing a spec by hand
 
-1. `bplot describe data.csv` lists the columns, what they seem to mean, and their values.
+1. `bplot describe data.csv` lists the columns, what they seem to mean, and their values. Files compressed with
+   gzip, such as `data.csv.gz`, work everywhere a CSV or TSV file does.
 2. Write `plot.json`:
 
    {"data": "data.csv",

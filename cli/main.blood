@@ -21,7 +21,7 @@ Output is text in a terminal, and JSON when piped or with --json.
 pub enum Bplot {
     /// List a data file's columns, what they mean, and their values.
     Describe {
-        @cli.Command(positional: true, value_name: "FILE", help: "CSV or TSV file, - for standard input, or a JSON spec to see what its query returns") file: str
+        @cli.Command(positional: true, value_name: "FILE", help: "CSV or TSV file, also as .gz, - for standard input, or a JSON spec to see what its query returns") file: str
         @cli.Command(value_name: "SQL", help: "Describe what this SELECT returns. The file is the table `data`") query: Option<str>
         @cli.Command(value_name: "N", help: "Also show the first N rows", default: "0") rows: u64
         @cli.Command(help: "Print JSON") json: bool
@@ -57,7 +57,7 @@ pub enum Bplot {
 
 @derive(cli.Command)
 pub struct DrawArgs {
-    @cli.Command(positional: true, value_name: "FILE", help: "A CSV or TSV file with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
+    @cli.Command(positional: true, value_name: "FILE", help: "A CSV or TSV file, also as .gz, with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
     pub file: str
     @cli.Command(short: "o", value_name: "PATH", help: "Where to write the plot, ending in .png, .svg or .pdf", default: "plot.png")
     pub output: str
@@ -340,7 +340,7 @@ priv fn only(move p: bplot.Problem) -> bplot.Problems { bplot.Problems { list: [
 
 priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
     try {
-        if path == "-" { std.sys.Stdio.read_all_bytes(1 << 32)?.view_of().to_vec() } else { std.sys.Fs.read(path)? }
+        if path == "-" { std.sys.Stdio.read_all_bytes(LARGEST_DATA)?.view_of().to_vec() } else { std.sys.Fs.read(path)? }
     } catch { _ => fail only(bplot.Problem { code: "cannot_read", message: "can't read `$path`", suggest: "check the path and its permissions" }) }
 }
 
@@ -395,9 +395,22 @@ priv fn load_data(spec: bplot.Spec, base: str, mut shelf: Shelf) -> Loaded needs
 priv fn beside(path: str, base: str) -> str { if path == "-" || path.starts_with("/") { path.clone() } else { "$base$path" } }
 
 priv fn load_table(path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
-    let data = read(beside(path, base))?
+    let data = unpacked(read(beside(path, base))?, path)?
     try { bplot.Table.parse(move data)? } catch {
         p => fail only(bplot.Problem { code: p.code.clone(), at: path.clone(), message: p.message.clone(), suggest: p.suggest.clone() })
+    }
+}
+
+/// The most bytes that a file or a compressed file's contents can have.
+priv const LARGEST_DATA: u64 = 1 << 32
+
+/// The contents of a gzip file, such as `sales.csv.gz`, or `data` itself. Its first bytes tell, because
+/// standard input has no name.
+priv fn unpacked(move data: Vec<u8>, path: str) -> Vec<u8> fails { bplot.Problems } {
+    if data.len() < 2 || data[0] != 0x1F || data[1] != 0x8B { return data }
+    try { std.compress.gzip.decompress(data, LARGEST_DATA)? } catch {
+        std.compress.gzip.Error.OutputTooLarge => fail only(bplot.Problem { code: "too_much_data", at: path.clone(), message: "the file holds more than 4 GB once it is unpacked", suggest: "make a smaller file with only the rows and columns to plot" })
+        _ => fail only(bplot.Problem { code: "damaged_gzip", at: path.clone(), message: "the file is compressed with gzip, but it is damaged or incomplete", suggest: "copy or download it again. `gzip -t` tests a file" })
     }
 }
 

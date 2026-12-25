@@ -62,7 +62,7 @@ Only `data`, `aes` and `layers` are required.
 
 | Key | Meaning |
 |---|---|
-| `data` | Path to a CSV or TSV file, or `-` for standard input |
+| `data` | Path to a CSV or TSV file, also compressed with gzip, or `-` for standard input |
 | `query` | SQL to run on the data first. See [Joins and filters](#joins-and-filters) |
 | `fields` | What columns mean, when the guess needs correcting |
 | `aes` | Column for each channel: `x`, `y`, `color`, `size`, `shape`, `group`, `label` |
