@@ -25,6 +25,17 @@ test "small residuals survive a steep slope and report rounding" {
     assert small.slope_range[0] < small.slope && small.slope_range[1] > small.slope
 }
 
+test "points on a line have a slope without rounding digits" (seed: u64, mut random: std.Tape) {
+    let slope = (random.pick(2000).to_f64() - 1000.5) / 100.0
+    let start = (random.pick(1000).to_f64() - 500.0) / 10.0
+    let from = [0.0f64, 0.1, 2000.0, 1.0e6][random.pick(4)]
+    let data = "x,y\n"
+    for i in 0..4 + random.pick(16) { let x = from + i.to_f64() / 10.0; data.push("$x,${slope * x + start}\n") }
+    let fit = trend_of(data)?
+    assert fit.slope == significant(slope)
+    assert fit.slope_range[0] == fit.slope && fit.slope_range[1] == fit.slope
+}
+
 // NIST StRD, Norris: ozone monitor calibration. Check before report rounding.
 // https://www.itl.nist.gov/div898/strd/lls/data/LINKS/DATA/Norris.dat
 test "Norris regression matches the NIST certified estimates and standard errors" {

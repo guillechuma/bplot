@@ -24,7 +24,7 @@ priv fn list_points(spec: Spec, b: Bound, i: u64, rows: Vec<u64>, mut out: Layer
     if !b.columns[measure].meaning.is_numeric() { return }
     let names = names_of_points(b, spec, i)
     let (lo, hi) = extent([b.columns[along].values[r] for r in rows])
-    let precise = b.x.kind is .Linear && !flat && lo < hi && b.x.kind.is_same_place(lo, hi)
+    let precise = b.x.kind is .Linear && !flat && b.x.kind.is_same_place(lo, hi) && !(Range { lo, hi }.is_one_value())
     for r in rows {
         let x = b.columns[along].values[r]
         let at = if precise { precise_label(x, b.columns[along].meaning) } else { label_of(b.columns[along], x) }

@@ -79,7 +79,7 @@ pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
     let ticks = match r.kind {
         .Log => log_ticks(lo, hi, r.meaning, most_ticks)
         .Time => time_ticks(lo, hi, most_ticks)
-        .Linear | .Category => if r.lo < r.hi && r.kind.is_same_place(r.lo, r.hi) {
+        .Linear | .Category => if r.lo < r.hi && r.kind.is_same_place(r.lo, r.hi) && (r.fixed || !r.is_one_value()) {
             // A round step can be smaller than the gap between adjacent floats. Use the actual ends.
             [Tick { value: x, label: precise_label(x, r.meaning) } for x in [r.lo, r.hi]]
         } else { linear_ticks(lo, hi, r.meaning, r.whole, most_ticks) }
@@ -149,9 +149,13 @@ pub fn ScaleKind.is_same_place(k: ScaleKind, lo: f64, hi: f64) -> bool {
     hi - lo <= least * lo.abs().max(hi.abs())
 }
 
+/// Whether only rounding sets the ends apart, as in 0.3 and 0.1 + 0.2. Drawing that would show changes
+/// that aren't in the data. Large numbers that differ by 1 or more are different, like long ids.
+fn Range.is_one_value(r: Range) -> bool { r.kind.is_same_place(r.lo, r.hi) && !(r.kind is .Linear && r.hi - r.lo >= 1.0) }
+
 fn Range.padded(r: Range) -> (f64, f64) {
     let (lo, hi) = (r.lo, r.hi)
-    if !(r.kind is .Linear) && r.kind.is_same_place(lo, hi) { hi = lo }
+    if r.is_one_value() { hi = lo }
     if r.kind is .Log {
         let room = std.f64.pow(10.0, if lo == hi { 0.5 } else { PADDING * (hi.log10() - lo.log10()) })
         // The smallest numbers there are must not become zero, which has no log.
