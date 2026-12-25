@@ -1,0 +1,75 @@
+namespace bplot_cli
+
+/// What `bplot` prints for `args`, when it refuses them.
+priv fn refusal(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock, std.sys.Process } fails { std.sys.IoError, std.Malformed, cli.Usage } {
+    let (code, out) = bplot_with(args)?
+    if code == 1 { out } else { "accepted" }
+}
+
+test "each mistake with files is found" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        std.sys.Fs.write("s.json", std.bytes.of_str(r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}]}"#))?
+        std.sys.Fs.write("in.json", std.bytes.of_str(r#"{"data":"-","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}]}"#))?
+        let draw: Vec<str> = ["draw", "d.csv", "--x", "height", "--y", "mass"]
+        for (code, more) in [("bad_save_spec", ["--save-spec", "p.txt"]), ("cannot_write", ["--save-spec", "nope/p.json"]), ("cannot_write", ["-o", "nope/p.png"]), ("unknown_format", ["-o", "p.gif"])] {
+            let args = draw.clone()
+            for m in more { args.push(m.clone()) }
+            assert refusal(args)?.contains("\"$code\"")
+        }
+        std.sys.Stdio.Capture.feed_text(DATA)
+        assert refusal(["view", "in.json"])?.contains(r#""not_a_file""#)
+        assert refusal(["draw", "s.json", "--x", "mass"])?.contains(r#""needs_data""#)
+        assert !std.sys.Fs.exists("plot.png")?
+    }
+}
+
+test "standard input can't be saved in a spec" {
+    let piped = bplot.Spec.parse(r#"{"data":"-","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}]}"#)?
+    provide { std.sys.MemFs } {
+        let why = try { let _ = portable_data(piped, "", ".")?; "" } catch { bplot.Problems { list } => list[0].code.clone() }
+        assert why == "not_reusable"
+    }
+}
+
+test "a picture too large to make, a query too large to run and a window that stays shut say what to do" {
+    let huge = bplot.Scene { width: 1.0e9, height: 1.0e9, title: "", shapes: [] }
+    let why = try { let _ = picture_of(huge, "p.png")?; "" } catch { bplot.Problems { list } => list[0].code.clone() }
+    assert why == "cannot_draw"
+    assert sql_problem(.ResourceLimit, "SELECT 1", "query", []).code == "too_much_data"
+    let shut = no_window("s.json", "no display")
+    assert shut.code == "no_window" && shut.message.ends_with(": no display") && shut.suggest.contains("bplot draw s.json")
+}
+
+test "thousands of marks become a picture inside an SVG" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        let rows: Vec<str> = ["a,b"]
+        for i in 0..6000 { rows.push("${i % 97}.5,${i % 89}.5") }
+        std.sys.Fs.write("d.csv", std.bytes.of_str(std.text.join(rows, "\n")))?
+        let (code, out) = bplot_with(["draw", "d.csv", "--x", "a", "--y", "b", "-o", "p.svg"])?
+        assert code == 0 && out.contains("drawn_as_picture")
+    }
+}
+
+/// The codes that a file's problems have.
+priv fn codes_in(source: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in source.split("code: \"")[1..] { out.push(part[0..part.find("\"") ?? 0].clone()) }
+    out
+}
+
+test "every problem that bplot reports is in a test" {
+    provide { std.sys.Host } {
+        let (known, tested): (Vec<str>, Vec<str>) = ([], [])
+        for folder in ["lib", "cli", "view"] {
+            for entry in std.sys.Fs.list(folder)? {
+                if !entry.name.ends_with(".blood") { continue }
+                let source = std.sys.Fs.read_text("$folder/${entry.name}")?
+                if entry.name.ends_with("_tests.blood") { tested.push(source) } else { for code in codes_in(source) { if !known.contains(code) { known.push(code.clone()) } } }
+            }
+        }
+        let all = std.text.join(tested, "\n")
+        let forgotten: Vec<str> = [code.clone() for code in known if !all.contains(code)]
+        assert known.len() > 90 && std.text.join(forgotten, " ") == ""
+    }
+}

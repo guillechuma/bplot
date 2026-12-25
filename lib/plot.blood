@@ -985,6 +985,13 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
     if layer.geom is .Bracket && m.skipped.len() > 0 {
         warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} pairs have no test, because a group has a single row or no value differs: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
     }
+    if layer.geom is .Bracket && m.paired.len() > 0 {
+        warnings.push(Problem {
+            code: "paired_rows", at: at.clone()
+            message: "the same values of `${m.paired_by}` are in both groups, with one row each, so the rows seem to go in pairs: ${std.text.join(m.paired[0..std.num.min(m.paired.len(), 5)].to_vec(), ", ")}. The test takes them for separate subjects, so its p-value can be far off"
+            suggest: "use a test for paired values, and write its result: \"set\": {\"label\": \"p = 0.03\"} with `pairs`"
+        })
+    }
     if layer.geom is .Bracket && placed.cut[i] > 0 {
         warnings.push(Problem { code: "hidden_brackets", at: at.clone(), message: "${placed.cut[i]} of ${m.versus.len()} brackets have no room over the marks, so they aren't drawn", suggest: if (if b.layers[i].flat { b.x } else { b.y }).domain is .Some(_) { "widen or remove `domain`" } else { "choose fewer `pairs`, or use a larger `size`" } })
         return

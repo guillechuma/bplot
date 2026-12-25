@@ -152,8 +152,9 @@ priv const STATS: str = """
   colors go side by side, they are compared at each name. The p-values are corrected with Holm's method for every
   comparison in the layer, so ask only for those you need. Say the test in a caption. The report's `comparisons`
   has the numbers, with `alone` for p before the correction. `"set": {"stars": true}` shows stars instead.
-  Rows have to be separate subjects. For repeated measurements or any other test, write the result
-  yourself: `"set": {"label": "p = 0.03"}` with `pairs`, in one layer for each result.
+  Rows have to be separate subjects. The warning `paired_rows` says when a column such as `patient` has the same
+  values in both groups. It can't see columns that `query` leaves out. For repeated measurements or any other
+  test, write the result yourself: `"set": {"label": "p = 0.03"}` with `pairs`, in one layer for each result.
 - **Durations** such as `5:30` or `1:06:28` are read as they are, and `set`, `domain` and `ticks` take them too.
   For seconds, for example from a `query`, use `"fields": {"time": "duration"}`. `bin_width` and the
   numbers in the report are in seconds.

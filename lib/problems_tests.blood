@@ -1,0 +1,75 @@
+namespace bplot
+
+/// The codes of everything that a plot has to say, or of what is wrong with it.
+priv fn codes_from(spec: str, data: str) -> Vec<str> {
+    try {
+        let p = plot_of("{\"data\":\"d\",$spec}", data)?
+        let out: Vec<str> = [w.code.clone() for w in p.report.warnings]
+        for n in p.report.notes { out.push(n.code.clone()) }
+        out
+    } catch { Problems { list } => [problem.code.clone() for problem in list] }
+}
+
+/// `count` rows after the names of the columns. `#` stands for the number of the row.
+priv fn numbered(names: str, row: str, count: u64) -> str {
+    let out = "$names\n"
+    for i in 0..count { out = "$out${row.replace("#", "$i")}\n" }
+    out
+}
+
+test "each mistake and each hint is found" {
+    let points = r#""layers":[{"geom":"point"}]"#
+    let cases: Vec<(str, str, str)> = [
+        ("chose_bandwidth", r#""aes":{"x":"v"},"layers":[{"geom":"density"}]"#, numbered("v", "#.5", 20))
+        ("color_by_id", "\"aes\":{\"x\":\"v\",\"y\":\"v\",\"color\":\"user_id\"},$points", numbered("user_id,v", "#,#.5", 20))
+        ("crowded_labels", r#""aes":{"x":"g","y":"v"},"size":"small","layers":[{"geom":"bar"}]"#, numbered("g,v", "a rather long name #,#", 90))
+        ("decimal_commas", "\"aes\":{\"x\":\"a\",\"y\":\"b\"},$points", "a;b\n1,5;2,5\n2,5;3,75\n3,5;1,25\n")
+        ("empty_column", "\"aes\":{\"x\":\"a\",\"y\":\"b\"},$points", "a,b\n1,\n2,\n")
+        ("hidden_words", r#""aes":{"x":"a","y":"b","label":"c"},"layers":[{"geom":"point"},{"geom":"text"}]"#, numbered("a,b,c", "1.5,2.5,the name of number #", 40))
+        ("jittered", "\"aes\":{\"x\":\"g\",\"y\":\"v\"},$points", numbered("g,v", "A,#", 40))
+        ("many_bars", r#""aes":{"x":"v"},"layers":[{"geom":"bar"}]"#, numbered("v", "#.5", 60))
+        ("missing_characters", "\"aes\":{\"x\":\"v\",\"y\":\"v\"},\"labels\":{\"title\":\"漢\"},$points", "v\n1\n2\n")
+        ("not_for_scale", r#""aes":{"x":"g","y":"h"},"layers":[{"geom":"tile","bins":5}]"#, "g,h\nA,X\nB,Y\n")
+        ("range_of_mean", r#""aes":{"x":"g","y":"v"},"layers":[{"geom":"range"}]"#, "g,v\nA,1\nA,2\nB,3\nB,5\n")
+        ("set_twice", r#""aes":{"x":"v","y":"v"},"layers":[{"geom":"point","aes":{"color":"g"},"set":{"color":"ink"}}]"#, "g,v\nA,1\nB,2\n")
+        ("several_values_per_x", r#""aes":{"x":"a","y":"b"},"layers":[{"geom":"line"}]"#, "a,b\n1,1\n1,5\n2,2\n2,6\n")
+        ("theme_not_read", "\"aes\":{\"x\":\"v\",\"y\":\"v\"},\"theme\":\"mine.json\",$points", "v\n1\n2\n")
+        ("too_many_panels", "\"aes\":{\"x\":\"v\",\"y\":\"v\"},\"facet\":{\"wrap\":\"g\"},$points", numbered("g,v", "name #,#", 200))
+        ("two_scales", r#""aes":{"x":"v","y":"v"},"layers":[{"geom":"point","aes":{"color":"g"}},{"geom":"line","aes":{"color":"h"}}]"#, "g,h,v\nA,X,1\nB,Y,2\n")
+        ("paired_rows", r#""aes":{"x":"when","y":"v"},"layers":[{"geom":"point"},{"geom":"bracket"}]"#, "when,patient,v\nbefore,p1,1.5\nbefore,p2,2.5\nbefore,p3,3.1\nafter,p1,2.5\nafter,p2,3.5\nafter,p3,4.2\n")
+    ]
+    let missed: Vec<str> = []
+    for (code, spec, data) in cases {
+        let found = codes_from(spec, data)
+        if !found.contains(code) { missed.push("$code (found: ${std.text.join(found, ", ")})") }
+    }
+    assert std.text.join(missed, "; ") == ""
+}
+
+test "a figure needs a table for each plot, and a layout that fits" {
+    let spec = Spec.parse(r#"{"data":"d","plots":[{"aes":{"x":"v","y":"v"},"layers":[{"geom":"point"}]},{"aes":{"x":"v","y":"v"},"layers":[{"geom":"line"}]}]}"#)?
+    let missing = try { let _ = draw_figure(spec, [])?; "" } catch { Problems { list } => list[0].code.clone() }
+    assert missing == "inputs_missing"
+    let layouts: Vec<Vec<str>> = [[""], ["ab", "a"], ["aa"]]
+    for layout in layouts { assert (try { let _ = spans_of(layout, 2)?; "" } catch { p => p.code.clone() }) == "bad_layout" }
+}
+
+priv fn pairs_found(data: str, layer: str = "") -> Vec<str> {
+    [c.clone() for c in codes_from("\"aes\":{\"x\":\"g\",\"y\":\"v\"},\"layers\":[{\"geom\":\"point\"},{\"geom\":\"bracket\"$layer}]", data) if c == "paired_rows"]
+}
+
+test "only columns that pair rows across groups are taken for subjects" {
+    // One of five subjects missed the second measurement.
+    let most = "g,mouse,v\nA,1,1.5\nA,2,2.5\nA,3,3.5\nA,4,4.5\nA,5,5.5\nB,1,2.5\nB,2,3.5\nB,3,4.5\nB,4,6.5\n"
+    assert pairs_found(most).len() == 1
+    // A result from elsewhere isn't tested again.
+    assert pairs_found(most, r#","set":{"label":"p = 0.03"}"#).len() == 0
+    // Different subjects, a grouping, row numbers, decimals and too few to tell.
+    for data in [
+        "g,mouse,v\nA,1,1.5\nA,2,2.5\nA,3,3.5\nB,4,2.5\nB,5,3.5\nB,6,4.5\n"
+        "g,site,v\nA,X,1.5\nA,X,2.5\nA,Y,3.5\nA,Z,3.7\nB,X,2.5\nB,Y,3.5\nB,Z,4.5\nB,Z,4.7\n"
+        "g,Replicate,v\nA,1,1.5\nA,2,2.5\nA,3,3.5\nB,1,2.5\nB,2,3.5\nB,3,4.5\n"
+        "g,size,v\nA,1.5,1.5\nA,2.5,2.5\nA,3.5,3.5\nB,1.5,2.5\nB,2.5,3.5\nB,3.5,4.5\n"
+        "g,mouse,v\nA,1,1.5\nA,2,2.5\nB,1,2.5\nB,2,3.5\n"
+    ] { assert pairs_found(data).len() == 0 }
+}

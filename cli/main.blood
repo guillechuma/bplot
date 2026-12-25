@@ -198,9 +198,7 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
         fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png, .svg or .pdf", suggest: if d.output.ends_with(".eps") { "${d.output[0..d.output.len() - 4]}.pdf" } else { "plot.png" } })
     }
     let plot = plot_from(spec, base)?
-    let image: Vec<u8> = {
-        try { if svg { plot.scene.to_svg()?.view_of().to_vec() } else if pdf { plot.scene.to_pdf()? } else { plot.scene.to_png()? } } catch { _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" }) }
-    }
+    let image = picture_of(plot.scene, d.output)?
     if (svg || pdf) && plot.scene.pictured() > 0 {
         plot.report.notes.push(bplot.Problem {
             code: "drawn_as_picture", message: "${plot.scene.pictured()} marks are one picture inside the ${if svg { "SVG" } else { "PDF" }}, which keeps the file small. Axes, titles and labels are still shapes and text"
@@ -212,6 +210,13 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
     if d.save_spec is .Some(path) && saved is .Some(text) { save(path, std.bytes.of_str("$text\n"), "--save-spec")? }
     plot.report.output = d.output.clone()
     if json { std.json.encode(plot.report) } else { report_text(plot.report) }
+}
+
+/// The bytes of an SVG, PDF or PNG, by the ending of `path`.
+priv fn picture_of(scene: bplot.Scene, path: str) -> Vec<u8> fails { bplot.Problems } {
+    try { if path.ends_with(".svg") { scene.to_svg()?.view_of().to_vec() } else if path.ends_with(".pdf") { scene.to_pdf()? } else { scene.to_png()? } } catch {
+        _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" })
+    }
 }
 
 /// Resolve both sides before computing relative paths, including when a folder is a symlink.

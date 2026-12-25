@@ -48,6 +48,9 @@ struct Marks {
     /// Brackets only: where they go, and what they compare.
     versus: Vec<Versus>
     compared: Vec<Comparison>
+    /// Brackets only: groups whose rows go in pairs, and the column that says so.
+    paired: Vec<str>
+    paired_by: str
     /// Text at bars only: where the bar and a range on it end.
     past: Vec<f64>
     /// Groups with too few rows for a trend or a range.
@@ -85,7 +88,7 @@ fn Marks.new() -> Marks {
     Marks {
         x: [], y: [], panel: [], split: [], color: [], size: [], shape: [], lo: [], hi: [], from: [], to: []
         value: [], count: [], words: [], row: [], bins: .None, split_bars: false, slots: 1
-        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], means: [], versus: [], compared: [], past: [], skipped: [], bare: []
+        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], means: [], versus: [], compared: [], paired: [], paired_by: "", past: [], skipped: [], bare: []
     }
 }
 

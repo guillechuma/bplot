@@ -33,6 +33,58 @@ priv struct Outcome {
     p: f64
 }
 
+// ---- Rows that go in pairs
+
+/// A column that could name the subject of each row, such as `patient`.
+priv struct Subject {
+    name: str
+    /// Which value each row has, or none for an empty cell.
+    ids: Vec<Option<u64>>
+}
+
+/// Numbers that only count the rows of a group say nothing about who they belong to.
+priv const ROW_NUMBERS: [str; 9] = ["replicate", "rep", "row", "index", "number", "no", "nr", "n", "#"]
+priv fn is_row_number(name: str) -> bool { let small = std.text.ascii_lower_str(name); for n in ROW_NUMBERS { if n == small { break true } } else { false } }
+
+/// Fewer shared values than this could be a coincidence.
+priv const LEAST_SHARED: u64 = 3
+
+/// The columns of `t` that could name subjects, without those in `used`. Measurements with decimals can't.
+priv fn subjects_in(t: Table, used: Vec<str>) -> Vec<Subject> {
+    let out: Vec<Subject> = []
+    for c in 0..t.names.len() {
+        let name = t.names[c].clone()
+        if used.contains(name) || is_row_number(name) { continue }
+        let known: Map<str, u64> = Map.new()
+        let ids: Vec<Option<u64>> = []
+        let measured = for r in 0..t.rows {
+            if t.is_missing(r, c) { ids.push(.None); continue }
+            let text = t.text(r, c)
+            let x = std.num.parse_f64(text) ?? 0.0
+            if x != x.floor() { break true }
+            let id = known.lookup(text) ?? known.len()
+            if id == known.len() { known.insert(text, id) }
+            ids.push(.Some(id))
+        } else { false }
+        if !measured { out.push(Subject { name, ids: move ids }) }
+    }
+    out
+}
+
+/// The column whose values are in both groups with one row each, for most of the smaller group.
+priv fn pairing(subjects: Vec<Subject>, a: Vec<u64>, b: Vec<u64>) -> Option<str> {
+    for s in subjects { if s.pairs_up(a, b) { break .Some(s.name.clone()) } } else { .None }
+}
+
+priv fn Subject.pairs_up(s: Subject, a: Vec<u64>, b: Vec<u64>) -> bool {
+    let (one, other): (Map<u64, u64>, Map<u64, u64>) = (Map.new(), Map.new())
+    for r in a { if s.ids[r] is .Some(id) { if one.contains(id) { return false }; one.insert(id, r) } }
+    let shared: u64 = 0
+    for r in b { if s.ids[r] is .Some(id) { if other.contains(id) { return false }; other.insert(id, r); if one.contains(id) { shared += 1 } } }
+    // Some subjects can miss one of the measurements.
+    shared >= LEAST_SHARED && shared * 10 >= std.num.min(a.len(), b.len()) * 8
+}
+
 // ---- Tests
 
 /// Whether the means of two groups differ, which can have different spreads. None if no value differs from the
@@ -183,7 +235,8 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
     let measure = if u.flat { u.x } else { u.y }
     let (pairs, inside) = pairs_of(b, spec, u, i, names)?
     let positions: Vec<f64> = [b.columns[names].values[r] for r in rows]
-    let cells = gather(b, Uses { group: if inside { u.group } else { .None }, ..u }, rows, positions, measure, false)
+    let split_by = Uses { group: if inside { u.group } else { .None }, ..u }
+    let cells = gather(b, split_by, rows, positions, measure, false)
     let m = Marks.new()
     for c in cells {
         m.panel.push(c.panel)
@@ -212,8 +265,15 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
                         found.df = if o.df is .Some(df) { .Some(significant(df)) } else { .None }
                         found.alone = .Some(o.p)
                     } else {
-                        m.skipped.push("${found.a} and ${found.b}${for s in [found.at.clone(), found.panel.clone()] { if s != "" { break " ($s)" } } else { "" }}")
+                        m.skipped.push(found.groups())
                         continue
+                    }
+                }
+                if !(layer.stat is .Some(.Identity)) {
+                    let (one, other) = (rows_in(cells[p], b, split_by, rows, positions), rows_in(cells[q], b, split_by, rows, positions))
+                    if pairing(b.subjects, one, other) is .Some(name) {
+                        m.paired.push(found.groups())
+                        if m.paired_by == "" { m.paired_by = name }
                     }
                 }
                 m.versus.push(Versus { panel, a: spots[p], b: spots[q], words: layer.set.label.clone() ?? "" })
@@ -247,6 +307,14 @@ priv fn short_p(p: f64) -> f64 {
     if !(p > 0.0) { return 0.0 }
     let unit = std.f64.pow(10.0, p.log10().floor() - 2.0)
     std.num.parse_f64("${(p / unit).round().to_u64()}e${(p.log10().floor() - 2.0).to_i64()}") ?? p
+}
+
+/// The two groups, and where they are when that isn't clear.
+priv fn Comparison.groups(c: Comparison) -> str { "${c.a} and ${c.b}${for s in [c.at.clone(), c.panel.clone()] { if s != "" { break " ($s)" } } else { "" }}" }
+
+/// The rows that [[gather]] put in this cell.
+priv fn rows_in(c: Cell, b: Bound, u: Uses, rows: Vec<u64>, at: Vec<f64>) -> Vec<u64> {
+    [rows[k] for k in 0..rows.len() if at[k] == c.at && b.grid.of(rows[k]) == c.panel && split_of(b, u, rows[k]) == c.split]
 }
 
 priv fn cell_of(cells: Vec<Cell>, panel: u64, place: f64, level: u64, inside: bool) -> Option<u64> {

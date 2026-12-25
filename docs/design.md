@@ -170,7 +170,7 @@ confirm 107. So the data can write them:
 | `box` | The middle half of the values, the median, whiskers to 1.5 box lengths, and outliers |
 | `density` | A smooth curve of how common values are. With names on one axis, a violin for each |
 | `range` | A line from `low` to `high`, for error bars and schedules. Without those columns, the 95% confidence interval of a mean, or of a share for a column of 0 and 1. A shaded area when a `line` goes through it |
-| `bracket` | A bracket over two groups with the p-value of their difference: Welch's t-test or Mann-Whitney, corrected with Holm's method for all comparisons in the layer. The axis grows to fit it. `set.label` writes a result from elsewhere |
+| `bracket` | A bracket over two groups with the p-value of their difference: Welch's t-test or Mann-Whitney, corrected with Holm's method for all comparisons in the layer. The axis grows to fit it. `set.label` writes a result from elsewhere. Warns when another column says that rows go in pairs |
 | `trend` | A straight line fitted to points with a 95% band, or a smooth one with `"stat": "smooth"`. Both have a 95% band |
 
 `set.color` on a layer means the color column doesn't apply to it, so the layer isn't split either. All
@@ -397,6 +397,8 @@ Text is the hardest part, because layout needs to know how wide it is.
   `cli/sqlite_answers.json`, so the tests don't need SQLite.
 - **Reference plots:** the guide's recipes, drawn and compared exactly with the SVGs and PNGs in `examples/`.
   Someone looks at each picture that changes.
+- **Problems:** a test fails when a problem code isn't named in any test. Each push tries 8 random cases of every
+  property test, and the `random` workflow tries 300 new ones every week.
 - **Agent tests:** about 50 real requests over 10 datasets, given to several models with only the guide.
   We measure correct on the first try, correct after one fix, and tokens used. We run the same requests
   with Vega-Lite and ggsql to see whether `bplot` is really better.

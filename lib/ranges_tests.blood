@@ -61,7 +61,7 @@ test "ranges go through the points and the bars they belong to" (seed: u64, mut 
     for at in upright(bars, 2.0) {
         // A bar with a mean of zero has no height, so it isn't there to compare with.
         let found = for s in sides { if (at - (s.0 + s.1) / 2.0).abs() < 0.01 { break true } } else { false }
-        assert found || bars.report.layers[0].values.len() > sides.len()
+        assert found || bars.report.layers[1].ranges.len() > sides.len()
     }
 }
 

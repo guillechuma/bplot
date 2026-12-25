@@ -66,6 +66,8 @@ struct Bound {
     /// The steps that tiles stand on, on axes without names. See [[cut_tiles]].
     cut_x: Option<Cut>
     cut_y: Option<Cut>
+    /// Columns that could say which rows belong together, for tests. See [[subjects_in]].
+    subjects: Vec<Subject>
 }
 
 fn Bound.color(b: Bound) -> Option<u64> {
@@ -150,8 +152,10 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
     let x = k.side(layers, spec, true)
     let y = k.side(layers, spec, false)
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
+    let tests = for l in spec.layers { if l.geom is .Bracket && !(l.stat is .Some(.Identity)) { break true } } else { false }
+    let subjects: Vec<Subject> = if tests { subjects_in(k.table, [c.name.clone() for c in k.columns]) } else { [] }
     match (x, y) {
-        (.Some(x), .Some(y)) => Bound { columns: move k.columns, layers: move layers, x, y, grid: move grid, worked: .None, cut_x: .None, cut_y: .None }
+        (.Some(x), .Some(y)) => Bound { subjects: move subjects, columns: move k.columns, layers: move layers, x, y, grid: move grid, worked: .None, cut_x: .None, cut_y: .None }
         _ => fail Problems { list: [Problem { code: "no_axes", at: "layers", message: "nothing here shows data, so the axes have no range", suggest: "add a `point`, `line` or `bar` layer" }] }
     }
 }
