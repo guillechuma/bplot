@@ -139,10 +139,12 @@ test "explicit linear domains keep distinct ends at a large offset" {
 }
 
 test "rounding in the last digit of equal numbers isn't drawn as a change" {
-    // The means of 0.1 over 2, 3, 6 and 7 rows differ in their last digit.
-    let data = "x,y\n"
-    for (x, rows) in [(1u64, 2u64), (2, 3), (3, 6), (4, 7)] { for _ in 0..rows { data.push("$x,0.1\n") } }
-    assert_flat(plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"line","stat":"mean"}]}"#, data)?.scene)
+    // The means of these over 2, 3, 6 and 7 rows differ in their last digit.
+    for value in ["0.1", "6.6e21"] {
+        let data = "x,y\n"
+        for (x, rows) in [(1u64, 2u64), (2, 3), (3, 6), (4, 7)] { for _ in 0..rows { data.push("$x,$value\n") } }
+        assert_flat(plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"line","stat":"mean"}]}"#, data)?.scene)
+    }
     let sums = "x,y\n0,0.3\n1,0.30000000000000004\n2,0.3\n3,0.30000000000000004\n"
     for geom in ["line", "trend"] {
         let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\"},\"layers\":[{\"geom\":\"$geom\"}]}", sums)?

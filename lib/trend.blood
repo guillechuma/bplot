@@ -256,7 +256,7 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
                 intercept: if time { .None } else { .Some(significant((y0 - fit.slope * x0) + (fit.y - fit.slope * fit.x))) }
                 r2: if fit.r2 is .Some(r) {
                     let short = significant(r)
-                    .Some(if short == 1.0 { r } else { short })
+                    .Some(if short == 1.0 && fit.error > rounding { r } else { short })
                 } else { .None }
             })
         }

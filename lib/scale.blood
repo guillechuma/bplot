@@ -48,6 +48,9 @@ pub fn Scale.contains(s: Scale, x: f64) -> bool { x >= s.lo && x <= s.hi }
 /// Numbers further from zero than this aren't drawn, because their squares and sums would overflow.
 pub const LARGEST: f64 = 1.0e100
 
+/// About the largest whole number that fits in 64 bits, as ids do.
+priv const LARGEST_ID: f64 = 9.3e18
+
 /// About the smallest number above zero.
 priv const SMALLEST: f64 = 1.0e-320
 
@@ -150,8 +153,12 @@ pub fn ScaleKind.is_same_place(k: ScaleKind, lo: f64, hi: f64) -> bool {
 }
 
 /// Whether only rounding sets the ends apart, as in 0.3 and 0.1 + 0.2. Drawing that would show changes
-/// that aren't in the data. Large numbers that differ by 1 or more are different, like long ids.
-fn Range.is_one_value(r: Range) -> bool { r.kind.is_same_place(r.lo, r.hi) && !(r.kind is .Linear && r.hi - r.lo >= 1.0) }
+/// that aren't in the data. Whole numbers that an id can have are different when they differ by 1 or
+/// more. Beyond them even the last digit of a rounded sum is worth more than 1.
+fn Range.is_one_value(r: Range) -> bool {
+    let id = r.kind is .Linear && r.hi - r.lo >= 1.0 && r.lo.abs().max(r.hi.abs()) <= LARGEST_ID
+    r.kind.is_same_place(r.lo, r.hi) && !id
+}
 
 fn Range.padded(r: Range) -> (f64, f64) {
     let (lo, hi) = (r.lo, r.hi)

@@ -45,13 +45,18 @@ test "a large offset keeps both ends legible and inside the panel" {
 }
 
 test "ends that only rounding sets apart are one value, unless the spec sets them" {
-    for (lo, hi) in [(0.3f64, 0.30000000000000004f64), (99.99999999999999, 100.00000000000001), (-0.7000000000000001, -0.7)] {
+    for (lo, hi) in [(0.3f64, 0.30000000000000004f64), (99.99999999999999, 100.00000000000001), (-0.7000000000000001, -0.7), (6.6e21, 6.600000000000001e21)] {
         let s = Range { lo, hi }.scale(6)
         assert s.hi - s.lo > 0.1 * hi.abs() && s.ticks.len() > 2
-        for t in s.ticks { assert t.label.len() < 12 }
+        for t in s.ticks { assert t.label.len() < 16 }
         let set = Range { lo, hi, fixed: true }.scale(6)
         assert set.lo == lo && set.hi == hi && set.ticks.len() == 2
     }
+}
+
+test "a label with every digit keeps its unit" {
+    assert precise_label(0.25, .Fraction) == "25%" && precise_label(0.125, .Fraction) == "12.5%"
+    assert precise_label(12.5, .Percent) == "12.5%" && precise_label(0.5, .Delta) == "+0.5"
 }
 
 test "one value, or none, still makes a usable scale" {

@@ -270,7 +270,7 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
     for t in ticks { lo = lo.min(t); hi = hi.max(t) }
     // A panel of its own scale may have nothing in it.
     let empty = lo > hi
-    if empty { lo = 0.0; hi = 1.0 }
+    if empty { hi = 1.0; lo = if side.kind is .Log { 1.0 } else { 0.0 } }
     // Tiles fill their panel up to its edges.
     let (first, last) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
     let cut = if is_x { b.cut_x.clone() } else { b.cut_y.clone() }
