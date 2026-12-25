@@ -42,6 +42,7 @@ check the result. See `keys` for valid options and `recipes` for examples.
 
 1. `bplot describe data.csv` lists the columns, what they seem to mean, and their values. Files compressed with
    gzip, such as `data.csv.gz`, work everywhere a CSV or TSV file does.
+   Save Excel and Parquet files as CSV first. The error for one says how.
 2. Write `plot.json`:
 
    {"data": "data.csv",

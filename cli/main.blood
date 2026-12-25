@@ -410,6 +410,7 @@ priv fn beside(path: str, base: str) -> str { if path == "-" || path.starts_with
 
 priv fn load_table(path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
     let data = unpacked(read(beside(path, base))?, path)?
+    if not_text(data, path) is .Some(p) { fail only(p) }
     try { bplot.Table.parse(move data)? } catch {
         p => fail only(bplot.Problem { code: p.code.clone(), at: path.clone(), message: p.message.clone(), suggest: p.suggest.clone() })
     }

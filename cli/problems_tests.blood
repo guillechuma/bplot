@@ -24,6 +24,28 @@ test "each mistake with files is found" {
     }
 }
 
+priv fn is_called(data: [u8], what: str) -> bool {
+    if not_text(data, "d.csv") is .Some(p) { p.code == "not_text" && p.message.contains(what) && p.suggest != "" } else { false }
+}
+
+test "files that aren't text are named, not read as garbage" {
+    let sheet = b"PK\x03\x04\x14\x00[Content_Types].xml\nPK xl/workbook.xml PK"
+    assert is_called(sheet, "an Excel workbook") && is_called(b"\xD0\xCF\x11\xE0\xA1\xB1", "an old Excel")
+    assert is_called(b"PK\x03\x04 mimetypeapplication/vnd.oasis.opendocument.spreadsheet", "an OpenDocument spreadsheet")
+    assert is_called(b"PK\x03\x04 d.csv", "a zip archive") && is_called(b"PAR1\x15", "a Parquet file")
+    assert is_called(b"\xFF\xFEa\x00,\x00b\x00\n\x00", "UTF-16") && is_called(b"a\x00b\n1\n", "not a text file")
+    // Text with a byte order mark, an empty file and names that only look alike are fine.
+    assert not_text(b"\xEF\xBB\xBFa,b\n1,2\n", "d.csv") is .None && not_text(b"", "d.csv") is .None
+    assert not_text(b"PK,b\n1,2\n", "d.csv") is .None && not_text(b"PAR,b\n1,2\n", "d.csv") is .None
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("book.csv", sheet.to_vec())?
+        std.sys.Fs.write("book.gz", std.compress.gzip.compress(sheet))?
+        assert refusal(["describe", "book.csv"])?.contains("--convert-to csv book.csv") && refusal(["describe", "book.gz"])?.contains("not_text")
+        std.sys.Stdio.Capture.feed(sheet)
+        assert refusal(["describe", "-"])?.contains("the data is an Excel workbook")
+    }
+}
+
 test "standard input can't be saved in a spec" {
     let piped = bplot.Spec.parse(r#"{"data":"-","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}]}"#)?
     provide { std.sys.MemFs } {
