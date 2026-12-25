@@ -182,10 +182,16 @@ pub struct ColorScale {
 }
 
 @derive(Eq, Show, std.Json)
+pub struct ShapeScale {
+    @std.Json(omit_empty) pub values: Map<str, PointShape>
+}
+
+@derive(Eq, Show, std.Json)
 pub struct Scales {
     pub x: Axis
     pub y: Axis
     pub color: ColorScale
+    pub shape: ShapeScale
 }
 
 /// Which axes have ends of their own in every panel.
@@ -252,7 +258,7 @@ pub const SIZES: [(str, f64, f64); 3] = [("small", 480.0, 360.0), ("medium", 720
 pub fn Spec.new(data: str) -> Spec {
     Spec {
         data: .Str { value: data.clone() }, facts: Map.new(), fields: Map.new(), aes: Aes {}, layers: [], plots: [], layout: []
-        scales: Scales { x: Axis {}, y: Axis {}, color: ColorScale { values: Map.new(), dashed: [] } }
+        scales: Scales { x: Axis {}, y: Axis {}, color: ColorScale { values: Map.new(), dashed: [] }, shape: ShapeScale { values: Map.new() } }
         labels: Labels {}, theme: .Str { value: "light" }
     }
 }
@@ -413,7 +419,7 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
             better_place("spec", key, value)
         }
         "figure_labels" => if key is "x" | "y" | "color" | "size" | "shape" { .Some("put it in the `labels` of each plot") } else { .None }
-        "figure_scales" => if key is "x" | "y" { .Some("put it in the `scales` of each plot") } else { .None }
+        "figure_scales" => if key is "x" | "y" | "shape" { .Some("put it in the `scales` of each plot") } else { .None }
         "plot" => if key is "theme" | "size" | "layout" | "letters" { .Some("put it beside `plots`, because it is for the whole figure") } else { better_place("spec", key, value) }
         "spec" => {
             if key is "layout" | "letters" | "mosaic" { return .Some("only a figure has it, which has `plots` instead of `aes` and `layers`. See `bplot guide figures`") }
@@ -434,6 +440,7 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
             .None
         }
         "axis" | "color_scale" => if key is "format" | "labels" | "tick_format" | "tickFormat" { .Some("a `format` in the column's `fields` entry: \"fields\": {\"column\": {\"format\": \"€{,.0f}\"}}") } else { .None }
+        "shape_scale" => if value.is_str() { .Some("\"values\": {${std.json.encode(key)}: $written}") } else { .None }
         "set" => if key is "dash" | "style" | "linestyle" | "line_style" | "linetype" | "line" | "stroke_dash" | "strokeDash" { .Some("\"dashed\": true") } else if key is "marker" | "symbol" { .Some("shape") } else if key == "alpha" { .Some("opacity") } else if key == "fill" { .Some("color") } else if key == "width" { .Some("size") } else { .None }
         _ => .None
     }
@@ -611,6 +618,7 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode, part: str) -> Spec {
             if node.get("x") is .Some(axis) { spec.scales.x = r.axis(axis, "scales.x") }
             if node.get("y") is .Some(axis) { spec.scales.y = r.axis(axis, "scales.y") }
             if node.get("color") is .Some(color) { spec.scales.color = r.color_scale(color) }
+            if node.get("shape") is .Some(shape) { spec.scales.shape = r.shape_scale(shape) }
         }
     }
     if root.get("facet") is .Some(node) {
@@ -931,6 +939,24 @@ priv fn Reader.color_scale(mut r: Reader, node: std.json.DocNode) -> ColorScale 
             r.color(color, "$at.values.$name")
             out.values.insert(name, color)
         }
+    }
+    out
+}
+
+priv fn Reader.shape_scale(mut r: Reader, node: std.json.DocNode) -> ShapeScale {
+    let at = "scales.shape"
+    let out = ShapeScale { values: Map.new() }
+    if !r.object(node, at, "shape_scale") { return out }
+    let values = node.get("values") ?? return out
+    if !values.is_object() {
+        r.problems.push(Problem { code: "wrong_type", at: "$at.values", message: "this must be an object with a shape for each name", suggest: "{\"yes\": \"diamond\"}" })
+        return out
+    }
+    let fields = values.fields()
+    while fields.next(values) is .Some(field) {
+        let name = field.key_str()
+        let shape = r.choice<PointShape>(values, "$at.values", name) ?? continue
+        out.values.insert(name, shape)
     }
     out
 }

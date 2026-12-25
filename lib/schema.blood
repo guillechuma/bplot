@@ -26,6 +26,8 @@ pub enum KeyType {
     /// An object with any keys, each holding this part, or a meaning on its own.
     Fields
     ColorMap
+    /// An object with a shape for each name.
+    ShapeMap
     /// An object with a `SELECT` for each name.
     Selects
     /// The name of a palette, or a list of colors.
@@ -51,7 +53,7 @@ priv fn key(name: str, move holds: KeyType, about: str) -> Key { Key { name: nam
 priv fn part(name: str) -> KeyType { .Part { part: name.clone() } }
 
 /// The parts of a spec, in the order to explain them.
-pub const PARTS: [str; 15] = ["spec", "figure", "plot", "figure_labels", "figure_scales", "aes", "layer", "set", "field", "scales", "axis", "color_scale", "facet", "labels", "theme"]
+pub const PARTS: [str; 16] = ["spec", "figure", "plot", "figure_labels", "figure_scales", "aes", "layer", "set", "field", "scales", "axis", "color_scale", "shape_scale", "facet", "labels", "theme"]
 
 /// The keys of one part of a spec.
 pub fn keys_of(name: str) -> Vec<Key> {
@@ -63,7 +65,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             Key { required: true, ..key("aes", part("aes"), "Which column each channel shows") }
             Key { required: true, ..key("layers", .PartList { part: "layer" }, "What to draw, bottom first") }
             key("fields", .Fields, "What columns mean, when the guess is wrong. A meaning, or an object")
-            key("scales", part("scales"), "Changes to the axes and colors")
+            key("scales", part("scales"), "Changes to the axes, colors and shapes")
             key("facet", part("facet"), "Repeat the plot for each value of a column")
             key("labels", part("labels"), "Titles. Axis titles come from column names if left out")
             key("legend", .Names { names: spec_names<LegendPlace>() }, "Where the legend goes")
@@ -91,7 +93,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             Key { required: true, ..key("aes", part("aes"), "Which column each channel shows") }
             Key { required: true, ..key("layers", .PartList { part: "layer" }, "What to draw, bottom first") }
             key("fields", .Fields, "What columns mean, on top of the figure's")
-            key("scales", part("scales"), "Changes to the axes and colors")
+            key("scales", part("scales"), "Changes to the axes, colors and shapes")
             key("facet", part("facet"), "Repeat the plot for each value of a column")
             key("labels", part("labels"), "The plot's own titles")
             key("legend", .Names { names: spec_names<LegendPlace>() }, "A legend for this plot alone, or `none`")
@@ -147,6 +149,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("x", part("axis"), "The x axis")
             key("y", part("axis"), "The y axis")
             key("color", part("color_scale"), "The colors")
+            key("shape", part("shape_scale"), "The shapes of points")
         ]
         "axis" => [
             key("type", .Names { names: spec_names<ScaleKind>() }, "Follows from the column if left out. The usual reason to set it is `log`")
@@ -164,6 +167,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("values", .ColorMap, "A color for each name: `{\"yes\": \"#0072b2\"}`. Names left out get theirs from the palette")
             key("dashed", .TextList, "The names whose lines are dashed: `[\"Budget\"]`")
         ]
+        "shape_scale" => [key("values", .ShapeMap, "A shape for each name: `{\"yes\": \"diamond\"}`. It can be ${listed(spec_names<PointShape>())}. Names left out get the shapes that are left")]
         "facet" => [
             key("wrap", .Column, "One panel for each value, in rows that wrap")
             key("columns", .Whole { lo: 1, hi: 20 }, "Panels in each row, with `wrap`")
@@ -228,6 +232,7 @@ priv fn key_schema(k: Key) -> str {
         .PartList { part } => "{\"type\":\"array\",\"minItems\":1,\"items\":${schema_of(part)},$about}"
         .Fields => "{\"type\":\"object\",\"additionalProperties\":{\"anyOf\":[{\"enum\":${std.json.encode(spec_names<Meaning>())}},${schema_of("field")}]},$about}"
         .ColorMap | .Selects => "{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"},$about}"
+        .ShapeMap => "{\"type\":\"object\",\"additionalProperties\":{\"enum\":${std.json.encode(spec_names<PointShape>())}},$about}"
         .Palette => "{\"anyOf\":[{\"enum\":${std.json.encode(palette_names())}},{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1}],$about}"
         .Theme => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"},${schema_of("theme")}],$about}"
         .ThemeName => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"}],$about}"

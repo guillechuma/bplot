@@ -67,7 +67,7 @@ Only `data`, `aes` and `layers` are required.
 | `fields` | What columns mean, when the guess needs correcting |
 | `aes` | Column for each channel: `x`, `y`, `color`, `size`, `shape`, `group`, `label` |
 | `layers` | What to draw, bottom first. Each layer can have its own `aes`, `set`, `stat` and `position` |
-| `scales` | For `x` and `y`: `type` (such as `log`), `domain`, `reverse`, `sort`. For `color`: `type`, `domain`, `reverse`, `values` |
+| `scales` | For `x` and `y`: `type` (such as `log`), `domain`, `reverse`, `sort`. For `color`: `type`, `domain`, `reverse`, `values`. For `shape`: `values` |
 | `facet` | `wrap` with one column and optionally `columns`, or `rows` and `cols`. `scales` gives panels their own ends |
 | `labels` | `title`, `subtitle`, `caption`, and a name for any channel |
 | `plots` | Several plots on one page instead of `aes` and `layers`. See [Figures](#figures) |
@@ -386,7 +386,8 @@ I found no statistics library, so means, medians, bins and later smoothing are o
   a legend of their own.
 - Shapes are a channel, because they can show a second column. All six have the same area, so none looks more
   important. With the same column as `color` there is one legend, with colored shapes. More than six names repeat
-  shapes, with a warning.
+  shapes, with a warning. `scales.shape.values` chooses the shape of a name. The others get the shapes that are left
+  instead of their usual ones, because with only six a chosen shape would often be taken twice.
 - Panels with `free` scales each show their own numbers, and the report lists the ends of each. Names stay shared.
 - A theme has five parts: `base`, `paper`, `ink`, `grid` and `colors`. The rest are shades between `paper` and `ink`,
   so a theme can't end up with, say, an axis that suits another background. A theme file holds the same parts. The

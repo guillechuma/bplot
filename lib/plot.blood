@@ -594,7 +594,9 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     if b.shape() is .Some(at) {
         let c = b.columns[at].clone()
         scales.push(ScaleReport { channel: "shape", column: c.name.clone(), title: spec.labels.shape.clone() ?? spec.labels.color.clone() ?? "", meaning: c.meaning, kind: .Category, domains: [], levels: c.levels.clone() })
-        if c.levels.len() > SHAPES.len() {
+        // Names that the spec gives the same shape are meant to share it.
+        let usual = [1u8 for l in c.levels if asked.scales.shape.values.lookup(l) is .None].len()
+        if usual > asked.scales.shape.unused().len() {
             warnings.push(Problem { code: "too_many_shapes", at: "aes.shape", message: "`${c.name}` has ${c.levels.len()} values but there are ${SHAPES.len()} shapes, so some repeat", suggest: "use `facet`, or group the smaller ones as \"other\"" })
         }
     }

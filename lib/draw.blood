@@ -124,6 +124,7 @@ priv fn draw_points(spec: Spec, art: Art, m: Marks, f: Frame, layer: Layer, cons
             }
         }
     }
+    let forms: Vec<PointShape> = if of is .Some(c) { c.forms(spec.scales.shape) } else { [] }
     let opacity = layer.set.opacity ?? 1.0
     let edge = if n <= 600 { 0.8 } else { 0.0 }
     let cut: u64 = 0
@@ -135,7 +136,7 @@ priv fn draw_points(spec: Spec, art: Art, m: Marks, f: Frame, layer: Layer, cons
         let fill = constant ?? art.palette.of(if m.color.len() > 0 { m.color[i] } else { std.f64.NAN })
         if constant is .None && m.color.len() == 0 { fill = f.look.category(0) }
         let r = if layer.set.size is .Some(d) { d / 2.0 } else if m.size.len() > 0 { art.sizes.radius(m.size[i]) } else { 3.5 }
-        let form = layer.set.shape ?? if of is .Some(c) && m.shape.len() > 0 { c.shape_of(m.shape[i]) } else { .Circle }
+        let form = layer.set.shape ?? if forms.len() > 0 && m.shape.len() > 0 { form_of(forms, m.shape[i]) } else { .Circle }
         if f.hover { spots.push(spot_at(i, centers[i], r)) }
         shapes.push(point_at(form, centers[i].0, centers[i].1, r, faded(fill, opacity), edge))
     }

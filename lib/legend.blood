@@ -219,8 +219,9 @@ priv fn color_names(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, 
     let own = b.shape() == .Some(c)
     let same: Option<PointShape> = if own || !(color_swatch(spec, b, palette) is .Dot) { .None } else { one_shape(spec, b) }
     let column = b.columns[c].clone()
+    let forms = column.forms(spec.scales.shape)
     ColorNames {
-        names: [ColorName { name: column.levels[i].clone(), color: palette.colors[i], dashed: palette.dashed[i], form: if own { .Some(column.shape_of(i.to_f64())) } else { same } } for i in 0..column.levels.len()]
+        names: [ColorName { name: column.levels[i].clone(), color: palette.colors[i], dashed: palette.dashed[i], form: if own { .Some(forms[i]) } else { same } } for i in 0..column.levels.len()]
         gap, other: if own { .Some(.Circle) } else { same }
     }
 }
@@ -280,8 +281,9 @@ priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, s
             out.shape_title = fitted(spec.labels.shape ?? "", AXIS_TITLE, .Semibold, most_width)
             let name_room = if sideways { room - title_indent(out.shape_title) } else { most_width } - SWATCH
             let levels = b.columns[c].levels.clone()
+            let forms = b.columns[c].forms(spec.scales.shape)
             for i in 0..std.num.min(levels.len(), MOST_ENTRIES) {
-                out.shapes.push((fitted(levels[i], TICK, .Regular, name_room), b.columns[c].shape_of(i.to_f64())))
+                out.shapes.push((fitted(levels[i], TICK, .Regular, name_room), forms[i]))
                 if out.shapes[i].0 != levels[i] { out.cut.push(levels[i].clone()) }
             }
             if spec.labels.shape is .Some(whole) { if out.shape_title != whole { out.cut.push(whole.clone()) } }

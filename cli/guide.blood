@@ -182,6 +182,8 @@ priv const STYLE: str = """
 - **Order of names:** first appearance, which also decides their colors, even when they are sorted. `"scales": {"y": {"sort": "descending"}}` puts the largest
   first. For a fixed order, use `"fields": {"size": {"type": "ordered", "levels": ["S", "M", "L"]}}`.
   On `y`, the first name is at the top.
+- **Shapes** of names: `"scales": {"shape": {"values": {"control": "circle", "treated": "triangle"}}}`, with the column as
+  `shape` in `aes`. Names left out get the shapes that are left.
 - **Meanings** are guessed from names and values, and listed under `guesses`. Correct them in `fields`:
   `{"store": "category", "load": "fraction"}`. Codes such as the zip code `01234` keep their zero. `fraction` shows 0.15 as 15%. `delta` centers colors on zero. `rank` puts 1 at the top.
   A date column marked `month` or `weekday` is grouped by it, with all years together.
@@ -784,6 +786,7 @@ priv fn place_name(part: str) -> str {
         "field" => "Each of `fields`, by column name"
         "axis" => "`scales.x` and `scales.y`"
         "color_scale" => "`scales.color`"
+        "shape_scale" => "`scales.shape`"
         "theme" => "`theme`, when it is an object, and theme files"
         "labels" => "`labels`"
         _ => "`$part`"

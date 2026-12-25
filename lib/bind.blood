@@ -148,6 +148,7 @@ priv fn bind(mut spec: Spec, move table: Table) -> Bound fails { Problems } {
     k.one_scale(layers, "size", [u.size for u in layers])
     k.one_scale(layers, "shape", [u.shape for u in layers])
     k.check_color(layers, spec)
+    k.check_shapes(layers, spec)
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
     let x = k.side(layers, spec, true)
     let y = k.side(layers, spec, false)
@@ -686,6 +687,19 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
     if !names { fits_numbers(scale, "`$name`", mut k) }
     if names && (scale.kind is .Some(_) || scale.domain is .Some(_)) { k.add(Problem { code: "wrong_scale", at: "scales.color", message: "`$name` holds names, so its colors have no `type` or `domain`", suggest: "use `values`" }) }
     if scale.kind is .Some(.Time) | .Some(.Category) { k.add(Problem { code: "wrong_scale", at: "scales.color.type", message: "this can be `linear` or `log`" }) }
+}
+
+/// Checks the names that `scales.shape` gives a shape.
+priv fn Binder.check_shapes(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
+    let chosen = spec.scales.shape.values.keys()
+    let picked: Option<u64> = for u in layers { if u.shape is .Some(_) { break u.shape } } else { .None }
+    let c = picked ?? return if chosen.len() > 0 { k.add(Problem { code: "unused_channel", at: "scales.shape", message: "no layer has a shape column", suggest: "add `aes.shape`" }) }
+    // Numbers have no shapes at all, which is said elsewhere.
+    if !k.columns[c].meaning.is_names() { return }
+    let (name, levels) = (k.columns[c].name.clone(), k.columns[c].levels.clone())
+    for level in chosen {
+        if !levels.contains(level) { k.add(Problem { code: "unknown_level", at: "scales.shape.values.$level", message: "`$name` has no value `$level`. It has ${listed(levels)}", suggest: closest(level, levels) }) }
+    }
 }
 
 /// Checks that a palette can color numbers. `what` is what they are.

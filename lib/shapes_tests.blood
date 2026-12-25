@@ -86,6 +86,57 @@ test "shapes are for a few names" {
     assert forms_in(p)[0].0 == forms_in(p)[6].0
 }
 
+/// The shapes of five points with the names a to e, and then those of the legend.
+priv fn forms_with(scale: str, rest: str = "") -> Vec<PointShape> fails { Problems } {
+    let spec = "{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"x\",\"shape\":\"k\"},\"layers\":[{\"geom\":\"point\"}],\"scales\":{\"shape\":{\"values\":$scale}$rest}}"
+    [f.0 for f in forms_in(plot_of(spec, "x,k\n1,a\n2,b\n3,c\n4,d\n5,e\n")?)]
+}
+
+test "a spec can choose the shape of a name, and the others get what is left" {
+    let some = forms_with(r#"{"a":"diamond","c":"circle"}"#)?
+    assert some[0..5].eq([.Diamond, .Triangle, .Circle, .Square, .Cross])
+    assert some[5..10].eq(some[0..5])
+    // Two names can share one on purpose.
+    let shared = forms_with(r#"{"a":"plus","b":"plus"}"#)?
+    assert shared[0..5].eq([.Plus, .Plus, .Circle, .Triangle, .Square])
+    let colored = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y","color":"site","shape":"site"},"layers":[{"geom":"point"}],"scales":{"shape":{"values":{"South":"cross"}}}}"#, SITES)?
+    let forms: Vec<PointShape> = [f.0 for f in forms_in(colored)]
+    // Six points, and then the names in the legend with "No value".
+    assert forms.eq([.Circle, .Cross, .Triangle, .Circle, .Circle, .Cross, .Circle, .Cross, .Triangle, .Circle])
+}
+
+test "chosen shapes stay with their names when an axis is sorted" {
+    let spec = r#"{"data":"d","aes":{"x":"k","y":"v","shape":"k"},"layers":[{"geom":"point","position":"identity"}],"scales":{"shape":{"values":{"b":"plus"}},"x":{"sort":"descending"}}}"#
+    let sorted: Vec<PointShape> = [f.0 for f in forms_in(plot_of(spec, "k,v\na,1\nb,3\nc,2\n")?)]
+    assert sorted.eq([.Plus, .Triangle, .Circle])
+}
+
+/// Whether seven names with these `values` bring a warning.
+priv fn warned(values: str) -> bool fails { Problems } {
+    let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"x\",\"shape\":\"k\"},\"layers\":[{\"geom\":\"point\"}],\"scales\":{\"shape\":{\"values\":$values}}}", "x,k\n1,a\n2,b\n3,c\n4,d\n5,e\n6,f\n7,g\n")?
+    [w.code.clone() for w in p.report.warnings].contains("too_many_shapes")
+}
+
+test "only shapes that repeat without being asked to are a warning" {
+    assert warned("{}")? && warned(r#"{"a":"plus"}"#)? && !warned(r#"{"a":"plus","b":"plus"}"#)?
+    // With every shape taken, the names that are left still get one.
+    assert warned(r#"{"a":"circle","b":"triangle","c":"square","d":"cross","e":"diamond","f":"plus"}"#)?
+}
+
+/// The first problem of `sites` with this `scales.shape`.
+priv fn problem(aes: str, shape: str) -> str {
+    try { let _ = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\"$aes},\"layers\":[{\"geom\":\"point\"}],\"scales\":{\"shape\":$shape}}", SITES)?; "" } catch { Problems { list } => "${list[0].code} ${list[0].at} ${list[0].suggest}" }
+}
+
+test "a wrong shape or name is explained" {
+    let by_site = ",\"shape\":\"site\""
+    assert problem(by_site, r#"{"values":{"Nort":"plus"}}"#) == "unknown_level scales.shape.values.Nort North"
+    assert problem(by_site, r#"{"values":{"North":"squar"}}"#) == "unknown_name scales.shape.values.North square"
+    assert problem(by_site, r#"{"values":["plus"]}"#).starts_with("wrong_type scales.shape.values")
+    assert problem(by_site, r#"{"North":"plus"}"#) == r#"unknown_key scales.shape.North "values": {"North": "plus"}"#
+    assert problem("", r#"{"values":{"North":"plus"}}"#) == "unused_channel scales.shape add `aes.shape`"
+}
+
 test "every kind of file has the shapes, and a crowd of them is one picture" {
     let marker: Shape = .Marker { x: 50.0, y: 25.0, r: 10.0, form: .Plus, fill: 0xFF00_00FF, edge: 0.0 }
     let scene = Scene { width: 100.0, height: 50.0, title: "", shapes: [marker.clone()] }
