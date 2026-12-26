@@ -44,8 +44,8 @@ From the repository's folder:
 bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species -o penguins.png
 ```
 
-Each dot in `penguins.png` is a penguin. For your own data, use a CSV, TSV, Parquet or Arrow (Feather) file, and
-start with `bplot describe FILE` to see its columns.
+Each dot in `penguins.png` is a penguin. For your own data, use a CSV, TSV, JSON, Parquet or Arrow (Feather)
+file, and start with `bplot describe FILE` to see its columns.
 
 To look at a chart without leaving the terminal, also over SSH, use `show` with the same flags:
 

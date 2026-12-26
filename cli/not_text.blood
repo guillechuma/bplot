@@ -14,7 +14,7 @@ priv fn not_text(data: [u8], path: str) -> Option<bplot.Problem> {
     } else if data.starts_with(b"\xFF\xFE") || data.starts_with(b"\xFE\xFF") {
         ("text in UTF-16, and bplot reads UTF-8", "iconv -f UTF-16 -t UTF-8 ${if path == "-" { "data.csv" } else { path }} > utf8.csv")
     } else if holds(data[0..std.bytes.find_byte(data, 0, data.len(), '\n')], "\0") {
-        ("not a text file", "use a CSV, TSV, Parquet or Arrow file")
+        ("not a text file", "use a CSV, TSV, JSON, Parquet or Arrow file")
     } else { return .None }
     .Some(bplot.Problem { code: "not_text", at: path.clone(), message: "$file is $what", suggest })
 }

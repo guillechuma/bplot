@@ -20,7 +20,8 @@ check the result. See `keys` for valid options and `recipes` for examples.
 ## Writing a spec by hand
 
 1. `bplot describe data.csv` lists the columns, what they seem to mean, and their values. It reads
-   CSV, TSV, Parquet and Arrow (Feather) files, also compressed with gzip, such as `data.csv.gz`.
+   CSV, TSV, JSON, Parquet and Arrow (Feather) files, also compressed with gzip, such as `data.csv.gz`.
+   JSON is a list of objects or JSON Lines, with one object for each row.
    Save Excel files as CSV first. The error for one says how. If a warning says `not_utf8`, run the
    command in it and use the new file, or letters such as é and ñ are missing from the plot.
 2. Write `plot.json`:

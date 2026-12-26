@@ -62,7 +62,7 @@ Only `data`, `aes` and `layers` are required.
 
 | Key | Meaning |
 |---|---|
-| `data` | Path to a CSV, TSV, Parquet or Arrow file, also compressed with gzip, or `-` for standard input |
+| `data` | Path to a CSV, TSV, JSON, Parquet or Arrow file, also compressed with gzip, or `-` for standard input |
 | `query` | SQL to run on the data first. See [Joins and filters](#joins-and-filters) |
 | `fields` | What columns mean, when the guess needs correcting |
 | `aes` | Column for each channel: `x`, `y`, `color`, `size`, `shape`, `group`, `label` |
@@ -361,7 +361,7 @@ a WebAssembly build open.
 | `csv` | Reading CSV and TSV | None |
 | `arrow` | Reading Arrow and Feather files | None |
 | `snappy`, `lz4` | Unpacking the pages of Parquet files | None |
-| `std.json` | Spec, errors and report | None |
+| `std.json` | Spec, errors, report, and data with rows of objects | None |
 | `std.cli` | Commands, flags and help | None |
 | `color` | Parsing colors, and Oklab for palettes and contrast checks | None |
 | `svg` | Its public path, stroke and fill functions draw our shapes for PNG | None |
@@ -464,7 +464,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 3. Data (done) | The `query` key, with one or more files |
 | 4. Agent tests | `edit`, and 50 requests with agents looking at their PNGs, and fixes from what they show (done with one model). Point shapes, missed in the last 20, came later |
 | 5. Spread and trends (done) | Boxes, densities, violins, trends, durations |
-| 6. More | Dark theme, live window, palettes and themes, Parquet and Arrow (built), WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
+| 6. More | Dark theme, live window, palettes and themes, Parquet, Arrow and JSON (built), WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
 
 ## Risks
 

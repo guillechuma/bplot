@@ -1,0 +1,26 @@
+namespace bplot_cli
+
+priv const ROWS: str = r#"[{"day":"2024-03-01","city":"Oslo","n":3},{"day":"2024-03-02","city":"Lima","n":5}]"#
+
+test "JSON rows can be drawn, described, piped and named in a spec, and specs still work" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.json", std.bytes.of_str(ROWS))?
+        std.sys.Fs.write("d.jsonl", std.bytes.of_str("{\"day\":\"2024-03-01\",\"n\":3}\n{\"day\":\"2024-03-02\",\"n\":5}\n"))?
+        std.sys.Fs.write("d.csv", std.bytes.of_str("day,city,n\n2024-03-01,Oslo,3\n2024-03-02,Lima,5\n"))?
+        for file in ["d.json", "d.jsonl", "d.csv"] {
+            let (code, out) = bplot_with(["draw", file.clone(), "--x", "day", "--y", "n", "--save-spec", "s.json", "-o", "$file.svg"])?
+            assert code == 0 && out.contains(r#""drawn":2"#)
+            // The saved spec is an object, so it is a spec again, and names the data.
+            assert std.sys.Fs.read_text("s.json")?.contains("\"data\": \"$file\"")
+            assert bplot_with(["draw", "s.json", "-o", "again.svg"])?.0 == 0
+            assert std.sys.Fs.read("again.svg")? == std.sys.Fs.read("$file.svg")?
+        }
+        assert bplot_with(["describe", "d.json"])?.1.contains(r#""rows":2"#)
+        assert bplot_with(["describe", "s.json"])?.1.contains(r#""rows":2"#)
+        std.sys.Stdio.Capture.feed_text(ROWS)
+        assert bplot_with(["describe", "-", "--query", "SELECT city FROM data WHERE n > 3"])?.1.contains("Lima")
+        // Data isn't written over by a spec.
+        assert bplot_with(["draw", "d.csv", "--x", "day", "--y", "n", "--save-spec", "d.json"])?.1.contains("not_a_spec")
+        assert std.sys.Fs.read_text("d.json")? == ROWS
+    }
+}

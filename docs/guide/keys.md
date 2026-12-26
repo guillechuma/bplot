@@ -6,7 +6,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 
 ## The spec
 
-- **`data`**: Path to a CSV, TSV, Parquet or Arrow file, also compressed with gzip, relative to the spec. `-` is standard input. With `query`, it can name several: `{"visits": "visits.csv", "stores": "stores.csv"}`
+- **`data`**: Path to a CSV, TSV, JSON, Parquet or Arrow file, also compressed with gzip, relative to the spec. `-` is standard input. With `query`, it can name several: `{"visits": "visits.csv", "stores": "stores.csv"}`
 - `query`: One SQLite `SELECT` that makes the rows to plot. A single file is the table `data`
 - `facts`: Numbers and names for the titles, each from a `SELECT` that returns one row: `{"top": "SELECT max(revenue) FROM data"}`. Write `{top}` or `{top:,.1f}` in `labels.title`, `subtitle` or `caption`. The rows that `query` returns are the table `plotted`
 - **`aes`**: Which column each channel shows

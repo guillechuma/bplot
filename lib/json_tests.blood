@@ -1,0 +1,57 @@
+namespace bplot
+
+/// The names and rows of a table, or the code and message of the problem.
+priv fn json_rows(json: str) -> str {
+    try {
+        let t = Table.from_json(std.bytes.of_str(json))?
+        let lines: Vec<str> = [std.text.join(t.names, "|")]
+        for r in 0..t.rows { lines.push(std.text.join([t.text(r, c) for c in 0..t.names.len()], "|")) }
+        std.text.join(lines, "/")
+    } catch { p => "${p.code}: ${p.message}" }
+}
+
+test "a list of objects and JSON Lines are the same rows" {
+    let want = "day|n|ok/2024-03-01|1.50|true/2024-03-02|-2e3|false"
+    assert json_rows(r#"[{"day":"2024-03-01","n":1.50,"ok":true}, {"day":"2024-03-02","n":-2e3,"ok":false}]"#) == want
+    assert json_rows("{\"day\":\"2024-03-01\",\"n\":1.50,\"ok\":true}\n{\"day\":\"2024-03-02\",\"n\":-2e3,\"ok\":false}\n") == want
+    assert json_rows("\u{FEFF} [ { \"day\" : \"2024-03-01\" , \"n\" : 1.50 , \"ok\" : true } ,\r\n{\"day\":\"2024-03-02\",\"n\":-2e3,\"ok\":false}]") == want
+}
+
+test "names can come in any order, be missing, new or there twice" {
+    assert json_rows(r#"[{"a":1,"b":2},{"b":3,"a":4},{"c":5},{"a":null,"c":6}]"#) == "a|b|c/1|2|/4|3|/||5/||6"
+    assert json_rows(r#"[{"a":1,"a":2},{"a":3}]"#) == "a/2/3"
+    // Whole numbers keep all their digits.
+    assert json_rows(r#"[{"id":12345678901234567890}]"#) == "id/12345678901234567890"
+}
+
+test "texts with escapes are read, also in names" {
+    assert json_rows(r#"[{"t":"a\"b\nc","u":"M\u00e1laga \ud83d\ude00"},{"t":"","u":"plain, \"é\""}]"#) == "t|u/a\"b\nc|Málaga 😀/|plain, \"é\""
+    assert json_rows(r#"[{"caf\u00e9":1},{"café":2}]"#) == "café/1/2"
+}
+
+test "lists and objects inside rows are left out" {
+    let t = Table.from_json(std.bytes.of_str(r#"[{"id":1,"tags":["a"],"at":{"x":1}},{"id":2,"tags":null}]"#))?
+    assert std.text.join(t.names, " ") == "id" && t.rows == 2 && t.notes[0].code == "columns_left_out"
+    assert t.notes[0].message.starts_with("`tags`, `at` hold ")
+}
+
+test "JSON without rows says what to write" {
+    for json in ["[1,2]", "[[1,2],[3,4]]", r#"{"a":{"0":1},"b":{"0":2}}"#, "[{},{}]", r#"[{"a":[1]}]"#] { assert json_rows(json).starts_with("not_rows: ") }
+    let answer = try { let _ = Table.from_json(std.bytes.of_str(r#"{"count":1,"results":[{"a":1}]}"#))?; "" } catch { p => p.suggest.clone() }
+    assert answer == "jq '.[\"results\"]' data.json > rows.json"
+    assert json_rows("[]").starts_with("empty_data: ")
+}
+
+test "JSON that is wrong says where" {
+    assert json_rows("{\"a\":1}\n{\"a\":NaN}\n") == "unreadable_data: line 2: NaN isn't JSON"
+    assert json_rows("{\"a\":1}\n{\"a\":2,}\n") == "unreadable_data: line 2: this isn't valid JSON"
+    assert json_rows("[{\"a\":1},\n{\"a\":") == "unreadable_data: line 2: the JSON ends too early"
+    assert json_rows("[{\"a\":1}] 5").starts_with("not_rows")
+}
+
+test "a spec, rows and CSV are told apart" {
+    let spec = std.bytes.of_str(r#"{"data":"d.csv","aes":{"x":"a"},"layers":[{"geom":"bar"}]}"#)
+    assert is_json(spec) && !is_json_rows(spec)
+    for rows in [r#"[{"a":1}]"#, "[]", "{\"a\":1}\n{\"a\":2}"] { assert is_json(std.bytes.of_str(rows)) && is_json_rows(std.bytes.of_str(rows)) }
+    for csv in ["a,b\n1,2\n", "[id],{b}\n1,2\n", "{a},b\n1,2\n", "\"a\",b\n", ""] { assert !is_json(std.bytes.of_str(csv)) }
+}

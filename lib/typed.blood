@@ -1,4 +1,4 @@
-/// Tables from files whose columns have types, such as Parquet and Arrow. Their values become the text that a CSV
+/// Tables from files whose columns have types, such as Parquet and Arrow, and from JSON. Typed values become the text that a CSV
 /// file would have, so that everything after reading works the same.
 namespace bplot
 
@@ -29,6 +29,9 @@ priv const DAY_PARTS: i64 = 86_400
 const MOST_CELLS: u64 = 1 << 29
 const MOST_BYTES: u64 = 1 << 32
 
+/// A cell has to be shorter than this.
+const LONGEST_CELL: u64 = 0x1000_0000
+
 const NO_CELL: CellSpan = CellSpan { bits: 0 }
 
 /// Adds `more` rows of missing values.
@@ -42,7 +45,7 @@ fn Table.grow(mut t: Table, more: u64) fails { Problem } {
 /// Keeps `text`, for one cell or for many with the same value.
 fn Table.keep(mut t: Table, text: [u8]) -> CellSpan fails { Problem } {
     let start = t.data.len()
-    if text.len() >= 0x1000_0000 || start + text.len() > MOST_BYTES { fail too_large() }
+    if text.len() >= LONGEST_CELL || start + text.len() > MOST_BYTES { fail too_large() }
     t.data.push_bytes(text)
     packed_span(csv.FieldSpan { start, end: t.data.len(), quoting: .Plain })
 }
@@ -53,7 +56,7 @@ fn Table.fill(mut t: Table, at: u64, from: u64, cells: Vec<CellSpan>) {
     for i in 0..cells.len() { t.fields[(from + i) * wide + at] = cells[i] }
 }
 
-/// The last steps for a typed file. `kinds` and `zoned` go with the columns, and `left_out` has the names of the others.
+/// The last steps for a file that isn't CSV. `kinds` and `zoned` go with the columns, and `left_out` has the names of the others.
 fn Table.finish_typed(mut t: Table, kinds: Vec<Kind>, zoned: Vec<bool>, left_out: Vec<str>) {
     for at in 0..kinds.len() { if kinds[at] is .Moment { .. } { t.shorten_days(at) } }
     t.tidy(false)

@@ -1,0 +1,155 @@
+/// JSON files with rows: a list of objects, or objects one after another, as in JSON Lines. Cells stay where they
+/// are in the file, as those of a CSV file do.
+namespace bplot
+
+/// Whether `data` starts like JSON with rows. A CSV file whose first name starts with a brace or bracket doesn't.
+pub fn is_json(data: [u8]) -> bool {
+    let (first, next) = first_marks(data)
+    (first == '{' && (next == '"' || next == '}')) || (first == '[' && (next == '{' || next == '[' || next == ']'))
+}
+
+/// Whether a `.json` file is data and not a spec, which is a single object.
+pub fn is_json_rows(data: [u8]) -> bool {
+    if !is_json(data) { return false }
+    if first_marks(data).0 == '[' { return true }
+    let p = std.json.Pull.new(data[csv.bom_len(data)..data.len()])
+    try {
+        let _ = p.next_doc()?
+        p.skip_value()?
+        p.next_doc()? is .Some(_)
+    } catch { std.json.Bad { .. } => false }
+}
+
+/// The first two bytes that aren't space.
+priv fn first_marks(data: [u8]) -> (u8, u8) {
+    let first: u8 = 0
+    for i in csv.bom_len(data)..data.len() {
+        if data[i] <= ' ' { continue }
+        if first != 0 { return (first, data[i]) }
+        first = data[i]
+    }
+    (first, 0)
+}
+
+/// The rows read so far, column by column, because any object can have a name that is new.
+priv struct JsonRows {
+    names: Vec<Vec<u8>>
+    /// A column ends with the last row that has a value for it.
+    columns: Vec<Vec<CellSpan>>
+    /// Whether a column has lists or objects in it.
+    nested: Vec<bool>
+    rows: u64
+    /// Texts with escapes, such as `\n`, as they are read. They go after the file's own bytes.
+    decoded: Vec<u8>
+    /// Where the JSON starts and the file ends.
+    start: u64
+    end: u64
+}
+
+pub fn Table.from_json(move data: Vec<u8>) -> Table fails { Problem } {
+    let found = JsonRows { names: [], columns: [], nested: [], rows: 0, decoded: [], start: csv.bom_len(data), end: data.len() }
+    try { found.read(data[found.start..data.len()])? } catch {
+        std.json.Bad { at, .. } => fail broken_rows(data, found.start + at)
+        Problem { code, message, suggest, .. } => fail Problem { code, message, suggest }
+    }
+    if found.rows == 0 { fail Problem { code: "empty_data", message: "the JSON has no rows" } }
+    let kept = [at for at in 0..found.names.len() if !found.nested[at]]
+    let lists = [std.text.from_utf8_lossy(found.names[at]) for at in 0..found.names.len() if found.nested[at]]
+    // One object with everything inside it is how many web APIs answer.
+    if kept.len() == 0 || (found.rows == 1 && lists.len() > 0 && first_marks(data).0 == '{') {
+        fail not_rows(if lists.len() > 0 { "jq '.[\"${lists[0]}\"]' data.json > rows.json" } else { "" })
+    }
+    let table = typed_table([std.text.from_utf8_lossy(found.names[at]) for at in kept])?
+    data.push_bytes(found.decoded)
+    table.data = move data
+    table.grow(found.rows)?
+    for i in 0..kept.len() { table.fill(i, 0, found.columns[kept[i]]) }
+    table.finish_typed([], [], lists)
+    table
+}
+
+priv fn JsonRows.read(mut t: JsonRows, data: [u8]) fails { std.json.Bad, Problem } {
+    let p = std.json.Pull.new(data)
+    let key: std.bytes.Bytes = std.bytes.Bytes.new()
+    let text: std.bytes.Bytes = std.bytes.Bytes.new()
+    while p.next_doc()? is .Some(kind) {
+        match kind {
+            .Object => t.add_row(mut p, mut key, mut text)?
+            .Array => {
+                p.enter_array()?
+                while p.next_elem_kind()? is .Some(of) {
+                    if of != .Object { fail not_rows("") }
+                    t.add_row(mut p, mut key, mut text)?
+                }
+            }
+            _ => fail not_rows("")
+        }
+    }
+}
+
+/// Reads one object. The names usually come in the same order as in the row before.
+priv fn JsonRows.add_row(mut t: JsonRows, mut p: std.json.Pull, mut key: std.bytes.Bytes, mut text: std.bytes.Bytes) fails { std.json.Bad, Problem } {
+    p.enter_object()?
+    let next: u64 = 0
+    while p.next_field_key_bytes(mut key)? is .Some(name) {
+        let at = t.place_of(name, next)
+        if at == t.names.len() {
+            t.names.push(name.to_vec())
+            t.columns.push([])
+            t.nested.push(false)
+        }
+        next = at + 1
+        let cell = match p.peek_kind()? {
+            .Null => { p.read_null()?; NO_CELL }
+            .Array | .Object => { p.skip_value()?; t.nested[at] = true; NO_CELL }
+            .Str => {
+                text.clear()
+                let long = p.read_str_bytes(mut text)?.len()
+                if long >= LONGEST_CELL { fail too_large() }
+                // Only a text with escapes is copied. Any other ends before the last quote.
+                if text.len() == 0 { t.cell(t.start + p.offset() - 1 - long, long) } else {
+                    t.decoded.push_bytes(text.view_of())
+                    t.cell(t.end + t.decoded.len() - long, long)
+                }
+            }
+            .Number | .Bool => {
+                let long = p.read_raw()?.len()
+                if long >= LONGEST_CELL { fail too_large() }
+                t.cell(t.start + p.offset() - long, long)
+            }
+        }
+        // When a name comes twice, the last value counts.
+        if t.columns[at].len() > t.rows { t.columns[at].truncate(t.rows) }
+        while t.columns[at].len() < t.rows { t.columns[at].push(NO_CELL) }
+        t.columns[at].push(cell)
+    }
+    t.rows += 1
+    if t.rows * std.num.max(t.names.len(), 1) > MOST_CELLS { fail too_large() }
+}
+
+priv fn JsonRows.cell(t: JsonRows, start: u64, long: u64) -> CellSpan { packed_span(csv.FieldSpan { start, end: start + long, quoting: .Plain }) }
+
+/// The column called `name`, looking from `next` on, or the number of columns when it is new.
+priv fn JsonRows.place_of(t: JsonRows, name: [u8], next: u64) -> u64 {
+    let count = t.names.len()
+    for i in 0..count {
+        let at = (next + i) % count
+        if t.names[at].view_of().eq(name) { return at }
+    }
+    count
+}
+
+priv fn not_rows(suggest: str) -> Problem {
+    Problem { code: "not_rows", message: "the JSON isn't a list of objects with one object for each row", suggest: if suggest != "" { suggest.clone() } else { "write rows such as [{\"day\": 1, \"sales\": 20}], or from pandas with `to_json(path, orient=\"records\")`" } }
+}
+
+priv fn broken_rows(data: [u8], at: u64) -> Problem {
+    let end = std.num.min(at, data.len())
+    let line: u64 = 1
+    for b in data[0..end] { if b == '\n' { line += 1 } }
+    let rest = data[end..data.len()]
+    for word in ["NaN", "Infinity", "-Infinity"] {
+        if rest.starts_with(std.bytes.of_str(word)) { return Problem { suggest: "write null for a missing number", ..unreadable(line, "$word isn't JSON") } }
+    }
+    unreadable(line, if end == data.len() { "the JSON ends too early" } else { "this isn't valid JSON" })
+}

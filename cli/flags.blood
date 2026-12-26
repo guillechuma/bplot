@@ -4,7 +4,7 @@ namespace bplot_cli
 /// The same for `draw` and `show`.
 @derive(cli.Command)
 pub struct PlotArgs {
-    @cli.Command(positional: true, value_name: "FILE", help: "A CSV, TSV, Parquet or Arrow file, with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
+    @cli.Command(positional: true, value_name: "FILE", help: "A CSV, TSV, JSON, Parquet or Arrow file, with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
     pub file: str
     @cli.Command(value_name: "SQL", help: "SELECT that makes the rows to plot. The file is the table `data`") pub query: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column for the x axis") pub x: Option<str>
@@ -59,12 +59,12 @@ fn PlotArgs.to_spec(p: PlotArgs) -> bplot.Spec fails { bplot.Problems } {
 /// Fails if a flag that describes data was given for a spec, which already says those things.
 fn PlotArgs.only_for_data(p: PlotArgs) fails { bplot.Problems } {
     let file = if p.file == "-" { "plot.json" } else { p.file.clone() }
-    let wrong = [bplot.Problem { code: "needs_data", at: f.name.clone(), message: "this flag is for CSV and TSV files, and `${p.file}` is a spec", suggest: "bplot edit $file '${f.place}=...' -w" } for f in p.flags() if f.json is .Some(_)]
+    let wrong = [bplot.Problem { code: "needs_data", at: f.name.clone(), message: "this flag is for data files, and `${p.file}` is a spec", suggest: "bplot edit $file '${f.place}=...' -w" } for f in p.flags() if f.json is .Some(_)]
     if wrong.len() > 0 { fail bplot.Problems { list: wrong } }
 }
 
 /// The problems of a plot from flags, with the names of the flags instead of places in a spec that nobody wrote.
-fn PlotArgs.in_flags(p: PlotArgs, list: Vec<bplot.Problem>) -> bplot.Problems {
+fn PlotArgs.in_flags(p: PlotArgs, list: Vec<bplot.Problem>) -> bplot.Problems needs { std.sys.Fs } {
     if is_spec(p.file) { return bplot.Problems { list: list.clone() } }
     let out: Vec<bplot.Problem> = []
     for problem in list {
