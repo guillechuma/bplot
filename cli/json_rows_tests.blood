@@ -19,6 +19,15 @@ test "JSON rows can be drawn, described, piped and named in a spec, and specs st
         assert bplot_with(["describe", "s.json"])?.1.contains(r#""rows":2"#)
         std.sys.Stdio.Capture.feed_text(ROWS)
         assert bplot_with(["describe", "-", "--query", "SELECT city FROM data WHERE n > 3"])?.1.contains("Lima")
+        for command in ["check d.json", "edit d.json labels.title=x"] {
+            let args: Vec<str> = [word.clone() for word in command.split(" ")]
+            let (code, out) = bplot_with(args)?
+            assert code == 1 && out.contains("holds data, not a spec") && out.contains("bplot draw d.json --x")
+        }
+        std.sys.Fs.write("api.json", std.bytes.of_str(r#"{"page":1,"results":[{"a":1}]}"#))?
+        assert bplot_with(["describe", "api.json"])?.1.contains("]' api.json > rows.json")
+        std.sys.Fs.write("z.json", std.compress.gzip.compress(std.bytes.of_str(ROWS)))?
+        assert bplot_with(["describe", "z.json"])?.1.contains(r#""rows":2"#)
         // Data isn't written over by a spec.
         assert bplot_with(["draw", "d.csv", "--x", "day", "--y", "n", "--save-spec", "d.json"])?.1.contains("not_a_spec")
         assert std.sys.Fs.read_text("d.json")? == ROWS

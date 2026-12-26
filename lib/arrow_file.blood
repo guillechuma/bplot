@@ -106,7 +106,7 @@ priv fn Table.arrow_cells(mut t: Table, column: arrow.Array, kind: Kind) -> Vec<
 
 priv fn arrow_problem(why: arrow.Error) -> Problem {
     match why {
-        .UnsupportedType => Problem { code: "unsupported_file", message: "the Arrow file has a type of column that bplot can't read", suggest: "save it as Parquet, or from Polars with `write_ipc(path, compat_level=pl.CompatLevel.oldest())`" }
+        .UnsupportedType => Problem { code: "unsupported_file", message: "the Arrow file has a type of column that bplot can't read, such as text views, maps or half-size numbers", suggest: "leave that column out or save the file as Parquet. From Polars, use `write_ipc(path, compat_level=pl.CompatLevel.oldest())`" }
         .UnsupportedCompression => Problem { code: "unsupported_file", message: "the Arrow file is compressed in a way that bplot can't read", suggest: "save it with zstd, lz4 or no compression" }
         .SizeLimit => too_large()
         _ => Problem { code: "damaged_file", message: "the Arrow file is damaged or incomplete", suggest: "copy or save it again" }

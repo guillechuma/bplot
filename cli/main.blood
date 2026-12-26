@@ -155,7 +155,7 @@ priv fn execute(args: Bplot, json: bool, terminal: Terminal) -> str needs { std.
         .Show(s) => show(s, terminal)?
         .View { spec, .. } => view(spec, json)?
         .Edit { spec, changes, write, .. } => {
-            let text = edited(std.text.from_utf8_lossy(read(spec)?), changes)?
+            let text = edited(std.text.from_utf8_lossy(spec_bytes(spec)?), changes)?
             if !write || spec == "-" { return text }
             save(spec, std.bytes.of_str("$text\n"), "SPEC")?
             if json { "{\"ok\":true,\"output\":${std.json.encode(spec)}}" } else { "wrote $spec" }
@@ -308,10 +308,13 @@ priv fn checked(sql: str) -> str fails { bplot.Problems } {
     sql.clone()
 }
 
+/// Whether bytes are rows, or something that only data can be: compressed, or in UTF-16.
+priv fn is_data(bytes: [u8]) -> bool { bplot.is_json_rows(bytes) || bytes.starts_with(b"\x1F\x8B") || bytes.starts_with(b"\xFF\xFE") || bytes.starts_with(b"\xFE\xFF") }
+
 /// Whether a file to plot is a spec. A `.json` file with rows is data.
 priv fn is_spec(file: str) -> bool needs { std.sys.Fs } {
     if file == "-" { return true }
-    file.ends_with(".json") && !(try { bplot.is_json_rows(std.sys.Fs.read(file)?) } catch { _ => false })
+    file.ends_with(".json") && !(try { is_data(std.sys.Fs.read(file)?) } catch { _ => false })
 }
 
 /// The spec with its theme file read, if it names one.
@@ -337,9 +340,19 @@ priv fn save(path: str, bytes: Vec<u8>, at: str) needs { std.sys.Fs } fails { bp
     }
 }
 
+/// The contents of a spec's file. Data gets an answer that says how to plot it.
+priv fn spec_bytes(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+    let bytes = read(path)?
+    if is_data(bytes) {
+        let file = if path == "-" { "data.json" } else { path }
+        fail only(bplot.Problem { code: "not_a_spec", at: "SPEC", message: "${if path == "-" { "standard input" } else { "`$path`" }} holds data, not a spec", suggest: "bplot draw $file --x COLUMN --y COLUMN -o plot.png" })
+    }
+    move bytes
+}
+
 /// A spec and the folder it is in, because its data path is relative to that folder.
 priv fn load_spec(path: str) -> (bplot.Spec, str) needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
-    let text = std.text.from_utf8_lossy(read(path)?)
+    let text = std.text.from_utf8_lossy(spec_bytes(path)?)
     let folder_end = if path.contains("/") { (path.rfind("/") ?? 0) + 1 } else { 0 }
     (bplot.Spec.parse(text)?, path[0..folder_end].clone())
 }
@@ -387,7 +400,7 @@ priv fn load_table(path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.
     let data = unpacked(move raw, path)?
     if not_text(data, path) is .Some(p) { fail only(p) }
     let table = try { if bplot.is_parquet(data) { bplot.Table.from_parquet(data)? } else if bplot.is_arrow(data) { bplot.Table.from_arrow(data)? } else if bplot.is_json(data) { bplot.Table.from_json(move data)? } else { bplot.Table.parse(move data)? } } catch {
-        p => fail only(bplot.Problem { code: p.code.clone(), at: path.clone(), message: p.message.clone(), suggest: p.suggest.clone() })
+        p => fail only(bplot.Problem { code: p.code.clone(), at: path.clone(), message: p.message.clone(), suggest: if path != "-" && !packed { p.suggest.replace(" data.json ", " $path ") } else { p.suggest.clone() } })
     }
     // The command can be copied with the file's own name in it, unless the file has to be unpacked first.
     if path != "-" && !packed { for i in 0..table.notes.len() { if table.notes[i].code == "not_utf8" { table.notes[i].suggest = table.notes[i].suggest.replace("data.csv", path) } } }

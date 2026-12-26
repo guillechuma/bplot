@@ -2,22 +2,37 @@
 /// are in the file, as those of a CSV file do.
 namespace bplot
 
-/// Whether `data` starts like JSON with rows. A CSV file whose first name starts with a brace or bracket doesn't.
+/// Whether `data` starts like JSON. A CSV file whose first name starts with a brace or bracket doesn't.
 pub fn is_json(data: [u8]) -> bool {
     let (first, next) = first_marks(data)
-    (first == '{' && (next == '"' || next == '}')) || (first == '[' && (next == '{' || next == '[' || next == ']'))
+    if first == '{' { return next == '"' || next == '}' }
+    if first != '[' { return false }
+    if next == '{' || next == '[' || next == ']' { return true }
+    // A list of numbers or words looks like the first line of a CSV file until it ends.
+    let p = std.json.Pull.new(data[csv.bom_len(data)..data.len()])
+    try { p.skip_value()?; p.at_end() } catch { std.json.Bad { .. } => false }
 }
 
-/// Whether a `.json` file is data and not a spec, which is a single object.
+/// Keys that only a spec has beside each other. One is enough to tell a spec from a single row.
+priv const SPEC_KEYS: [str; 8] = ["data", "aes", "layers", "plots", "labels", "facet", "scales", "layout"]
+
+/// Whether a `.json` file is data and not a spec, which is a single object with some of the keys of one.
 pub fn is_json_rows(data: [u8]) -> bool {
     if !is_json(data) { return false }
-    if first_marks(data).0 == '[' { return true }
+    let (first, next) = first_marks(data)
+    if first == '[' { return true }
+    if next == '}' { return false }
     let p = std.json.Pull.new(data[csv.bom_len(data)..data.len()])
+    let spec = false
+    let key: std.bytes.Bytes = std.bytes.Bytes.new()
     try {
-        let _ = p.next_doc()?
-        p.skip_value()?
-        p.next_doc()? is .Some(_)
-    } catch { std.json.Bad { .. } => false }
+        p.enter_object()?
+        while p.next_field_key_bytes(mut key)? is .Some(name) {
+            for known in SPEC_KEYS { if name.eq(std.bytes.of_str(known)) { spec = true } }
+            p.skip_value()?
+        }
+        !spec || p.next_doc()? is .Some(_)
+    } catch { std.json.Bad { .. } => !spec }
 }
 
 /// The first two bytes that aren't space.
@@ -39,6 +54,8 @@ priv struct JsonRows {
     /// Whether a column has lists or objects in it.
     nested: Vec<bool>
     rows: u64
+    /// The first name that has a list of objects.
+    inner: str
     /// Texts with escapes, such as `\n`, as they are read. They go after the file's own bytes.
     decoded: Vec<u8>
     /// Where the JSON starts and the file ends.
@@ -47,7 +64,7 @@ priv struct JsonRows {
 }
 
 pub fn Table.from_json(move data: Vec<u8>) -> Table fails { Problem } {
-    let found = JsonRows { names: [], columns: [], nested: [], rows: 0, decoded: [], start: csv.bom_len(data), end: data.len() }
+    let found = JsonRows { names: [], columns: [], nested: [], rows: 0, inner: "", decoded: [], start: csv.bom_len(data), end: data.len() }
     try { found.read(data[found.start..data.len()])? } catch {
         std.json.Bad { at, .. } => fail broken_rows(data, found.start + at)
         Problem { code, message, suggest, .. } => fail Problem { code, message, suggest }
@@ -57,7 +74,7 @@ pub fn Table.from_json(move data: Vec<u8>) -> Table fails { Problem } {
     let lists = [std.text.from_utf8_lossy(found.names[at]) for at in 0..found.names.len() if found.nested[at]]
     // One object with everything inside it is how many web APIs answer.
     if kept.len() == 0 || (found.rows == 1 && lists.len() > 0 && first_marks(data).0 == '{') {
-        fail not_rows(if lists.len() > 0 { "jq '.[\"${lists[0]}\"]' data.json > rows.json" } else { "" })
+        fail not_rows(if found.inner != "" { "jq '.[\"${found.inner}\"]' data.json > rows.json" } else { "" })
     }
     let table = typed_table([std.text.from_utf8_lossy(found.names[at]) for at in kept])?
     data.push_bytes(found.decoded)
@@ -101,7 +118,13 @@ priv fn JsonRows.add_row(mut t: JsonRows, mut p: std.json.Pull, mut key: std.byt
         next = at + 1
         let cell = match p.peek_kind()? {
             .Null => { p.read_null()?; NO_CELL }
-            .Array | .Object => { p.skip_value()?; t.nested[at] = true; NO_CELL }
+            .Array | .Object => {
+                let inside = first_marks(p.read_raw()?)
+                // The name becomes part of a command, so it has to be a plain word.
+                if t.inner == "" && inside.0 == '[' && inside.1 == '{' && is_plain(t.names[at]) { t.inner = std.text.from_utf8_lossy(t.names[at]) }
+                t.nested[at] = true
+                NO_CELL
+            }
             .Str => {
                 text.clear()
                 let long = p.read_str_bytes(mut text)?.len()
@@ -124,7 +147,8 @@ priv fn JsonRows.add_row(mut t: JsonRows, mut p: std.json.Pull, mut key: std.byt
         t.columns[at].push(cell)
     }
     t.rows += 1
-    if t.rows * std.num.max(t.names.len(), 1) > MOST_CELLS { fail too_large() }
+    // When every row has other names, a small file would need a huge table.
+    if t.rows * std.num.max(t.names.len(), 1) > std.num.min(MOST_CELLS, (1 << 24) + 4 * t.end) { fail too_large() }
 }
 
 priv fn JsonRows.cell(t: JsonRows, start: u64, long: u64) -> CellSpan { packed_span(csv.FieldSpan { start, end: start + long, quoting: .Plain }) }
@@ -139,6 +163,11 @@ priv fn JsonRows.place_of(t: JsonRows, name: [u8], next: u64) -> u64 {
     count
 }
 
+priv fn is_plain(name: [u8]) -> bool {
+    for b in name { if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-') { return false } }
+    name.len() > 0
+}
+
 priv fn not_rows(suggest: str) -> Problem {
     Problem { code: "not_rows", message: "the JSON isn't a list of objects with one object for each row", suggest: if suggest != "" { suggest.clone() } else { "write rows such as [{\"day\": 1, \"sales\": 20}], or from pandas with `to_json(path, orient=\"records\")`" } }
 }
@@ -147,6 +176,7 @@ priv fn broken_rows(data: [u8], at: u64) -> Problem {
     let end = std.num.min(at, data.len())
     let line: u64 = 1
     for b in data[0..end] { if b == '\n' { line += 1 } }
+    if !std.bytes.is_valid_utf8(data) { return Problem { suggest: "iconv -f WINDOWS-1252 -t UTF-8 data.json > utf8.json", ..unreadable(line, "the JSON isn't in UTF-8") } }
     let rest = data[end..data.len()]
     for word in ["NaN", "Infinity", "-Infinity"] {
         if rest.starts_with(std.bytes.of_str(word)) { return Problem { suggest: "write null for a missing number", ..unreadable(line, "$word isn't JSON") } }
