@@ -4,7 +4,7 @@ namespace bplot_cli
 /// The same for `draw` and `show`.
 @derive(cli.Command)
 pub struct PlotArgs {
-    @cli.Command(positional: true, value_name: "FILE", help: "A CSV or TSV file, also as .gz, with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
+    @cli.Command(positional: true, value_name: "FILE", help: "A CSV, TSV, Parquet or Arrow file, with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
     pub file: str
     @cli.Command(value_name: "SQL", help: "SELECT that makes the rows to plot. The file is the table `data`") pub query: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column for the x axis") pub x: Option<str>

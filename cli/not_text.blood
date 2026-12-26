@@ -1,4 +1,4 @@
-/// Telling files that aren't text from CSV files, so that nobody gets a plot of an Excel file's bytes.
+/// Telling files that bplot can't read from CSV files, so that nobody gets a plot of an Excel file's bytes.
 namespace bplot_cli
 
 /// What is wrong with `data` if it isn't text that can be read. The first bytes tell, because names can be wrong
@@ -9,12 +9,12 @@ priv fn not_text(data: [u8], path: str) -> Option<bplot.Problem> {
         if holds(data, "xl/workbook") { ("an Excel workbook", from_sheet(path)) } else if holds(data, "opendocument.spreadsheet") { ("an OpenDocument spreadsheet", from_sheet(path)) } else { ("a zip archive", "unpack it, and use the CSV file inside") }
     } else if data.starts_with(b"\xD0\xCF\x11\xE0") {
         ("an old Excel or Office file", from_sheet(path))
-    } else if data.starts_with(b"PAR1") {
-        ("a Parquet file", "save it as CSV first, for example with DuckDB: COPY (FROM 'data.parquet') TO 'data.csv'")
+    } else if bplot.is_parquet(data) || bplot.is_arrow(data) { return .None } else if data.starts_with(b"FEA1") {
+        ("an old Feather file", "save it as Parquet, or as Feather version 2")
     } else if data.starts_with(b"\xFF\xFE") || data.starts_with(b"\xFE\xFF") {
         ("text in UTF-16, and bplot reads UTF-8", "iconv -f UTF-16 -t UTF-8 ${if path == "-" { "data.csv" } else { path }} > utf8.csv")
     } else if holds(data[0..std.bytes.find_byte(data, 0, data.len(), '\n')], "\0") {
-        ("not a text file", "use a CSV or TSV file")
+        ("not a text file", "use a CSV, TSV, Parquet or Arrow file")
     } else { return .None }
     .Some(bplot.Problem { code: "not_text", at: path.clone(), message: "$file is $what", suggest })
 }

@@ -2,7 +2,7 @@
 
 # bplot guide
 
-bplot turns a CSV or TSV file and a small JSON spec into a PNG, SVG, PDF or web page.
+bplot turns a data file and a small JSON spec into a PNG, SVG, PDF or web page.
 
 This page is also `bplot guide quick`. To try it, put your own file and columns in place of the sample
 sales data, which is in bplot's repository:
@@ -19,9 +19,9 @@ check the result. See `keys` for valid options and `recipes` for examples.
 
 ## Writing a spec by hand
 
-1. `bplot describe data.csv` lists the columns, what they seem to mean, and their values. Files compressed with
-   gzip, such as `data.csv.gz`, work everywhere a CSV or TSV file does.
-   Save Excel and Parquet files as CSV first. The error for one says how. If a warning says `not_utf8`, run the
+1. `bplot describe data.csv` lists the columns, what they seem to mean, and their values. It reads
+   CSV, TSV, Parquet and Arrow (Feather) files, also compressed with gzip, such as `data.csv.gz`.
+   Save Excel files as CSV first. The error for one says how. If a warning says `not_utf8`, run the
    command in it and use the new file, or letters such as é and ñ are missing from the plot.
 2. Write `plot.json`:
 

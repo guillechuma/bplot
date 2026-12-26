@@ -32,7 +32,7 @@ test "files that aren't text are named, not read as garbage" {
     let sheet = b"PK\x03\x04\x14\x00[Content_Types].xml\nPK xl/workbook.xml PK"
     assert is_called(sheet, "an Excel workbook") && is_called(b"\xD0\xCF\x11\xE0\xA1\xB1", "an old Excel")
     assert is_called(b"PK\x03\x04 mimetypeapplication/vnd.oasis.opendocument.spreadsheet", "an OpenDocument spreadsheet")
-    assert is_called(b"PK\x03\x04 d.csv", "a zip archive") && is_called(b"PAR1\x15", "a Parquet file")
+    assert is_called(b"PK\x03\x04 d.csv", "a zip archive") && is_called(b"FEA1\x00", "an old Feather file")
     assert is_called(b"\xFF\xFEa\x00,\x00b\x00\n\x00", "UTF-16") && is_called(b"a\x00b\n1\n", "not a text file")
     // Text with a byte order mark, an empty file and names that only look alike are fine.
     assert not_text(b"\xEF\xBB\xBFa,b\n1,2\n", "d.csv") is .None && not_text(b"", "d.csv") is .None

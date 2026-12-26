@@ -3,7 +3,7 @@ namespace bplot_cli
 
 priv const VERSION: str = "0.1.0"
 
-/// Draw good-looking plots from a CSV file and a short JSON spec.
+/// Draw good-looking plots from a data file and a short JSON spec.
 @derive(cli.Command)
 @cli.Command(name: "bplot", after_help: """
 Agents: run `bplot guide quick` first.
@@ -22,7 +22,7 @@ Output is text in a terminal, and JSON when piped or with --json.
 pub enum Bplot {
     /// List a data file's columns, what they mean, and their values.
     Describe {
-        @cli.Command(positional: true, value_name: "FILE", help: "CSV or TSV file, also as .gz, - for standard input, or a JSON spec to see what its query returns") file: str
+        @cli.Command(positional: true, value_name: "FILE", help: "CSV, TSV, Parquet or Arrow file, - for standard input, or a JSON spec to see what its query returns") file: str
         @cli.Command(value_name: "SQL", help: "Describe what this SELECT returns. The file is the table `data`") query: Option<str>
         @cli.Command(value_name: "N", help: "Also show the first N rows", default: "0") rows: u64
         @cli.Command(help: "Print JSON") json: bool
@@ -90,14 +90,14 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
 
 /// What `bplot` alone prints. It has to be enough for someone who has never seen the program.
 priv const FIRST_PAGE: str = """
-bplot draws good-looking plots from a CSV or TSV file, as PNG, SVG, PDF or a web page.
+bplot draws good-looking plots from a CSV, TSV, Parquet or Arrow file, as PNG, SVG, PDF or a web page.
 
   bplot guide quick        first plot, editing and saving a spec. Agents: read this first
   bplot guide              full guide
   bplot guide themes       backgrounds and color palettes, and what each is for
   bplot guide recipes      complete specs to copy: bars, lines, heatmaps, error bars, schedules and more
   bplot describe FILE      a file's columns, what they mean, and their values
-  bplot draw FILE ...      draw a plot from a JSON spec, or from a CSV file and flags
+  bplot draw FILE ...      draw a plot from a JSON spec, or from a data file and flags
   bplot show FILE ...      show a plot in the terminal, with the same flags
   bplot check SPEC         find every mistake in a spec without drawing it
   bplot edit SPEC ...      change parts of a spec
@@ -382,7 +382,7 @@ priv fn load_table(path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.
     let packed = std.bytes.starts_with(raw, b"\x1F\x8B")
     let data = unpacked(move raw, path)?
     if not_text(data, path) is .Some(p) { fail only(p) }
-    let table = try { bplot.Table.parse(move data)? } catch {
+    let table = try { if bplot.is_parquet(data) { bplot.Table.from_parquet(data)? } else if bplot.is_arrow(data) { bplot.Table.from_arrow(data)? } else { bplot.Table.parse(move data)? } } catch {
         p => fail only(bplot.Problem { code: p.code.clone(), at: path.clone(), message: p.message.clone(), suggest: p.suggest.clone() })
     }
     // The command can be copied with the file's own name in it, unless the file has to be unpacked first.

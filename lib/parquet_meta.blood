@@ -1,0 +1,237 @@
+/// What a Parquet file says about itself: its columns, and where their values are.
+namespace bplot
+
+/// The numbers that Parquet gives to the ways of storing a value.
+const STORED_BOOL: u64 = 0
+const STORED_INT96: u64 = 3
+const STORED_BYTES: u64 = 6
+const STORED_FIXED: u64 = 7
+
+/// A column whose values fit in cells.
+struct ParquetColumn {
+    name: str
+    /// Its place among the parts of each group of rows.
+    part: u64
+    stored: u64
+    /// Bytes for each value, or 0 when they differ.
+    wide: u64
+    /// Whether values can be missing.
+    optional: bool
+    kind: Kind
+    zoned: bool
+}
+
+@derive(Copy)
+struct ParquetPart { codec: u64, start: u64, size: u64, values: u64 }
+
+struct ParquetGroup { rows: u64, parts: Vec<ParquetPart> }
+
+struct ParquetFile { columns: Vec<ParquetColumn>, left_out: Vec<str>, groups: Vec<ParquetGroup> }
+
+/// An entry of the schema, which lists a tree of columns with parents first.
+priv struct Entry {
+    name: str = ""
+    stored: u64 = 0
+    long: u64 = 0
+    repeats: u64 = 0
+    children: u64 = 0
+    /// The older way of saying what the values are.
+    converted: Option<u64> = .None
+    scale: i64 = 0
+    kind: Option<Kind> = .None
+    zoned: bool = false
+}
+
+/// Reads the end of the file, which describes the rest.
+fn parquet_file(data: [u8]) -> ParquetFile fails { Problem } {
+    let n = data.len()
+    if n >= 12 && data[n - 4..n].eq(b"PARE") { fail Problem { code: "unsupported_file", message: "the Parquet file is encrypted", suggest: "save it without encryption" } }
+    if n < 12 || !data[n - 4..n].eq(b"PAR1") { fail damaged() }
+    let size = data[n - 8].to_u64() | data[n - 7].to_u64() << 8 | data[n - 6].to_u64() << 16 | data[n - 5].to_u64() << 24
+    if size > n - 12 { fail damaged() }
+    let about = data[n - 8 - size..n - 8]
+    let r = Thrift { at: 0 }
+    let entries: Vec<Entry> = []
+    let groups: Vec<ParquetGroup> = []
+    let spans: Vec<(str, i64)> = []
+    let last: i64 = 0
+    while r.key(about, last)? is .Some(k) {
+        last = k.id
+        if k.id == 2 && k.kind == 9 {
+            let (count, _) = r.list(about)?
+            for _ in 0..count { entries.push(read_entry(mut r, about)?) }
+        } else if k.id == 4 && k.kind == 9 {
+            let (count, _) = r.list(about)?
+            for _ in 0..count { groups.push(read_group(mut r, about)?) }
+        } else if k.id == 5 && k.kind == 9 {
+            let (count, _) = r.list(about)?
+            for _ in 0..count { if read_note(mut r, about)? is .Some(schema) { spans = durations(schema) } }
+        } else { r.skip(about, k.kind)? }
+    }
+    let out = ParquetFile { columns: [], left_out: [], groups: move groups }
+    if entries.len() == 0 { fail damaged() }
+    let part: u64 = 0
+    let i: u64 = 1
+    while i < entries.len() {
+        let e = entries[i]
+        let kind: Kind = if e.children > 0 || e.repeats == 2 { .Other } else { kind_of(e) }
+        if kind == .Whole { for (name, parts) in spans { if name == e.name { kind = .Clock { parts } } } }
+        if kind == .Other { out.left_out.push(e.name.clone()) } else {
+            let wide: u64 = match e.stored { 1 | 4 => 4, 2 | 5 => 8, 3 => 12, 7 => e.long, _ => 0 }
+            if e.stored == STORED_FIXED && (wide == 0 || wide > 64) { fail damaged() }
+            out.columns.push(ParquetColumn { name: e.name.clone(), part, stored: e.stored, wide, optional: e.repeats == 1, kind, zoned: e.zoned })
+        }
+        // Passes over what is inside a column, counting the parts that hold its values.
+        let open: u64 = 1
+        while open > 0 {
+            if i >= entries.len() { fail damaged() }
+            open = open - 1 + entries[i].children
+            if entries[i].children == 0 { part += 1 }
+            i += 1
+        }
+    }
+    for g in out.groups { if g.parts.len() != part { fail damaged() } }
+    out
+}
+
+/// The Arrow schema that pandas and others save with a file, out of its notes, which are pairs of texts.
+priv fn read_note(mut r: Thrift, data: [u8]) -> Option<str> fails { Problem } {
+    let (key, value): (str, str) = ("", "")
+    let last: i64 = 0
+    while r.key(data, last)? is .Some(k) {
+        last = k.id
+        if k.id == 1 && k.kind == 8 { key = std.text.from_utf8_lossy(r.bytes(data)?) } else if k.id == 2 && k.kind == 8 { value = std.text.from_utf8_lossy(r.bytes(data)?) } else { r.skip(data, k.kind)? }
+    }
+    if key == "ARROW:schema" { .Some(value) } else { .None }
+}
+
+/// The columns that say how long something took. Parquet has no type for them, so without the Arrow schema they
+/// are large whole numbers.
+priv fn durations(schema: str) -> Vec<(str, i64)> {
+    let bytes = std.enc.base64_decode_vec(schema, .Standard) catch { _ => return [] }
+    let stream = arrow.StreamReader.new(bytes) catch { _ => return [] }
+    let out: Vec<(str, i64)> = []
+    for f in stream.schema().fields { if f.data_type is .Duration { unit } { out.push((f.name.clone(), unit_parts(unit))) } }
+    out
+}
+
+priv fn read_entry(mut r: Thrift, data: [u8]) -> Entry fails { Problem } {
+    let e = Entry {}
+    let last: i64 = 0
+    while r.key(data, last)? is .Some(k) {
+        last = k.id
+        match k.id {
+            1 => { e.stored = r.size(data)? }
+            2 => { e.long = r.size(data)? }
+            3 => { e.repeats = r.size(data)? }
+            4 => { e.name = std.text.from_utf8_lossy(r.bytes(data)?) }
+            5 => { e.children = std.num.min(r.size(data)?, data.len()) }
+            6 => { e.converted = .Some(r.size(data)?) }
+            7 => { e.scale = r.whole(data)? }
+            10 => { if k.kind == 12 { read_meaning(mut r, data, mut e)? } else { r.skip(data, k.kind)? } }
+            _ => r.skip(data, k.kind)?
+        }
+    }
+    e
+}
+
+/// What the values mean, which is a struct with one field.
+priv fn read_meaning(mut r: Thrift, data: [u8], mut e: Entry) fails { Problem } {
+    let last: i64 = 0
+    while r.key(data, last)? is .Some(k) {
+        last = k.id
+        if k.kind != 12 { r.skip(data, k.kind)?; continue }
+        // Inside: whether times are in UTC and their unit, or the digits or sign of a number.
+        let (first, second, parts): (i64, bool, i64) = (0, true, 1)
+        let inner: i64 = 0
+        while r.key(data, inner)? is .Some(f) {
+            inner = f.id
+            if f.id == 1 && f.kind <= 2 { first = if f.kind == 1 { 1 } else { 0 } } else if f.id == 1 && f.kind == 5 { first = r.whole(data)? } else if f.id == 2 && f.kind <= 2 { second = f.kind == 1 } else if f.id == 2 && f.kind == 12 {
+                let unit: i64 = 0
+                while r.key(data, unit)? is .Some(u) {
+                    unit = u.id
+                    parts = match u.id { 1 => 1000, 2 => 1_000_000, 3 => 1_000_000_000, _ => fail damaged() }
+                    r.skip(data, u.kind)?
+                }
+            } else { r.skip(data, f.kind)? }
+        }
+        e.kind = match k.id {
+            1 | 4 | 12 => .Some(.Words)
+            5 => .Some(.Decimal { scale: first })
+            6 => .Some(.Day)
+            7 => .Some(.Clock { parts })
+            8 => { e.zoned = first == 1; .Some(.Moment { parts }) }
+            10 => .Some(if second { .Whole } else { .Natural })
+            11 => .Some(.Whole)
+            14 => .Some(.Uuid)
+            _ => .Some(.Other)
+        }
+    }
+}
+
+/// What a column's values are. One that says something that its values can't be is left out.
+priv fn kind_of(e: Entry) -> Kind {
+    let kind: Kind = e.kind ?? match e.converted {
+        .Some(0) | .Some(4) | .Some(19) => .Words
+        .Some(5) => .Decimal { scale: e.scale }
+        .Some(6) => .Day
+        .Some(7) => .Clock { parts: 1000 }
+        .Some(8) => .Clock { parts: 1_000_000 }
+        .Some(9) => .Moment { parts: 1000 }
+        .Some(10) => .Moment { parts: 1_000_000 }
+        .Some(11) | .Some(12) | .Some(13) | .Some(14) => .Natural
+        .Some(15) | .Some(16) | .Some(17) | .Some(18) => .Whole
+        .Some(_) => .Other
+        .None => match e.stored { 0 => .Bool, 1 | 2 => .Whole, 3 => .Moment { parts: 1_000_000_000 }, 4 | 5 => .Float, _ => .Other }
+    }
+    let fits = match kind {
+        .Bool => e.stored == STORED_BOOL
+        .Float => e.stored == 4 || e.stored == 5
+        .Words => e.stored == STORED_BYTES
+        .Uuid => e.stored == STORED_FIXED && e.long == 16
+        .Moment { .. } => e.stored == 2 || e.stored == STORED_INT96
+        .Decimal { .. } => e.stored == 1 || e.stored == 2 || e.stored == STORED_BYTES || e.stored == STORED_FIXED
+        .Whole | .Natural | .Day | .Clock { .. } => e.stored == 1 || e.stored == 2
+        .Other => false
+    }
+    if fits { kind } else { .Other }
+}
+
+priv fn read_group(mut r: Thrift, data: [u8]) -> ParquetGroup fails { Problem } {
+    let g = ParquetGroup { rows: 0, parts: [] }
+    let last: i64 = 0
+    while r.key(data, last)? is .Some(k) {
+        last = k.id
+        if k.id == 1 && k.kind == 9 {
+            let (count, _) = r.list(data)?
+            for _ in 0..count { g.parts.push(read_part(mut r, data)?) }
+        } else if k.id == 3 { g.rows = r.size(data)? } else { r.skip(data, k.kind)? }
+    }
+    g
+}
+
+priv fn read_part(mut r: Thrift, data: [u8]) -> ParquetPart fails { Problem } {
+    let p = ParquetPart { codec: 0, start: 0, size: 0, values: 0 }
+    let last: i64 = 0
+    while r.key(data, last)? is .Some(k) {
+        last = k.id
+        if k.id == 1 { fail Problem { code: "unsupported_file", message: "the Parquet file keeps its values in other files", suggest: "save it as one file" } }
+        if k.id != 3 || k.kind != 12 { r.skip(data, k.kind)?; continue }
+        let (values, words): (u64, u64) = (0, 0)
+        let inner: i64 = 0
+        while r.key(data, inner)? is .Some(f) {
+            inner = f.id
+            match f.id {
+                4 => { p.codec = r.size(data)? }
+                5 => { p.values = r.size(data)? }
+                7 => { p.size = r.size(data)? }
+                9 => { values = r.size(data)? }
+                11 => { words = r.size(data)? }
+                _ => r.skip(data, f.kind)?
+            }
+        }
+        // Some writers put 0 when there is no dictionary.
+        p.start = if words > 0 && words < values { words } else { values }
+    }
+    p
+}

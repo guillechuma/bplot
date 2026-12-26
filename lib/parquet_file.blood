@@ -1,0 +1,324 @@
+/// Parquet files. Blood's `parquet` package adds up and compares columns but doesn't give their values, so this
+/// reads the pages itself.
+namespace bplot
+
+/// Whether `data` starts like a Parquet file.
+pub fn is_parquet(data: [u8]) -> bool { data.starts_with(b"PAR1") || data.starts_with(b"PARE") }
+
+pub fn Table.from_parquet(data: [u8]) -> Table fails { Problem } {
+    let file = parquet_file(data)?
+    let table = typed_table([c.name.clone() for c in file.columns])?
+    for group in file.groups {
+        let from = table.rows
+        table.grow(group.rows)?
+        for at in 0..file.columns.len() {
+            let c = file.columns[at]
+            let cells = table.read_column(data, group.parts[c.part], c, group.rows)?
+            table.fill(at, from, cells)
+        }
+    }
+    table.finish_typed([c.kind for c in file.columns], [c.zoned for c in file.columns], file.left_out)
+    table
+}
+
+/// What comes before each page.
+priv struct PageHead {
+    kind: u64 = 99
+    unpacked: u64 = 0
+    packed: u64 = 0
+    values: u64 = 0
+    encoding: u64 = 0
+    levels: u64 = 3
+    /// Bytes of levels before the values. Only newer pages say.
+    level_bytes: u64 = 0
+    is_packed: bool = true
+}
+
+priv fn read_head(mut r: Thrift, data: [u8]) -> PageHead fails { Problem } {
+    let h = PageHead {}
+    let last: i64 = 0
+    while r.key(data, last)? is .Some(k) {
+        last = k.id
+        if k.id == 1 { h.kind = r.size(data)? } else if k.id == 2 { h.unpacked = r.size(data)? } else if k.id == 3 { h.packed = r.size(data)? } else if k.kind == 12 && (k.id == 5 || k.id == 7 || k.id == 8) {
+            let newer = k.id == 8
+            let inner: i64 = 0
+            while r.key(data, inner)? is .Some(f) {
+                inner = f.id
+                if f.id == 1 { h.values = r.size(data)? } else if f.id == (if newer { 4 } else { 2 }) { h.encoding = r.size(data)? } else if f.id == 3 && k.id == 5 { h.levels = r.size(data)? } else if newer && f.id == 5 { h.level_bytes = r.size(data)? } else if newer && f.id == 7 && f.kind <= 2 { h.is_packed = f.kind == 1 } else { r.skip(data, f.kind)? }
+            }
+        } else { r.skip(data, k.kind)? }
+    }
+    h
+}
+
+/// Reads one column of a group of rows, page by page.
+priv fn Table.read_column(mut t: Table, data: [u8], part: ParquetPart, c: ParquetColumn, rows: u64) -> Vec<CellSpan> fails { Problem } {
+    if part.values != rows || part.start > data.len() || part.size > data.len() - part.start { fail damaged() }
+    let data = data[part.start..part.start + part.size]
+    let r = Thrift { at: 0 }
+    let words: Vec<CellSpan> = []
+    let out: Vec<CellSpan> = []
+    out.reserve(rows)
+    while out.len() < rows {
+        let head = read_head(mut r, data)?
+        if head.packed > data.len() - r.at || head.unpacked > MOST_BYTES { fail damaged() }
+        let body = data[r.at..r.at + head.packed]
+        r.at += head.packed
+        match head.kind {
+            0 => {
+                let page = unpack(body, part.codec, head.unpacked)?
+                if head.values > rows - out.len() { fail damaged() }
+                let (from, known): (u64, Vec<bool>) = (0, [])
+                if c.optional {
+                    if head.levels != 3 { fail unsupported("an old way of marking missing values") }
+                    let long = little(page, 0, 4)?
+                    if long > page.len() - 4 { fail damaged() }
+                    known = [n == 1 for n in runs(page[4..4 + long], 1, head.values)?]
+                    from = 4 + long
+                }
+                t.add_page(page[from..page.len()], head.encoding, c, known, head.values, words, mut out)?
+            }
+            3 => {
+                if head.level_bytes > body.len() || head.level_bytes > head.unpacked || head.values > rows - out.len() { fail damaged() }
+                let known: Vec<bool> = if c.optional && head.level_bytes > 0 { [n == 1 for n in runs(body[0..head.level_bytes], 1, head.values)?] } else { [] }
+                let rest = body[head.level_bytes..body.len()]
+                // A page with only missing values may have nothing to unpack.
+                let page = if rest.len() == 0 { [] } else { unpack(rest, if head.is_packed { part.codec } else { 0 }, head.unpacked - head.level_bytes)? }
+                t.add_page(page, head.encoding, c, known, head.values, words, mut out)?
+            }
+            2 => {
+                if head.encoding != 0 && head.encoding != 2 { fail damaged() }
+                let page = unpack(body, part.codec, head.unpacked)?
+                words = t.plain(page, c, head.values)?
+            }
+            // Pages that only help to find others.
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Adds the values of a page to `out`. `known` tells which rows have one, and is empty when all do.
+priv fn Table.add_page(mut t: Table, page: [u8], encoding: u64, c: ParquetColumn, known: Vec<bool>, rows: u64, words: Vec<CellSpan>, mut out: Vec<CellSpan>) fails { Problem } {
+    let count = if known.is_empty() { rows } else { [k for k in known if k].len() }
+    let cells: Vec<CellSpan> = if count == 0 { [] } else {
+        match encoding {
+            0 => t.plain(page, c, count)?
+            2 | 8 => {
+                if page.len() == 0 || page[0] > 32 { fail damaged() }
+                let picked: Vec<CellSpan> = []
+                for n in runs(page[1..page.len()], page[0].to_u64(), count)? {
+                    if n >= words.len() { fail damaged() }
+                    picked.push(words[n])
+                }
+                move picked
+            }
+            3 => {
+                if c.stored != STORED_BOOL { fail damaged() }
+                let long = little(page, 0, 4)?
+                if long > page.len() - 4 { fail damaged() }
+                let yes = t.keep(b"true")?
+                let no = t.keep(b"false")?
+                [if n == 1 { yes } else { no } for n in runs(page[4..4 + long], 1, count)?]
+            }
+            5 => {
+                if c.stored != 1 && c.stored != 2 { fail damaged() }
+                let (numbers, _) = deltas(page, 0, count)?
+                let cells: Vec<CellSpan> = []
+                for n in numbers {
+                    let low_first: Vec<u8> = [(n >> (i * 8).to_i64() & 255).to_u8() for i in 0..c.wide]
+                    cells.push(t.value(low_first, c)?)
+                }
+                move cells
+            }
+            6 => {
+                if c.stored != STORED_BYTES { fail damaged() }
+                let (sizes, at) = deltas(page, 0, count)?
+                let cells: Vec<CellSpan> = []
+                for n in sizes {
+                    if n < 0 || n.to_u64() > page.len() - at { fail damaged() }
+                    cells.push(t.value(page[at..at + n.to_u64()], c)?)
+                    at += n.to_u64()
+                }
+                move cells
+            }
+            7 => t.shared_starts(page, c, count)?
+            9 => {
+                // The first bytes of all values, then the second ones, and so on.
+                if c.wide == 0 || count > page.len() || page.len() != count * c.wide { fail damaged() }
+                let cells: Vec<CellSpan> = []
+                for i in 0..count { cells.push(t.value([page[b * count + i] for b in 0..c.wide], c)?) }
+                move cells
+            }
+            _ => fail unsupported("an encoding that bplot doesn't know")
+        }
+    }
+    if cells.len() != count { fail damaged() }
+    if known.is_empty() { out.append_copy(cells); return }
+    let next: u64 = 0
+    for k in known { if k { out.push(cells[next]); next += 1 } else { out.push(NO_CELL) } }
+}
+
+/// Values one after another.
+priv fn Table.plain(mut t: Table, page: [u8], c: ParquetColumn, count: u64) -> Vec<CellSpan> fails { Problem } {
+    let out: Vec<CellSpan> = []
+    if c.stored == STORED_BOOL {
+        if count > page.len() * 8 { fail damaged() }
+        let yes = t.keep(b"true")?
+        let no = t.keep(b"false")?
+        return [if page[i / 8] >> (i % 8).to_u8() & 1 == 1 { yes } else { no } for i in 0..count]
+    }
+    if c.wide > 0 {
+        if count > page.len() || page.len() < count * c.wide { fail damaged() }
+        out.reserve(count)
+        for i in 0..count { out.push(t.value(page[i * c.wide..(i + 1) * c.wide], c)?) }
+        return out
+    }
+    let at: u64 = 0
+    for _ in 0..count {
+        let long = little(page, at, 4)?
+        at += 4
+        if long > page.len() - at { fail damaged() }
+        out.push(t.value(page[at..at + long], c)?)
+        at += long
+    }
+    out
+}
+
+/// Texts that say how much of the one before they start with.
+priv fn Table.shared_starts(mut t: Table, page: [u8], c: ParquetColumn, count: u64) -> Vec<CellSpan> fails { Problem } {
+    let (starts, middle) = deltas(page, 0, count)?
+    let (sizes, at) = deltas(page, middle, count)?
+    let out: Vec<CellSpan> = []
+    let word: Vec<u8> = []
+    for i in 0..count {
+        if starts[i] < 0 || sizes[i] < 0 || starts[i].to_u64() > word.len() || sizes[i].to_u64() > page.len() - at { fail damaged() }
+        word.truncate(starts[i].to_u64())
+        word.push_bytes(page[at..at + sizes[i].to_u64()])
+        at += sizes[i].to_u64()
+        if c.wide > 0 && word.len() != c.wide { fail damaged() }
+        out.push(t.value(word, c)?)
+    }
+    out
+}
+
+/// Keeps one value.
+priv fn Table.value(mut t: Table, v: [u8], c: ParquetColumn) -> CellSpan fails { Problem } {
+    if c.stored == STORED_BYTES || c.stored == STORED_FIXED {
+        if c.kind is .Decimal { scale } {
+            if v.len() > 64 { fail damaged() }
+            return t.keep(std.bytes.of_str(decimal_text(v, scale)))?
+        }
+        return if c.kind == .Uuid { t.keep(std.bytes.of_str(uuid_text(v)))? } else { t.keep(v)? }
+    }
+    if c.stored == STORED_INT96 {
+        // Parts of a day, and the day counted from the year -4712.
+        let day = little(v, 8, 4)?.to_i64() - 2_440_588
+        let part = little(v, 0, 8)?
+        if part >= 86_400_000_000_000 { fail damaged() }
+        return t.keep(std.bytes.of_str(moment_text(day * 86_400 + (part / 1_000_000_000).to_i64(), (part % 1_000_000_000).to_i64(), 1_000_000_000)))?
+    }
+    t.keep(std.bytes.of_str(fixed_text(v, c.kind)))?
+}
+
+/// The number in `size` bytes from `at` on, the lowest first.
+priv fn little(data: [u8], at: u64, size: u64) -> u64 fails { Problem } {
+    if at > data.len() || data.len() - at < size { fail damaged() }
+    let n: u64 = 0
+    for i in 0..size { n = n | data[at + i].to_u64() << (i * 8) }
+    n
+}
+
+/// Small numbers of `wide` bits, as runs of one number and as groups of eight.
+priv fn runs(data: [u8], wide: u64, count: u64) -> Vec<u64> fails { Problem } {
+    let out: Vec<u64> = []
+    out.reserve(count)
+    let r = Thrift { at: 0 }
+    while out.len() < count {
+        let head = r.natural(data)?
+        let left = count - out.len()
+        if head & 1 == 0 {
+            let bytes = (wide + 7) / 8
+            let n = little(data, r.at, bytes)?
+            r.at += bytes
+            for _ in 0..std.num.min(head >> 1, left) { out.push(n) }
+            continue
+        }
+        let groups = std.num.min(head >> 1, (left + 7) / 8)
+        // The bytes of numbers after the last one that is needed can be missing.
+        let (held, bits): (u64, u64) = (0, 0)
+        for _ in 0..std.num.min(groups * 8, left) {
+            while bits < wide {
+                if r.at >= data.len() { fail damaged() }
+                held = held | data[r.at].to_u64() << bits
+                r.at += 1
+                bits += 8
+            }
+            out.push(held & (1 << wide) - 1)
+            held = held >> wide
+            bits -= wide
+        }
+    }
+    out
+}
+
+/// Numbers stored as the differences between them, from `start` on, and where they end.
+@overflow(wrap)
+priv fn deltas(data: [u8], start: u64, count: u64) -> (Vec<i64>, u64) fails { Problem } {
+    let r = Thrift { at: start }
+    let block = r.natural(data)?
+    let pieces = r.natural(data)?
+    let total = r.natural(data)?
+    let n = r.whole(data)?
+    if total != count || pieces == 0 || pieces > 1024 || block == 0 || block > 1 << 24 || block % (pieces * 8) != 0 { fail damaged() }
+    let each = block / pieces
+    let out: Vec<i64> = [n]
+    while out.len() < count {
+        let least = r.whole(data)?
+        if pieces > data.len() - r.at { fail damaged() }
+        let widths = data[r.at..r.at + pieces]
+        r.at += pieces
+        for w in widths {
+            // Pieces after the last number take no room.
+            if out.len() >= count { break }
+            let wide = w.to_u64()
+            if wide > 64 || each / 8 * wide > data.len() - r.at { fail damaged() }
+            for i in 0..std.num.min(each, count - out.len()) {
+                n = n + least + bits_at(data, r.at, i * wide, wide).to_i64()
+                out.push(n)
+            }
+            r.at += each / 8 * wide
+        }
+    }
+    (move out, r.at)
+}
+
+/// The number of `wide` bits that starts `bit` bits after the byte at `from`.
+priv fn bits_at(data: [u8], from: u64, bit: u64, wide: u64) -> u64 {
+    let n: u64 = 0
+    let done: u64 = 0
+    while done < wide {
+        let skip = (bit + done) % 8
+        let take = std.num.min(8 - skip, wide - done)
+        n = n | (data[from + (bit + done) / 8].to_u64() >> skip & (1 << take) - 1) << done
+        done += take
+    }
+    n
+}
+
+priv fn unpack(body: [u8], codec: u64, size: u64) -> Vec<u8> fails { Problem } {
+    let out = match codec {
+        0 => body.to_vec()
+        1 => snappy.decompress(body, size) catch { _ => fail damaged() }
+        2 => std.compress.gzip.decompress(body, size) catch { _ => fail damaged() }
+        6 => std.compress.zstd.decompress(body, size) catch { _ => fail damaged() }
+        7 => lz4.decompress_block(body, size) catch { _ => fail damaged() }
+        _ => fail unsupported("${if codec == 4 { "Brotli" } else if codec == 5 { "the old LZ4" } else { "unknown" }} compression")
+    }
+    if out.len() != size { fail damaged() }
+    out
+}
+
+priv fn unsupported(what: str) -> Problem {
+    Problem { code: "unsupported_file", message: "the Parquet file uses $what", suggest: "save it again, for example with DuckDB: COPY (FROM 'data.parquet') TO 'new.parquet'" }
+}

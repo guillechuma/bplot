@@ -1,0 +1,114 @@
+/// Arrow files, which are also called Feather files, and Arrow streams.
+namespace bplot
+
+/// Whether `data` starts like an Arrow file or stream.
+pub fn is_arrow(data: [u8]) -> bool { data.starts_with(b"ARROW1") || data.starts_with(b"\xFF\xFF\xFF\xFF") }
+
+/// The package's own limits are lower than those for other files.
+priv const ARROW_LIMITS: arrow.IpcReadOptions = arrow.IpcReadOptions { max_decompressed_bytes: MOST_BYTES, max_message_bytes: 1 << 28 }
+
+pub fn Table.from_arrow(data: [u8]) -> Table fails { Problem } {
+    if data.starts_with(b"ARROW1") {
+        let file = arrow.FileReader.with_options(data, ARROW_LIMITS) catch { e => fail arrow_problem(e) }
+        let columns = ArrowColumns.new(file.schema())
+        let table = typed_table(columns.names.clone())?
+        for i in 0..file.num_batches() {
+            let batch = file.read_batch(data, i) catch { e => fail arrow_problem(e) }
+            table.add_batch(batch, columns)?
+        }
+        table.finish_typed(columns.kinds, columns.zoned, columns.left_out)
+        return table
+    }
+    let stream = arrow.StreamReader.with_options(data, ARROW_LIMITS) catch { e => fail arrow_problem(e) }
+    let columns = ArrowColumns.new(stream.schema())
+    let table = typed_table(columns.names.clone())?
+    while true {
+        let next = stream.next_batch(data) catch { e => fail arrow_problem(e) }
+        if next is .Some(batch) { table.add_batch(batch, columns)? } else { break }
+    }
+    table.finish_typed(columns.kinds, columns.zoned, columns.left_out)
+    table
+}
+
+/// The columns that become part of a table.
+priv struct ArrowColumns {
+    /// Where each one is in the file.
+    places: Vec<u64>
+    names: Vec<str>
+    kinds: Vec<Kind>
+    zoned: Vec<bool>
+    left_out: Vec<str>
+}
+
+priv fn ArrowColumns.new(schema: arrow.Schema) -> ArrowColumns {
+    let out = ArrowColumns { places: [], names: [], kinds: [], zoned: [], left_out: [] }
+    for i in 0..schema.fields.len() {
+        let field = schema.fields[i]
+        let kind = arrow_kind(field.data_type)
+        if kind == .Other { out.left_out.push(field.name.clone()); continue }
+        out.places.push(i)
+        out.names.push(field.name.clone())
+        out.kinds.push(kind)
+        out.zoned.push(if field.data_type is .Timestamp { timezone: .Some(zone), .. } { zone != "UTC" } else { false })
+    }
+    out
+}
+
+priv fn arrow_kind(of: arrow.DataType) -> Kind {
+    match of {
+        .Boolean => .Bool
+        .Null | .Int8 | .Int16 | .Int32 | .Int64 => .Whole
+        .UInt8 | .UInt16 | .UInt32 | .UInt64 => .Natural
+        .Float32 | .Float64 => .Float
+        .Utf8 | .LargeUtf8 => .Words
+        .Date32 => .Day
+        .Date64 => .Moment { parts: 1000 }
+        .Time32 { unit } | .Time64 { unit } | .Duration { unit } => .Clock { parts: unit_parts(unit) }
+        .Timestamp { unit, .. } => .Moment { parts: unit_parts(unit) }
+        .Decimal128 { scale, .. } => .Decimal { scale: scale.to_i64() }
+        .Dictionary { value_type, .. } => arrow_kind(value_type.view())
+        .Binary | .LargeBinary | .FixedSizeBinary { .. } | .List { .. } | .LargeList { .. } | .FixedSizeList { .. } | .Struct { .. } => .Other
+    }
+}
+
+priv fn unit_parts(unit: arrow.TimeUnit) -> i64 {
+    match unit { .Second => 1, .Millisecond => 1000, .Microsecond => 1_000_000, .Nanosecond => 1_000_000_000 }
+}
+
+priv fn Table.add_batch(mut t: Table, batch: arrow.RecordBatch, columns: ArrowColumns) fails { Problem } {
+    let from = t.rows
+    t.grow(batch.num_rows())?
+    for at in 0..columns.places.len() {
+        let cells = t.arrow_cells(batch.column(columns.places[at]), columns.kinds[at])?
+        t.fill(at, from, cells)
+    }
+}
+
+/// Keeps the values of a column. Those of a dictionary are kept once, however often they are used.
+priv fn Table.arrow_cells(mut t: Table, column: arrow.Array, kind: Kind) -> Vec<CellSpan> fails { Problem } {
+    let out: Vec<CellSpan> = []
+    match column {
+        .Dictionary(a) => {
+            let words = t.arrow_cells(a.values(), kind)?
+            for i in 0..a.len() { out.push(if a.is_valid(i) { words[a.key_index(i)] } else { NO_CELL }) }
+        }
+        .Primitive(a) => {
+            let (bytes, wide) = (a.raw_values(), a.byte_width())
+            for i in 0..a.len() { out.push(if a.is_valid(i) { t.keep(std.bytes.of_str(fixed_text(bytes[i * wide..(i + 1) * wide], kind)))? } else { NO_CELL }) }
+        }
+        .Binary(a) => { for i in 0..a.len() { out.push(if a.is_valid(i) { t.keep(a.bytes_at(i))? } else { NO_CELL }) } }
+        .Boolean(a) => { for i in 0..a.len() { out.push(if a.is_valid(i) { t.keep(std.bytes.of_str("${a.value(i)}"))? } else { NO_CELL }) } }
+        .Null(a) => { for _ in 0..a.len() { out.push(NO_CELL) } }
+        .FixedSizeBinary(_) | .List(_) | .FixedSizeList(_) | .Struct(_) => {}
+    }
+    out
+}
+
+priv fn arrow_problem(why: arrow.Error) -> Problem {
+    match why {
+        .UnsupportedType => Problem { code: "unsupported_file", message: "the Arrow file has a type of column that bplot can't read", suggest: "save it as Parquet, or from Polars with `write_ipc(path, compat_level=pl.CompatLevel.oldest())`" }
+        .UnsupportedCompression => Problem { code: "unsupported_file", message: "the Arrow file is compressed in a way that bplot can't read", suggest: "save it with zstd, lz4 or no compression" }
+        .SizeLimit => too_large()
+        _ => Problem { code: "damaged_file", message: "the Arrow file is damaged or incomplete", suggest: "copy or save it again" }
+    }
+}

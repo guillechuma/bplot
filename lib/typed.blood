@@ -1,0 +1,209 @@
+/// Tables from files whose columns have types, such as Parquet and Arrow. Their values become the text that a CSV
+/// file would have, so that everything after reading works the same.
+namespace bplot
+
+/// What the values of a typed column are, and how they are written.
+@derive(Copy, Eq)
+enum Kind {
+    Whole
+    Natural
+    Float
+    Bool
+    Words
+    Uuid
+    /// Days since 1970.
+    Day
+    /// A date and time, in parts of a second since 1970.
+    Moment { parts: i64 }
+    /// A time of day or how long something took, in parts of a second.
+    Clock { parts: i64 }
+    /// A whole number with `scale` digits after the point.
+    Decimal { scale: i64 }
+    /// Lists, bytes and other values that don't fit in a cell.
+    Other
+}
+
+priv const DAY_PARTS: i64 = 86_400
+
+/// The most cells and bytes that a typed file can hold once it is unpacked.
+const MOST_CELLS: u64 = 1 << 29
+const MOST_BYTES: u64 = 1 << 32
+
+const NO_CELL: CellSpan = CellSpan { bits: 0 }
+
+/// Adds `more` rows of missing values.
+fn Table.grow(mut t: Table, more: u64) fails { Problem } {
+    if more > MOST_CELLS || t.fields.len() + more * t.names.len() > MOST_CELLS { fail too_large() }
+    t.fields.reserve(more * t.names.len())
+    for _ in 0..more * t.names.len() { t.fields.push(NO_CELL) }
+    t.rows += more
+}
+
+/// Keeps `text`, for one cell or for many with the same value.
+fn Table.keep(mut t: Table, text: [u8]) -> CellSpan fails { Problem } {
+    let start = t.data.len()
+    if text.len() >= 0x1000_0000 || start + text.len() > MOST_BYTES { fail too_large() }
+    t.data.push_bytes(text)
+    packed_span(csv.FieldSpan { start, end: t.data.len(), quoting: .Plain })
+}
+
+/// Fills column `at` from row `from` on.
+fn Table.fill(mut t: Table, at: u64, from: u64, cells: Vec<CellSpan>) {
+    let wide = t.names.len()
+    for i in 0..cells.len() { t.fields[(from + i) * wide + at] = cells[i] }
+}
+
+/// The last steps for a typed file. `kinds` and `zoned` go with the columns, and `left_out` has the names of the others.
+fn Table.finish_typed(mut t: Table, kinds: Vec<Kind>, zoned: Vec<bool>, left_out: Vec<str>) {
+    for at in 0..kinds.len() { if kinds[at] is .Moment { .. } { t.shorten_days(at) } }
+    t.tidy(false)
+    let far = ["`${t.names[at]}`" for at in 0..zoned.len() if zoned[at]]
+    if far.len() > 0 { t.notes.push(Problem { code: "utc_times", message: "times in ${std.text.join(far, ", ")} are in UTC, not in local time" }) }
+    if left_out.len() > 0 {
+        let names = ["`$n`" for n in left_out]
+        t.notes.push(Problem { code: "columns_left_out", message: "${std.text.join(names, ", ")} ${if names.len() == 1 { "holds" } else { "hold" }} lists, bytes or other values that don't fit in a table, so ${if names.len() == 1 { "it is" } else { "they are" }} left out" })
+    }
+}
+
+/// Dates saved as times, as pandas does, are dates again: when every time in a column is midnight, it goes.
+priv fn Table.shorten_days(mut t: Table, at: u64) {
+    let wide = t.names.len()
+    for row in 0..t.rows {
+        let cell = t.fields[row * wide + at]
+        if cell.size() > 0 && !cell.slice(t.data).ends_with(b" 00:00:00") { return }
+    }
+    for row in 0..t.rows {
+        let cell = t.fields[row * wide + at]
+        if cell.size() == 0 { continue }
+        let start = cell.start()
+        t.fields[row * wide + at] = packed_span(csv.FieldSpan { start, end: start + cell.size() - 9, quoting: .Plain })
+    }
+}
+
+fn too_large() -> Problem {
+    Problem { code: "too_much_data", message: "the file holds more than bplot can read", suggest: "make a smaller file with only the rows and columns to plot" }
+}
+
+/// The names of the columns to read, which have to differ.
+fn typed_table(move names: Vec<str>) -> Table fails { Problem } {
+    if names.len() == 0 { fail Problem { code: "empty_data", message: "the file has no columns that can be plotted" } }
+    check_names(names)?
+    Table.new(move names)
+}
+
+/// A value of 1 to 8 bytes, the lowest first, with its sign.
+priv fn whole_in(v: [u8]) -> i64 {
+    let high = std.num.max(v.len(), 1) - 1
+    let n: i64 = if v.len() > 0 && v[high] >= 128 { -1 } else { 0 }
+    for i in 0..v.len() { n = n << 8 | v[high - i].to_i64() }
+    n
+}
+
+priv fn natural_in(v: [u8]) -> u64 {
+    let n: u64 = 0
+    for i in 0..v.len() { n = n << 8 | v[v.len() - 1 - i].to_u64() }
+    n
+}
+
+/// The text of a value of fixed size, with its lowest byte first. Numbers that aren't one are missing.
+fn fixed_text(v: [u8], kind: Kind) -> str {
+    match kind {
+        .Whole => "${whole_in(v)}"
+        .Natural => "${natural_in(v)}"
+        .Float => {
+            if v.len() == 4 {
+                let x = std.f32.from_bits(natural_in(v).to_u32())
+                if x.is_nan() { "" } else { "$x" }
+            } else {
+                let x = std.f64.from_bits(natural_in(v))
+                if x.is_nan() { "" } else { "$x" }
+            }
+        }
+        .Bool => if natural_in(v) == 0 { "false" } else { "true" }
+        .Day => day_text(whole_in(v))
+        .Moment { parts } => {
+            let n = whole_in(v)
+            moment_text(n.div_floor(parts), n.rem_floor(parts), parts)
+        }
+        .Clock { parts } => clock_text(whole_in(v), parts)
+        .Decimal { scale } => {
+            let high_first: Vec<u8> = [v[v.len() - 1 - i] for i in 0..v.len()]
+            decimal_text(high_first, scale)
+        }
+        .Uuid | .Words | .Other => ""
+    }
+}
+
+/// A day counted from 1970. Days outside the years 0 to 9999 stay numbers, which no plot takes for a date.
+priv fn day_text(n: i64) -> str {
+    if n < FIRST_DAY.to_i64() || n > LAST_DAY.to_i64() { "$n" } else { std.time.format_date(std.time.civil_from_days(n)) }
+}
+
+/// `2024-03-01 14:30:00.25`, as SQLite writes times.
+fn moment_text(seconds: i64, rest: i64, parts: i64) -> str {
+    let (day, s) = (seconds.div_floor(DAY_PARTS), seconds.rem_floor(DAY_PARTS).to_u64())
+    "${day_text(day)} ${two(s / 3600)}:${two(s / 60 % 60)}:${two(s % 60)}${after_point(rest.to_u64(), parts.to_u64())}"
+}
+
+/// `1:06:28.5`. The smallest part that times are read with is a microsecond.
+priv fn clock_text(n: i64, parts: i64) -> str {
+    let far = if n < 0 { (0 - (n + 1)).to_u64() + 1 } else { n.to_u64() }
+    let per = parts.to_u64()
+    let s = far / per
+    let (rest, small): (u64, u64) = if per > 1_000_000 { (far % per / (per / 1_000_000), 1_000_000) } else { (far % per, per) }
+    "${if n < 0 { "-" } else { "" }}${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}${after_point(rest, small)}"
+}
+
+/// `rest` out of `parts`, which is a power of ten, as `.25`.
+priv fn after_point(rest: u64, parts: u64) -> str {
+    if rest == 0 { return "" }
+    let digits = "${parts + rest}"
+    let end = digits.len()
+    while digits.byte(end - 1) == '0' { end -= 1 }
+    ".${digits[1..end]}"
+}
+
+/// A whole number of any size, with its sign and its highest byte first, as a decimal number.
+fn decimal_text(value: [u8], scale: i64) -> str {
+    let minus = value.len() > 0 && value[0] >= 128
+    let left: Vec<u32> = [(if minus { 255 - b } else { b }).to_u32() for b in value]
+    if minus {
+        let i = left.len()
+        while i > 0 {
+            i -= 1
+            if left[i] < 255 { left[i] += 1; break }
+            left[i] = 0
+        }
+    }
+    // Dividing by ten again and again gives the digits, the last one first.
+    let digits: Vec<u8> = []
+    let from: u64 = 0
+    while from < left.len() {
+        if left[from] == 0 { from += 1; continue }
+        let rest: u32 = 0
+        for i in from..left.len() {
+            let n = rest * 256 + left[i]
+            left[i] = n / 10
+            rest = n % 10
+        }
+        digits.push('0' + rest.to_u8())
+    }
+    let places = std.num.clamp(scale, 0, 100).to_u64()
+    while digits.len() <= places { digits.push('0') }
+    let out: Vec<u8> = if minus { ['-'] } else { [] }
+    for i in 0..digits.len() {
+        if i == digits.len() - places { out.push('.') }
+        out.push(digits[digits.len() - 1 - i])
+    }
+    for _ in 0..std.num.clamp(0 - scale, 0, 100) { out.push('0') }
+    std.text.from_utf8_lossy(out)
+}
+
+fn uuid_text(v: [u8]) -> str {
+    let out: Vec<u8> = []
+    for i in 0..v.len() {
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push('-') }
+        for half in [v[i] >> 4, v[i] & 15] { out.push(if half < 10 { '0' + half } else { 'a' + half - 10 }) }
+    }
+    std.text.from_utf8_lossy(out)
+}

@@ -1,0 +1,92 @@
+/// The compact Thrift encoding, in which Parquet files describe themselves.
+namespace bplot
+
+/// A place in the bytes that are being read.
+struct Thrift { at: u64 }
+
+/// A field of a struct: its number and the kind of its value.
+@derive(Copy)
+struct ThriftKey { id: i64, kind: u8 }
+
+fn damaged() -> Problem { Problem { code: "damaged_file", message: "the Parquet file is damaged or incomplete", suggest: "copy or save it again" } }
+
+priv fn Thrift.byte(mut r: Thrift, data: [u8]) -> u8 fails { Problem } {
+    if r.at >= data.len() { fail damaged() }
+    r.at += 1
+    data[r.at - 1]
+}
+
+fn Thrift.natural(mut r: Thrift, data: [u8]) -> u64 fails { Problem } {
+    let n: u64 = 0
+    for i in 0..10 {
+        let b = r.byte(data)?
+        n = n | (b & 127).to_u64() << (i * 7)
+        if b < 128 { return n }
+    }
+    fail damaged()
+}
+
+fn Thrift.whole(mut r: Thrift, data: [u8]) -> i64 fails { Problem } {
+    let n = r.natural(data)?
+    let half = (n >> 1).to_i64()
+    if n & 1 == 1 { -1 - half } else { half }
+}
+
+/// A size, count or place, which can't be negative.
+fn Thrift.size(mut r: Thrift, data: [u8]) -> u64 fails { Problem } {
+    let n = r.whole(data)?
+    if n < 0 || n > 1 << 48 { fail damaged() }
+    n.to_u64()
+}
+
+fn Thrift.bytes(mut r: Thrift, data: [u8]) -> [u8] from { data } fails { Problem } {
+    let long = r.natural(data)?
+    if long > data.len() - r.at { fail damaged() }
+    r.at += long
+    data[r.at - long..r.at]
+}
+
+/// The next field after number `last`, or none at the end of the struct.
+fn Thrift.key(mut r: Thrift, data: [u8], last: i64) -> Option<ThriftKey> fails { Problem } {
+    let b = r.byte(data)?
+    if b == 0 { return .None }
+    let id = if b >> 4 == 0 { r.whole(data)? } else { last + (b >> 4).to_i64() }
+    if id < 0 || id > 32767 { fail damaged() }
+    .Some(ThriftKey { id, kind: b & 15 })
+}
+
+/// How many items a list has, and their kind.
+fn Thrift.list(mut r: Thrift, data: [u8]) -> (u64, u8) fails { Problem } {
+    let b = r.byte(data)?
+    let count = if b >> 4 == 15 { r.natural(data)? } else { (b >> 4).to_u64() }
+    // Every item takes a byte or more.
+    if count > data.len() - r.at { fail damaged() }
+    (count, b & 15)
+}
+
+/// Passes over a value that isn't needed.
+fn Thrift.skip(mut r: Thrift, data: [u8], kind: u8, depth: u64 = 0) fails { Problem } {
+    if depth > 32 { fail damaged() }
+    match kind {
+        1 | 2 => {}
+        3 => { let _ = r.byte(data)? }
+        4 | 5 | 6 => { let _ = r.natural(data)? }
+        7 => { for _ in 0..8 { let _ = r.byte(data)? } }
+        8 => { let _ = r.bytes(data)? }
+        9 | 10 => {
+            let (count, of) = r.list(data)?
+            for _ in 0..count { if of <= 2 { let _ = r.byte(data)? } else { r.skip(data, of, depth + 1)? } }
+        }
+        11 => {
+            let count = r.natural(data)?
+            if count == 0 { return }
+            let kinds = r.byte(data)?
+            for _ in 0..count { for of in [kinds >> 4, kinds & 15] { if of <= 2 { let _ = r.byte(data)? } else { r.skip(data, of, depth + 1)? } } }
+        }
+        12 => {
+            let last: i64 = 0
+            while r.key(data, last)? is .Some(k) { last = k.id; r.skip(data, k.kind, depth + 1)? }
+        }
+        _ => fail damaged()
+    }
+}

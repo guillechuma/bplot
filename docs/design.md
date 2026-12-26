@@ -62,7 +62,7 @@ Only `data`, `aes` and `layers` are required.
 
 | Key | Meaning |
 |---|---|
-| `data` | Path to a CSV or TSV file, also compressed with gzip, or `-` for standard input |
+| `data` | Path to a CSV, TSV, Parquet or Arrow file, also compressed with gzip, or `-` for standard input |
 | `query` | SQL to run on the data first. See [Joins and filters](#joins-and-filters) |
 | `fields` | What columns mean, when the guess needs correcting |
 | `aes` | Column for each channel: `x`, `y`, `color`, `size`, `shape`, `group`, `label` |
@@ -359,6 +359,8 @@ a WebAssembly build open.
 | Library | Use | Access |
 |---|---|---|
 | `csv` | Reading CSV and TSV | None |
+| `arrow` | Reading Arrow and Feather files | None |
+| `snappy`, `lz4` | Unpacking the pages of Parquet files | None |
 | `std.json` | Spec, errors and report | None |
 | `std.cli` | Commands, flags and help | None |
 | `color` | Parsing colors, and Oklab for palettes and contrast checks | None |
@@ -368,7 +370,10 @@ a WebAssembly build open.
 | `verify` | Property tests | Tests only |
 | `bsqlite` | The `query` key | Clock, files, standard streams |
 | `ui`, `ui.app` | The window of `bplot view` | C code for Wayland, X11, fonts and Vulkan, only in `bplot-view` |
-| `parquet`, `arrow`, later | More input formats | None |
+
+Blood's `parquet` package adds up and compares columns but doesn't give their values, so `lib/parquet_file.blood` reads
+the pages itself. It leaves out nested columns, and refuses Brotli. Typed values become the text a CSV file would have, so
+everything after reading is the same for all formats.
 
 `bsqlite` needs file and clock access, so it goes in `bplot_cli` and the library stays free of both.
 I found no statistics library, so means, medians, bins and later smoothing are ours to write.
@@ -459,7 +464,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 | 3. Data (done) | The `query` key, with one or more files |
 | 4. Agent tests | `edit`, and 50 requests with agents looking at their PNGs, and fixes from what they show (done with one model). Point shapes, missed in the last 20, came later |
 | 5. Spread and trends (done) | Boxes, densities, violins, trends, durations |
-| 6. More | Dark theme, live window, palettes and themes (built), Parquet, WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
+| 6. More | Dark theme, live window, palettes and themes, Parquet and Arrow (built), WebAssembly. An MCP server only if `bplot` is needed in apps without a terminal |
 
 ## Risks
 
