@@ -470,13 +470,12 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 ## Risks
 
 - **Blood is pre-alpha.** We pin the compiler version and keep dependencies few.
-- **`bplot` is locked to the packages of Blood 0.0.23.** 0.0.20 can't compile it: `@derive(std.Json)` refused
+- **`bplot` is locked to the packages of Blood 0.0.24.** 0.0.20 can't compile it: `@derive(std.Json)` refused
   some layer types that have default settings.
-- **`ui` doesn't build on Linux as a downloaded package**, up to 0.0.22. Blood compiles the C code of those
-  without inline assembly ([229](https://github.com/anomalyco/blood/issues/229)) and refuses headers in a home
-  folder ([2922](https://github.com/anomalyco/blood/issues/2922)). `tools/view.sh` puts an unchanged copy of the
-  locked version in the window's workspace instead. Once both are fixed, `view/package.blood` can name it as
-  `source: .Blood`, and `tools/ui` can go.
+- **`ui` can't use a wgpu-native in a home folder as a downloaded package.** Blood refuses headers from there
+  ([2922](https://github.com/anomalyco/blood/issues/2922)). `tools/view.sh` puts a copy of the locked version in the
+  window's workspace instead, and changes only where it gets `color` from. Once that is fixed, `view/package.blood`
+  can name it as `source: .Blood`, and `tools/ui` can go.
 - **Models don't know `bplot`.** In a 2026 study, a chart language the models had never seen failed every
   time without documentation. The guide and skill are part of the first version for that reason.
 - **Guessing meanings can be wrong.** Every guess is reported and can be overridden.

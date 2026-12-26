@@ -27,7 +27,7 @@ Click a chart to see its spec, or [browse all 46](examples/README.md).
 ## Install
 
 The name is short for Blood plot, after [Blood](https://github.com/anomalyco/blood), the language it is written in.
-Install Blood 0.0.23 or newer, and on Linux the `lld` package, then:
+Install Blood 0.0.24 or newer, and on Linux the `lld` package, then:
 
 ```sh
 git clone https://github.com/guillechuma/bplot.git && cd bplot

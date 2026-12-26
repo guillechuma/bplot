@@ -3,7 +3,7 @@
 Workspace {
     members: [
         "lib", "cli", "view"
-        "pkg/abi", "pkg/verify"
+        "pkg/abi", "pkg/gpu", "pkg/motion", "pkg/verify"
         "pkg/ui", "pkg/ui/app", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens"
     ]
 }
