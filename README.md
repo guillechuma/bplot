@@ -172,7 +172,9 @@ On Linux it needs a Vulkan driver, the development packages for Wayland, XCB, xk
 Fontconfig, and [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) v29, unpacked into
 `~/.local/wgpu-native` or the folder in `WGPU_NATIVE`.
 
-## Licenses of the bundled font and colors
+## License
+
+bplot is under the [MIT License](LICENSE). The bundled font and colors have their own:
 
 OpenMono Nerd Regular and Bold are embedded as glyph outlines under the
 [SIL Open Font License](assets/openmono/OFL.txt). SVG keeps text editable and uses a monospace
