@@ -58,7 +58,7 @@ priv fn hint_words(spec: Spec, b: Bound, m: Marks, i: u64, k: u64) -> Vec<str> {
     let (place_title, measure_title) = if u.flat { (spec.labels.y.clone(), spec.labels.x.clone()) } else { (spec.labels.x.clone(), spec.labels.y.clone()) }
     if place is .Some(c) {
         if !said.contains(c) {
-            let column = b.columns[c].clone()
+            let column = b.columns[c]
             let direct = m.to.len() == 0 && !column.meaning.is_names()
             out.push(title_or(place_title, titled(column)))
             out.push(if direct { exact_label(column, if u.flat { m.y[k] } else { m.x[k] }) } else { place_name(b, u, m, k) })
@@ -71,7 +71,7 @@ priv fn hint_words(spec: Spec, b: Bound, m: Marks, i: u64, k: u64) -> Vec<str> {
         out.push("Count")
         out.push(number_label(value, 0, .Count))
     } else if measure is .Some(c) {
-        let column = b.columns[c].clone()
+        let column = b.columns[c]
         // Shares have an axis title of their own, and the amount behind them is said as well.
         let shares = spec.layers[i].position is .Some(.Fill)
         out.push(if shares { worked_title(stat, titled(column)) } else { title_or(measure_title, worked_title(stat, titled(column))) })
@@ -83,11 +83,12 @@ priv fn hint_words(spec: Spec, b: Bound, m: Marks, i: u64, k: u64) -> Vec<str> {
         out.push("Share")
         out.push(value_label((m.to[k] - m.from[k]).abs(), .Fraction))
     }
-    for (column, values, title) in [(u.color, m.color.clone(), spec.labels.color.clone()), (u.size, m.size.clone(), spec.labels.size.clone()), (u.shape, m.shape.clone(), spec.labels.shape.clone())] {
+    for (column, value, title) in [(u.color, value_at(m.color, k), spec.labels.color.clone()), (u.size, value_at(m.size, k), spec.labels.size.clone()), (u.shape, value_at(m.shape, k), spec.labels.shape.clone())] {
         if column is .Some(c) {
-            if said.contains(c) || k >= values.len() { continue }
+            let x = value ?? continue
+            if said.contains(c) { continue }
             out.push(title_or(title, titled(b.columns[c])))
-            out.push(if values[k].is_nan() { "No value" } else { exact_label(b.columns[c], values[k]) })
+            out.push(if x.is_nan() { "No value" } else { exact_label(b.columns[c], x) })
             said.push(c)
         }
     }
@@ -101,6 +102,9 @@ priv fn hint_words(spec: Spec, b: Bound, m: Marks, i: u64, k: u64) -> Vec<str> {
     }
     out
 }
+
+/// The value of one mark, when the list has one for each.
+priv fn value_at(values: [f64], k: u64) -> Option<f64> { if k < values.len() { .Some(values[k]) } else { .None } }
 
 /// The spec's own title. An axis can go without one, but a number in a list can't.
 priv fn title_or(own: Option<str>, usual: str) -> str { if own is .Some(t) { if t != "" { return t.replace("\n", " ") } }; usual.clone() }

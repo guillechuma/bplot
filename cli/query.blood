@@ -30,13 +30,15 @@ priv fn run_query(sql: str, sources: Vec<Source>) -> bplot.Table needs { std.sys
 priv fn ask(query: str, facts: Map<str, str>, sources: Vec<Source>) -> Asked needs { std.sys.Fs, std.sys.Clock } fails { bplot.Problems } {
     for s in sources { check_source(s)? }
     if query != "" && !is_select(query) { fail only(not_a_select("query", sources)) }
+    let asked = [facts.lookup(name) ?? "" for name in facts.keys()]
+    asked.push(query.clone())
     let db = try { bsqlite.Database.open_memory_rw()? } catch { e => fail only(sql_problem(e, query, "query", sources)) }
     defer bsqlite.Database.close(move db)
     // Without this, 'now' would be a fixed day.
     db.set_clock_wall_ns(std.sys.Clock.wall().ns)
     try {
         let _ = db.exec("BEGIN")?
-        for s in sources { load(mut db, s)? }
+        for s in sources { load(mut db, s, asked)? }
         let _ = db.exec("COMMIT")?
     } catch { e => fail only(sql_problem(e, query, if query == "" { "facts" } else { "query" }, sources)) }
     let out = Asked { table: .None, facts: [], warnings: [] }
@@ -64,7 +66,7 @@ priv fn ask(query: str, facts: Map<str, str>, sources: Vec<Source>) -> Asked nee
         plotted.push(Source { name: PLOTTED.clone(), table: move table })
         if uses_plotted {
             try { check_source(plotted[0])? } catch { bplot.Problems { list } => fail only(bplot.Problem { code: list[0].code.clone(), at: "query", message: list[0].message.clone(), suggest: "give one another name with `AS`" }) }
-            try { load(mut db, plotted[0])? } catch { e => fail only(sql_problem(e, query, "query", sources)) }
+            try { load(mut db, plotted[0], asked)? } catch { e => fail only(sql_problem(e, query, "query", sources)) }
         }
     }
     let problems: Vec<bplot.Problem> = []
@@ -223,30 +225,57 @@ priv fn rows_of(mut statement: bsqlite.Statement, mut db: bsqlite.Database) -> b
     out
 }
 
-priv fn load(mut db: bsqlite.Database, s: Source) needs { std.sys.Fs } fails { bsqlite.Error } {
+/// Loads the columns that `asked` can use. The others are there without values, so that names mean the same.
+priv fn load(mut db: bsqlite.Database, s: Source, asked: [str]) needs { std.sys.Fs } fails { bsqlite.Error } {
     let t = s.table
     let wide = t.names.len()
-    let numbers = [holds_numbers(t, c) for c in 0..wide]
-    let columns = ["${quoted(t.names[c])} ${if numbers[c] { "NUMERIC" } else { "TEXT" }}" for c in 0..wide]
+    let used = used_columns(t.names, asked)
+    let numbers = [holds_numbers(t, c) for c in used]
+    let kinds = Vec.filled<bool>(wide, false)
+    for i in 0..used.len() { kinds[used[i]] = numbers[i] }
+    let columns = ["${quoted(t.names[c])} ${if kinds[c] { "NUMERIC" } else { "TEXT" }}" for c in 0..wide]
     let _ = db.exec("CREATE TABLE ${quoted(s.name)} (${std.text.join(columns, ", ")})")?
-    let one = "(${std.text.join(["?" for _ in 0..wide], ",")})"
-    let most = std.num.max(BATCH / wide, 1)
+    let into = "INSERT INTO ${quoted(s.name)} (${std.text.join([quoted(t.names[c]) for c in used], ",")}) VALUES "
+    let one = "(${std.text.join(["?" for _ in used], ",")})"
+    let most = std.num.max(BATCH / used.len(), 1)
     let row: u64 = 0
     let sql = ""
     let sized: u64 = 0
+    let values: Vec<bsqlite.OwnedVal> = []
     while row < t.rows {
         let count = std.num.min(most, t.rows - row)
         if count != sized {
-            sql = "INSERT INTO ${quoted(s.name)} VALUES ${std.text.join([one.clone() for _ in 0..count], ",")}"
+            sql = "$into${std.text.join([one.clone() for _ in 0..count], ",")}"
             sized = count
         }
-        let values: Vec<bsqlite.OwnedVal> = Vec.with_capacity<bsqlite.OwnedVal>(count * wide)
+        values.clear()
         for r in row..row + count {
-            for c in 0..wide { values.push(value_of(t, r, c, numbers[c])) }
+            for i in 0..used.len() { values.push(value_of(t, r, used[i], numbers[i])) }
         }
         let _ = db.exec_params(sql, values)?
         row += count
     }
+}
+
+/// The columns whose names are anywhere in the SQL, or all when a `*` other than in `count(*)` may stand for them.
+/// There is always one, because a table needs rows even when they are only counted.
+priv fn used_columns(names: [str], asked: [str]) -> Vec<u64> {
+    let all = [c for c in 0..names.len()]
+    let low = [std.text.ascii_lower_str(sql) for sql in asked]
+    for sql in low { if has_open_star(sql) { return all } }
+    let used = [c for c in all if names[c].contains("\"") || (for sql in low { if sql.contains(std.text.ascii_lower_str(names[c])) { break true } } else { false })]
+    if used.len() == 0 { [0] } else { used }
+}
+
+/// Whether a `*` comes after anything but an opening bracket.
+priv fn has_open_star(sql: str) -> bool {
+    let bytes: [u8] = sql
+    let last: u8 = ' '
+    for b in bytes {
+        if b == '*' && last != '(' { return true }
+        if b > ' ' { last = b }
+    }
+    false
 }
 
 priv fn value_of(t: bplot.Table, row: u64, column: u64, number: bool) -> bsqlite.OwnedVal {

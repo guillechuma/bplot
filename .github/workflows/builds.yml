@@ -24,7 +24,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/blood
       - run: blood pkg fetch
-      - run: blood build --release bplot_cli.main -o target/bplot
+      # `--lto thin` links with ld.lld.
+      - run: sudo apt-get update && sudo apt-get install -y lld
+      - run: blood build --release --lto thin bplot_cli.main -o target/bplot
       - run: python3 tools/test_help.py
   viewer:
     runs-on: ubuntu-24.04

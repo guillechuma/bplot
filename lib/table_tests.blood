@@ -169,3 +169,14 @@ test "short cells are never mistaken for dates" (seed: u64, mut random: std.Tape
     let t = table_of("d;x\n$cell;0\n")?
     if t.rows == 1 && t.text(0, 0) != cell { assert t.notes.len() == 1 }
 }
+
+test "a packed cell keeps its place, up to the largest there is" {
+    let last: u64 = 0x7_FFFF_FFFF
+    for (start, size) in [(0u64, 0u64), (1, 1), (5, 0xFFF_FFFF), (last, 0), (last, 0xFFF_FFFF)] {
+        for quoting in [csv.Quoting.Plain, .Quoted, .Escaped] {
+            let span = packed_span(csv.FieldSpan { start, end: start + size, quoting })
+            assert span.start() == start && span.size() == size
+            assert span.is_escaped() == (quoting is .Escaped)
+        }
+    }
+}

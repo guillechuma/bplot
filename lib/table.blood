@@ -9,8 +9,36 @@ pub struct Table {
     pub notes: Vec<Problem>
     priv data: Vec<u8>
     /// Row by row, `names.len()` fields each.
-    priv fields: Vec<csv.FieldSpan>
+    priv fields: Vec<CellSpan>
 }
+
+/// Where a cell starts in a table's bytes, and how long it is. Together with a bit for doubled quotes they fill
+/// 64 bits. A field of a file has at most 16 MB.
+type CellStart = u64 where self < 0x8_0000_0000
+type CellSize = u64 where self < 0x1000_0000
+
+/// Where a cell is, in 8 bytes instead of the 24 of a [[csv.FieldSpan]]. Large files have many millions of cells,
+/// and these take more memory than the file itself.
+@derive(Copy)
+struct CellSpan { bits: u64 }
+
+/// The place of a field, which has to fit: a wrong place would show another cell's text.
+fn packed_span(span: csv.FieldSpan) -> CellSpan {
+    let from: u64 = CellStart(span.start)
+    let long: u64 = CellSize(span.end - span.start)
+    CellSpan { bits: from << 29 | long << 1 | if span.quoting is .Escaped { 1 } else { 0 } }
+}
+
+fn CellSpan.start(p: CellSpan) -> u64 { p.bits >> 29 }
+
+fn CellSpan.size(p: CellSpan) -> u64 { p.bits >> 1 & 0xFFF_FFFF }
+
+/// Whether the cell has doubled quotes, which stand for one.
+fn CellSpan.is_escaped(p: CellSpan) -> bool { p.bits & 1 == 1 }
+
+fn CellSpan.slice(p: CellSpan, data: [u8]) -> [u8] { data[p.start()..p.start() + p.size()] }
+
+priv const SAMPLE_ROWS: u64 = 1000
 
 /// Reads fields split by commas, tabs or semicolons, whichever the first line has most of.
 pub fn Table.parse(move data: Vec<u8>) -> Table fails { Problem } {
@@ -20,11 +48,11 @@ pub fn Table.parse(move data: Vec<u8>) -> Table fails { Problem } {
     let spans: Vec<csv.FieldSpan> = []
     let names: Vec<str> = []
     if next_row(mut cursor, data, options, mut spans)? is .Some(_) {
-        names = [field_text(data, s).trim() for s in spans]
+        names = [field_text(data, packed_span(s)).trim() for s in spans]
     }
     if names.len() == 0 { fail Problem { code: "empty_data", message: "the data has no header row" } }
     check_names(names)?
-    let fields: Vec<csv.FieldSpan> = []
+    let fields: Vec<CellSpan> = []
     let rows: u64 = 0
     while next_row(mut cursor, data, options, mut spans)? is .Some(row) {
         let blank = spans.len() == 1 && spans[0].start == spans[0].end
@@ -36,8 +64,10 @@ pub fn Table.parse(move data: Vec<u8>) -> Table fails { Problem } {
                 suggest: "use the same separator everywhere, and quote fields that contain it"
             }
         }
-        fields.append_copy(spans)
+        for span in spans { fields.push(packed_span(span)) }
         rows += 1
+        // Growing a long list copies it, so the first rows tell how many there will be.
+        if rows == SAMPLE_ROWS { fields.reserve((data.len() / (cursor.at / SAMPLE_ROWS) + SAMPLE_ROWS) * names.len()) }
     }
     let table = Table { names: move names, rows, notes: [], data: move data, fields: move fields }
     if table.not_utf8() is .Some(p) { table.notes.push(p) }
@@ -66,7 +96,7 @@ pub fn Table.new(move names: Vec<str>) -> Table { Table { names: move names, row
 pub fn Table.push(mut t: Table, cell: [u8]) {
     let start = t.data.len()
     t.data.push_bytes(cell)
-    t.fields.push(csv.FieldSpan { start, end: t.data.len(), quoting: .Plain })
+    t.fields.push(packed_span(csv.FieldSpan { start, end: t.data.len(), quoting: .Plain }))
     t.rows = t.fields.len() / t.names.len()
 }
 
@@ -107,10 +137,10 @@ priv fn delimiter_of(data: [u8]) -> u8 {
     if tabs > commas && tabs >= semicolons { '\t' } else if semicolons > commas { ';' } else { ',' }
 }
 
-priv fn field_text(data: [u8], span: csv.FieldSpan) -> str {
-    if span.quoting is .Escaped {
+priv fn field_text(data: [u8], span: CellSpan) -> str {
+    if span.is_escaped() {
         let out = std.bytes.Bytes.new()
-        csv.unescape_into(data, csv.Options.rfc4180(), span.start, span.end, mut out)
+        csv.unescape_into(data, csv.Options.rfc4180(), span.start(), span.start() + span.size(), mut out)
         return std.text.from_utf8_lossy(out)
     }
     std.text.from_utf8_lossy(span.slice(data))

@@ -151,12 +151,12 @@ See the [agent skill](skills/bplot/SKILL.md) for a plotting workflow and the
 
 ## Building
 
-Needs Blood 0.0.23 or newer.
+Needs Blood 0.0.23 or newer. On Linux, `--lto thin` also needs `ld.lld`, from the `lld` package.
 
 ```sh
 blood pkg fetch            # once, and after a change to package.lock
 blood test
-blood build --release bplot_cli.main -o target/bplot
+blood build --release --lto thin bplot_cli.main -o target/bplot
 python3 tools/test_help.py  # optional: run the help examples
 ```
 

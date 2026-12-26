@@ -202,6 +202,22 @@ test "a query joins, filters and groups" {
     }
 }
 
+test "only the columns that the SQL can use are loaded" {
+    let names = ["id", "Price", "say \"hi\""]
+    assert used_columns(names, ["SELECT price FROM data"]) == [1, 2]
+    assert used_columns(names, ["SELECT id FROM data", "SELECT max(PRICE) FROM data"]) == [0, 1, 2]
+    assert used_columns(names, ["SELECT d.* FROM data d"]) == [0, 1, 2]
+    assert used_columns(names, ["SELECT * FROM data"]) == [0, 1, 2]
+    assert used_columns(["a", "b"], ["SELECT count( * ) FROM t"]) == [0]
+}
+
+test "a query can count rows, and use every column, without naming them" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        assert asked("SELECT count(*) AS k FROM cities") == "k|2"
+        assert asked("SELECT c.* FROM cities c") == asked("SELECT * FROM cities")
+    }
+}
+
 test "a wrong query says what to change" {
     provide { std.sys.MemFs, std.sys.Clock.Fixed } {
         for (sql, want) in [

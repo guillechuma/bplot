@@ -24,7 +24,7 @@ pub fn Table.tidy(mut t: Table, semicolons: bool) {
 priv fn Table.put(mut t: Table, row: u64, at: u64, text: str) {
     let start = t.data.len()
     t.data.push_bytes(text)
-    t.fields[row * t.names.len() + at] = csv.FieldSpan { start, end: t.data.len(), quoting: .Plain }
+    t.fields[row * t.names.len() + at] = packed_span(csv.FieldSpan { start, end: t.data.len(), quoting: .Plain })
 }
 
 /// Files with semicolons between fields usually have decimal commas, as in `1.234,5`. Returns an

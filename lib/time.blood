@@ -9,6 +9,9 @@ priv const DAY: f64 = 86400.0
 priv const FIRST_DAY: f64 = -719_528.0
 priv const LAST_DAY: f64 = 2_932_896.0
 
+/// What the digits after a point are divided by. `pow` for each cell takes longer than reading the cell.
+priv const POWERS: [f64; 13] = [1.0, 1.0e1, 1.0e2, 1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12]
+
 /// The number written in `cell[from..to]`, when it's all digits.
 priv fn digits_in(cell: [u8], from: u64, to: u64) -> Option<u64> {
     if to > cell.len() || from >= to { return .None }
@@ -48,7 +51,7 @@ priv fn time_in(cell: [u8]) -> Option<f64> {
             while end < cell.len() && cell[end] >= '0' && cell[end] <= '9' { end += 1 }
             let places = end - i - 1
             if places > 12 { return .None }
-            at += digits_in(cell, i + 1, end)?.to_f64() / std.f64.pow(10.0, places.to_f64())
+            at += digits_in(cell, i + 1, end)?.to_f64() / POWERS[places]
             i = end
         }
     }
