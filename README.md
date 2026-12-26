@@ -1,8 +1,9 @@
 # bplot
 
-Draw good-looking charts from a CSV or TSV file, also compressed as `.gz`, and a short JSON spec. They come out as PNG,
-SVG, PDF or a web page with tooltips.
-Written in [Blood](https://github.com/anomalyco/blood).
+**Turn data into charts, and hear what might be wrong with them.**
+
+One command makes a chart that is ready for a paper, a report or a slide, as PNG, SVG, PDF or a web page with tooltips.
+bplot then says what it drew, what it left out and what may mislead.
 
 <table>
 <tr>
@@ -17,160 +18,116 @@ Written in [Blood](https://github.com/anomalyco/blood).
 </tr>
 </table>
 
+
 Click a chart to see its spec, or [browse all 40](examples/README.md).
 
-[Documentation](docs/README.md) · [Gallery](examples/README.md) · [Build from source](#building)
+[Install](#install) · [First chart](#make-your-first-chart) · [Documentation](docs/README.md) · [Gallery](examples/README.md)
 
-## Why bplot
+## Install
 
-- **It says what it drew.** Every chart comes with a report: how many rows were read, drawn and left out, what was
-  guessed, and what may mislead, such as points that hide each other or colors that are hard to tell apart.
-- **Data work stays in the spec.** Filter, join and reshape with SQL, without another script beside the chart.
-- **Titles can't go stale.** Numbers in a title can come from the data, so they change with it.
-- **Mistakes are explained.** A wrong name or key gives its place, what is allowed there and usually a fix. That helps
-  agents as much as people.
-- **It is one program that works offline.** The font is built in, so a PNG looks the same on every machine.
+The name is short for Blood plot, after [Blood](https://github.com/anomalyco/blood), the language it is written in.
+Install Blood 0.0.23 or newer, and on Linux the `lld` package, then:
+
+```sh
+git clone https://github.com/guillechuma/bplot.git && cd bplot
+blood pkg fetch
+blood build --release --lto thin bplot_cli.main -o target/bplot
+```
+
+The program is `target/bplot`. It needs no other files, so copy it to any folder on your `PATH`.
 
 ## Make your first chart
 
-Run these commands from the repository root with `bplot` on your PATH. If you just built it,
-use `./target/bplot` instead.
+From the repository's folder:
 
 ```sh
-bplot describe examples/penguins.csv --rows 3
-bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species --save-spec penguins.json -o penguins.png
+bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species -o penguins.png
 ```
 
-Open `penguins.png`. Each dot is a penguin. The report says **342 of 344 rows drawn**:
-two rows are missing measurements. Check the report before drawing conclusions.
+Each dot in `penguins.png` is a penguin. For your own data, use a CSV, TSV, Parquet or Arrow (Feather) file, and
+start with `bplot describe FILE` to see its columns.
 
-### Look at it in the terminal
+To look at a chart without leaving the terminal, also over SSH, use `show` with the same flags:
 
 ```sh
 bplot show examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species
 ```
 
-`show` takes the same flags or a spec, writes no file, and also works over SSH. Kitty, Ghostty, WezTerm and Rex show the
-picture itself. Other terminals, and tmux, get dots, blocks and letters. `--style characters` or `--style image` chooses.
+## It tells you when a chart misleads
 
-### Edit, check and export
+This file has daily visits to three cities, but the command forgets to say so:
+
+```console
+$ bplot draw examples/visits.csv --geom line --x day --y visits -o visits.png
+wrote visits.png
+175 of 180 rows drawn
+  x: day, 2024-02-18 to 2025-01-01
+  y: visits, 83.96 to 220.04
+warning: 5 of 180 rows aren't drawn: 5 in `visits` missing
+warning: layers[0]: the line goes up and down at the same x in 110 places, because several rows share it
+  try: set `stat` to `mean` or `sum`, or split the lines with `aes.color` or `aes.group`
+```
+
+Add `--color city`, and each city gets its own line. The second warning is gone, and the first still tells you about the
+missing days. bplot also warns about points that hide each other and colors that are hard to tell apart.
+[More about reports](docs/guide/reports.md).
+
+## Why bplot
+
+- **Mistakes are explained.** A wrong name or key gives its place, what is allowed there and usually a fix.
+- **Charts can be revised.** `--save-spec` keeps a chart as a short JSON file to edit, check and draw again.
+- **Titles can't go stale.** Numbers in a title can come from the data, so they change with it.
+- **It handles big files.** A bar chart of 24.7 million rows, from an 856 MB file, took about 4 seconds and 2.5 GB of
+  memory on an Intel i7-12700.
+- **It is one program that works offline.** The font is built in, so a PNG looks the same on every machine.
+- **It works well with AI agents.** Reports and errors are JSON when piped, and there is a
+  [skill](skills/bplot/SKILL.md) that teaches agents to use it.
+
+## Do more
+
+**Revise a chart.** Save its spec, then change it by name:
 
 ```sh
-bplot edit penguins.json 'labels.title=Body mass and flipper length' legend=top -w
-bplot check penguins.json
-bplot draw penguins.json -o penguins.svg   # or .pdf
+bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species --save-spec penguins.json -o penguins.png
+bplot edit penguins.json 'labels.title=Body mass and flipper length' legend=top theme=dark -w
 bplot draw penguins.json -o penguins.html
 ```
 
-The `.html` file is the same picture as a web page. Point at a dot, a bar or a line to see its numbers. It is one file
-that loads nothing, so it can be mailed.
-
-Without `-w`, `edit` previews the changed JSON. With the optional viewer installed,
-`bplot view penguins.json` follows changes to both the spec and its data.
-
-Use `--save-spec` to draw and save a spec in an existing folder. Data paths are relative to
-the saved spec, so keep that relationship when moving files. Use `--spec` instead to print
-the JSON without drawing or rewriting paths.
-
-### Change the theme and colors
-
-```sh
-bplot draw penguins.json --theme dark -o dark.png
-bplot edit penguins.json theme=print -w
-bplot edit penguins.json scales.color.palette=tol-bright -w
-bplot edit penguins.json 'scales.color.palette=["#3d5a80","#ee6c4d","#98c1d9"]' -w
-```
-
-The themes are `light`, `dark`, `print`, `minimal` and `tokyo-night`. For your own, save the parts you want to
-change in a file, and name it in any spec with `"theme": "brand.json"`:
-
-```json
-{"base": "light", "paper": "#fbf7f0", "ink": "#22333b", "colors": ["#1d4e6b", "#e07a4f", "#7fb7be"]}
-```
-
-There are also ten palettes, for names, amounts and numbers around a middle. The report warns when your own
-colors are faint or hard to tell apart, also for people with red-green color blindness.
-
-### Filter rows before plotting
-
-For a single file, the SQL table is called `data`. This query selects the fourth quarter:
+**Filter with SQL.** The file is the table `data`:
 
 ```sh
 bplot draw examples/sales.csv --query "SELECT * FROM data WHERE quarter = 'Q4'" --geom bar --x product --y revenue -o sales.png
 ```
 
-For multiple files, [name the tables in the spec](examples/joined.json).
-Use `bplot describe examples/joined.json --rows 3` to inspect the query result.
-
-### Let the data write the numbers in a title
-
-A typed number can be wrong, or out of date after the next export. Name it under `facts`, with the SQL that finds it:
-
-```json
-"facts": {"best": "SELECT product, revenue FROM data ORDER BY revenue DESC LIMIT 1"},
-"labels": {"title": "{best.product} had the best quarter: {best.revenue:.0f}"}
-```
-
-bplot fills in the braces each time it draws, and lists the numbers before rounding in its report.
-[See a full spec](examples/headline.json).
-
-### Put several plots on one page
-
-A spec with `plots` is a figure. Its panels line up, a name keeps its color in every plot, and one legend explains
-the colors. `layout` says where the plots go, and `size` can be the width of a journal page:
-
-```json
-{"data": "penguins.csv", "plots": [{"aes": ..., "layers": ...}, ...], "layout": ["aab", "aac"], "size": "180mm"}
-```
+**Put several plots on one page,** with panels that line up and one legend. [See this spec](examples/figure.json):
 
 ![Three plots of penguins with the letters a, b and c](examples/figure.png)
 
-[See a full spec](examples/figure.json), or run `bplot guide figures`.
+The whole guide is in the program, and here to read in a browser:
 
-## Find help
-
-The whole guide is in the program, and [the same pages are here](docs/README.md) to read in a browser.
-
-| Task | Command | Page |
+| To | Read | Or run |
 |---|---|---|
-| Get started | `bplot guide quick` | [Start here](docs/guide/quick.md) |
-| Choose a chart | `bplot guide charts` | [Charts](docs/guide/charts.md) |
-| Copy a working spec | `bplot guide recipes` | [Gallery](examples/README.md) |
-| Understand aggregation, trends and intervals | `bplot guide stats` | [Stats](docs/guide/stats.md) |
-| Set labels, scales, order and shapes | `bplot guide style` | [Style](docs/guide/style.md) |
-| Choose a background and colors | `bplot guide themes` | [Themes](docs/guide/themes.md) |
-| Put several plots on one page | `bplot guide figures` | [Figures](docs/guide/figures.md) |
-| Filter, join or reshape data | `bplot guide sql` | [SQL](docs/guide/sql.md) |
-| Investigate missing rows or hidden labels | `bplot guide reports` | [Reports](docs/guide/reports.md) |
-| Look up spec keys | `bplot guide keys` | [Every key](docs/guide/keys.md) |
+| Get started | [Start here](docs/guide/quick.md) | `bplot guide quick` |
+| Choose a chart | [Charts](docs/guide/charts.md) | `bplot guide charts` |
+| Copy a working spec | [Gallery](examples/README.md) | `bplot guide recipes` |
+| Add trends, intervals and p-values | [Stats](docs/guide/stats.md) | `bplot guide stats` |
+| Set labels, scales, order and paper sizes | [Style](docs/guide/style.md) | `bplot guide style` |
+| Choose or make a theme and palette | [Themes](docs/guide/themes.md) | `bplot guide themes` |
+| Lay out several plots | [Figures](docs/guide/figures.md) | `bplot guide figures` |
+| Filter, join, and put numbers in titles | [SQL](docs/guide/sql.md) | `bplot guide sql` |
+| Understand a report | [Reports](docs/guide/reports.md) | `bplot guide reports` |
+| Look up a key | [Every key](docs/guide/keys.md) | `bplot guide keys` |
 
-`bplot guide` prints everything but the recipes and the keys, and `bplot schema` the JSON Schema.
-For scripts, `describe`, `check` and `draw` print JSON reports when piped or given `--json`.
-See the [agent skill](skills/bplot/SKILL.md) for a plotting workflow and the
-[design notes](docs/design.md) for implementation details.
+`bplot view` opens a window that follows changes to a spec and its data. It is a [separate program](docs/viewer.md).
 
-## Building
-
-Needs Blood 0.0.23 or newer. On Linux, `--lto thin` also needs `ld.lld`, from the `lld` package.
+## Develop
 
 ```sh
-blood pkg fetch            # once, and after a change to package.lock
 blood test
-blood build --release --lto thin bplot_cli.main -o target/bplot
-python3 tools/test_help.py  # optional: run the help examples
+python3 tools/test_help.py  # runs the help examples with target/bplot
 ```
 
-That is all `bplot` needs. The window of `bplot view` is a second program, which `bplot` looks for next to
-itself and on the `PATH`:
-
-```sh
-tools/view.sh test     # needs no window
-tools/view.sh build
-```
-
-On Linux it needs a Vulkan driver, the development packages for Wayland, XCB, xkbcommon, FreeType, HarfBuzz and
-Fontconfig, and [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases) v29, unpacked into
-`~/.local/wgpu-native` or the folder in `WGPU_NATIVE`.
+The [design notes](docs/design.md) explain how bplot works inside, and why.
 
 ## License
 

@@ -48,7 +48,7 @@ fi
 case "$verb" in
     build)
         if [ ! -e "$prefix/include/webgpu/webgpu.h" ]; then
-            echo "note: no wgpu-native in $prefix, so the window won't open. The README says how to get it." >&2
+            echo "note: no wgpu-native in $prefix, so the window won't open. docs/viewer.md says how to get it." >&2
         fi
         blood build --release bplot_view.main -o ../bplot-view ;;
     test) blood test -k bplot_view ;;
