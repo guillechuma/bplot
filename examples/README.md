@@ -1,8 +1,51 @@
 # Gallery
 
-40 plots, each with the spec that draws it. Click a picture to see it full size. From the repository root, run
-`bplot draw examples/trend.json -o trend.png` to try one. Keep the CSV files and the theme file beside these specs:
+46 plots, each with the spec that draws it. Click a picture to see it full size. From the repository root, run
+`bplot draw examples/trend.json -o trend.png` to try one. Keep the CSV files and the theme files beside these specs:
 their paths are relative to the JSON file.
+
+## Finished charts
+
+These tell a story, with titles that take their numbers from the data.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="coffee.png"><img src="coffee.png" alt="coffee"></a><br>
+
+**coffee** · [spec](coffee.json) · [theme file](editorial-theme.json)<br>Bubbles sized by price over a smooth trend, with only the best ones named
+
+</td>
+<td width="50%" valign="top"><a href="night-trains.png"><img src="night-trains.png" alt="night-trains"></a><br>
+
+**night-trains** · [spec](night-trains.json) · [theme file](midnight-theme.json)<br>A forecast on a dark theme of its own, with names at the ends of the lines
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="warming.png"><img src="warming.png" alt="warming"></a><br>
+
+**warming** · [spec](warming.json)<br>A heatmap around zero, with the number in every tile
+
+</td>
+<td width="50%" valign="top"><a href="commutes.png"><img src="commutes.png" alt="commutes"></a><br>
+
+**commutes** · [spec](commutes.json) · [theme file](coast-theme.json)<br>Violins and boxes in a panel for each city
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="population.png"><img src="population.png" alt="population"></a><br>
+
+**population** · [spec](population.json) · [theme file](editorial-theme.json)<br>A population pyramid with ages in order
+
+</td>
+<td width="50%" valign="top"><a href="festival.png"><img src="festival.png" alt="festival"></a><br>
+
+**festival** · [spec](festival.json) · [theme file](editorial-theme.json)<br>A plan with a marked week and a deadline
+
+</td>
+</tr>
+</table>
 
 ## Compare categories
 

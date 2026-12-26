@@ -1,0 +1,75 @@
+{
+  "data": "population.csv",
+  "query": "SELECT age_group, sex, CASE WHEN sex = 'Men' THEN -residents ELSE residents END AS plotted, printf('%.1f', residents) AS label FROM data",
+  "facts": {
+    "total": "SELECT sum(residents) FROM data",
+    "largest": "SELECT age_group, sum(residents) AS people FROM data GROUP BY 1 ORDER BY people DESC LIMIT 1"
+  },
+  "fields": {
+    "age_group": {
+      "type": "ordered",
+      "levels": [
+        "85+",
+        "80-84",
+        "75-79",
+        "70-74",
+        "65-69",
+        "60-64",
+        "55-59",
+        "50-54",
+        "45-49",
+        "40-44",
+        "35-39",
+        "30-34",
+        "25-29",
+        "20-24",
+        "15-19",
+        "10-14",
+        "5-9",
+        "0-4"
+      ]
+    }
+  },
+  "aes": {
+    "x": "plotted",
+    "y": "age_group",
+    "color": "sex",
+    "label": "label"
+  },
+  "layers": [
+    {
+      "geom": "bar"
+    },
+    {
+      "geom": "text",
+      "set": {
+        "size": 11
+      }
+    }
+  ],
+  "scales": {
+    "x": {
+      "signs": false
+    },
+    "color": {
+      "values": {
+        "Men": "#2f6690",
+        "Women": "#d97757"
+      }
+    }
+  },
+  "labels": {
+    "title": "Lakeside is growing older",
+    "subtitle": "{total:,.1f}k residents; {largest.age_group} is the largest group",
+    "x": "Residents (thousands)",
+    "y": "",
+    "color": "",
+    "caption": "Illustrative data · Residents by age and sex, 2026"
+  },
+  "theme": "editorial-theme.json",
+  "legend": "top",
+  "size": [
+    1040,
+    800
+  ]
+}

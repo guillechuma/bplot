@@ -1,0 +1,47 @@
+{
+  "data": "commutes.csv",
+  "facts": {
+    "fastest": "SELECT city, mode, avg(minutes) AS minutes FROM data GROUP BY city, mode ORDER BY minutes ASC LIMIT 1",
+    "slowest": "SELECT city, mode, avg(minutes) AS minutes FROM data GROUP BY city, mode ORDER BY minutes DESC LIMIT 1"
+  },
+  "aes": {
+    "x": "mode",
+    "y": "minutes",
+    "color": "mode"
+  },
+  "layers": [
+    {
+      "geom": "density"
+    },
+    {
+      "geom": "box"
+    }
+  ],
+  "facet": {
+    "wrap": "city",
+    "columns": 3
+  },
+  "scales": {
+    "color": {
+      "values": {
+        "Bike": "#2a9d8f",
+        "Transit": "#e9c46a",
+        "Car": "#e76f51"
+      }
+    }
+  },
+  "labels": {
+    "title": "In Utrecht, the bike beats the car",
+    "subtitle": "Mean commute: {fastest.minutes:.0f} min for {fastest.mode} in {fastest.city}; {slowest.minutes:.0f} min for {slowest.mode} in {slowest.city}.",
+    "x": "",
+    "y": "Commute time (minutes)",
+    "color": "",
+    "caption": "Illustrative data · 80 trips per city and mode · Shapes show the distribution; boxes mark the middle half and median"
+  },
+  "theme": "coast-theme.json",
+  "legend": "none",
+  "size": [
+    1080,
+    540
+  ]
+}

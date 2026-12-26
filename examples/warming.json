@@ -1,0 +1,76 @@
+{
+  "data": "warming.csv",
+  "query": "SELECT CAST(year AS TEXT) AS year_label, month, anomaly_c, printf('%+.1f', anomaly_c) AS label FROM data ORDER BY year DESC, CASE month WHEN 'Jan' THEN 1 WHEN 'Feb' THEN 2 WHEN 'Mar' THEN 3 WHEN 'Apr' THEN 4 WHEN 'May' THEN 5 WHEN 'Jun' THEN 6 WHEN 'Jul' THEN 7 WHEN 'Aug' THEN 8 WHEN 'Sep' THEN 9 WHEN 'Oct' THEN 10 WHEN 'Nov' THEN 11 WHEN 'Dec' THEN 12 END",
+  "facts": {
+    "warmest": "SELECT year, avg(anomaly_c) AS avg_anomaly FROM data GROUP BY 1 ORDER BY avg_anomaly DESC LIMIT 1",
+    "hottest": "SELECT year, month, anomaly_c FROM data ORDER BY anomaly_c DESC LIMIT 1"
+  },
+  "fields": {
+    "month": {
+      "type": "ordered",
+      "levels": [
+        "Jan",
+        "Feb",
+        "Mar",
+        "Apr",
+        "May",
+        "Jun",
+        "Jul",
+        "Aug",
+        "Sep",
+        "Oct",
+        "Nov",
+        "Dec"
+      ]
+    },
+    "year_label": {
+      "type": "ordered",
+      "levels": [
+        "2025",
+        "2024",
+        "2023",
+        "2022",
+        "2021",
+        "2020",
+        "2019",
+        "2018"
+      ]
+    }
+  },
+  "aes": {
+    "x": "month",
+    "y": "year_label",
+    "color": "anomaly_c",
+    "label": "label"
+  },
+  "layers": [
+    {
+      "geom": "tile"
+    },
+    {
+      "geom": "text",
+      "set": {
+        "size": 12
+      }
+    }
+  ],
+  "scales": {
+    "color": {
+      "palette": "rdbu",
+      "reverse": true,
+      "domain": [
+        -1.6,
+        1.6
+      ]
+    }
+  },
+  "labels": {
+    "title": "{warmest.year} is the warmest year in this record",
+    "subtitle": "Warmest month: {hottest.month} {hottest.year}, at +{hottest.anomaly_c:.1f} °C above average",
+    "x": "",
+    "y": "",
+    "color": "Anomaly (°C)",
+    "caption": "Illustrative data · Temperature anomaly vs the 1991–2020 average"
+  },
+  "size": "wide"
+}

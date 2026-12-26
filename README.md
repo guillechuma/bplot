@@ -7,19 +7,20 @@ bplot then says what it drew, what it left out and what may mislead.
 
 <table>
 <tr>
-<td width="33%"><a href="examples/trend.json"><img src="examples/trend.png" alt="Penguins with a straight fit and its band for each species"></a></td>
-<td width="33%"><a href="examples/brackets.json"><img src="examples/brackets.png" alt="Boxes with p-values between them"></a></td>
-<td width="33%"><a href="examples/forecast.json"><img src="examples/forecast.png" alt="Lines that go on as a dashed forecast"></a></td>
+<td width="50%"><a href="examples/night-trains.json"><img src="examples/night-trains.png" alt="Passengers of three night trains with a dashed forecast, on a dark theme"></a></td>
+<td width="50%"><a href="examples/warming.json"><img src="examples/warming.png" alt="A heatmap of warmer and warmer months"></a></td>
 </tr>
 <tr>
-<td width="33%"><a href="examples/violins.json"><img src="examples/violins.png" alt="Violins with boxes inside"></a></td>
-<td width="33%"><a href="examples/tokyo-night.json"><img src="examples/tokyo-night.png" alt="Lines on deep blue"></a></td>
-<td width="33%"><a href="examples/own-theme.json"><img src="examples/own-theme.png" alt="Stacked bars in colors from a theme file"></a></td>
+<td width="50%"><a href="examples/coffee.json"><img src="examples/coffee.png" alt="Coffee lots by altitude and score, with bubbles sized by price"></a></td>
+<td width="50%"><a href="examples/commutes.json"><img src="examples/commutes.png" alt="Violins of commute times in three cities"></a></td>
+</tr>
+<tr>
+<td width="50%"><a href="examples/trend.json"><img src="examples/trend.png" alt="Penguins with a straight fit and its band for each species"></a></td>
+<td width="50%"><a href="examples/brackets.json"><img src="examples/brackets.png" alt="Boxes with p-values between them"></a></td>
 </tr>
 </table>
 
-
-Click a chart to see its spec, or [browse all 40](examples/README.md).
+Click a chart to see its spec, or [browse all 46](examples/README.md).
 
 [Install](#install) · [First chart](#make-your-first-chart) · [Documentation](docs/README.md) · [Gallery](examples/README.md)
 

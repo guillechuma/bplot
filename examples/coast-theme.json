@@ -1,0 +1,6 @@
+{
+  "base": "light",
+  "paper": "#f7fafc",
+  "ink": "#173042",
+  "colors": ["#2a9d8f", "#e9c46a", "#e76f51"]
+}

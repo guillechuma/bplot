@@ -1,0 +1,82 @@
+{
+  "data": "coffee.csv",
+  "query": "WITH ranked AS (SELECT *, row_number() OVER (ORDER BY cupping_score DESC) AS score_rank FROM data) SELECT farm, country, process, altitude_m, price_usd_lb, cupping_score, CASE WHEN score_rank <= 3 OR price_usd_lb >= 90 THEN farm END AS label FROM ranked",
+  "facts": {
+    "best": "SELECT farm, cupping_score FROM data ORDER BY cupping_score DESC LIMIT 1",
+    "pricey": "SELECT farm, price_usd_lb, cupping_score FROM data ORDER BY price_usd_lb DESC LIMIT 1"
+  },
+  "fields": {
+    "process": {
+      "type": "ordered",
+      "levels": [
+        "Washed",
+        "Natural",
+        "Honey",
+        "Anaerobic"
+      ]
+    },
+    "price_usd_lb": {
+      "format": "${:,.0f}"
+    }
+  },
+  "aes": {
+    "x": "altitude_m",
+    "y": "cupping_score",
+    "color": "process",
+    "label": "label"
+  },
+  "layers": [
+    {
+      "geom": "trend",
+      "stat": "smooth",
+      "set": {
+        "color": "ink",
+        "size": 2.5,
+        "opacity": 0.8
+      }
+    },
+    {
+      "geom": "point",
+      "aes": {
+        "size": "price_usd_lb",
+        "shape": "process"
+      },
+      "set": {
+        "opacity": 0.85
+      }
+    },
+    {
+      "geom": "text",
+      "set": {
+        "color": "ink",
+        "size": 13,
+        "side": "above"
+      }
+    }
+  ],
+  "scales": {
+    "color": {
+      "values": {
+        "Washed": "#2f6690",
+        "Natural": "#d97757",
+        "Honey": "#d6a12b",
+        "Anaerobic": "#6a4c93"
+      }
+    }
+  },
+  "labels": {
+    "title": "Altitude lifts the cup — but the priciest lot is not the best",
+    "subtitle": "{best.farm} tops the table at {best.cupping_score:.1f}; {pricey.farm} costs ${pricey.price_usd_lb:.0f}/lb and scores {pricey.cupping_score:.1f}.",
+    "x": "Farm altitude (m)",
+    "y": "Cupping score",
+    "color": "Process",
+    "size": "Price per lb (USD)",
+    "caption": "Illustrative data · 48 single-origin lots · Bubble area is price per pound"
+  },
+  "theme": "editorial-theme.json",
+  "legend": "bottom",
+  "size": [
+    1040,
+    660
+  ]
+}

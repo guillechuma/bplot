@@ -402,7 +402,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 40] = [
+pub const RECIPES: [Recipe; 46] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -731,6 +731,181 @@ pub const RECIPES: [Recipe; 40] = [
   "aes": {"x": "month", "y": "per_100k", "color": "city"},
   "layers": [{"geom": "line"}, {"geom": "point"}],
   "labels": {"title": "Oslo has the most visits for its size", "y": "Visits per 100,000 residents"}
+}"## }
+    Recipe { name: "coffee", about: "Bubbles sized by price over a smooth trend, with only the best ones named", spec: r##"{
+  "data": "coffee.csv",
+  "query": "WITH ranked AS (SELECT *, row_number() OVER (ORDER BY cupping_score DESC) AS score_rank FROM data) SELECT farm, country, process, altitude_m, price_usd_lb, cupping_score, CASE WHEN score_rank <= 3 OR price_usd_lb >= 90 THEN farm END AS label FROM ranked",
+  "facts": {
+    "best": "SELECT farm, cupping_score FROM data ORDER BY cupping_score DESC LIMIT 1",
+    "pricey": "SELECT farm, price_usd_lb, cupping_score FROM data ORDER BY price_usd_lb DESC LIMIT 1"
+  },
+  "fields": {
+    "process": {"type": "ordered", "levels": ["Washed", "Natural", "Honey", "Anaerobic"]},
+    "price_usd_lb": {"format": "${:,.0f}"}
+  },
+  "aes": {"x": "altitude_m", "y": "cupping_score", "color": "process", "label": "label"},
+  "layers": [
+    {"geom": "trend", "stat": "smooth", "set": {"color": "ink", "size": 2.5, "opacity": 0.8}},
+    {"geom": "point", "aes": {"size": "price_usd_lb", "shape": "process"}, "set": {"opacity": 0.85}},
+    {"geom": "text", "set": {"color": "ink", "size": 13, "side": "above"}}
+  ],
+  "scales": {
+    "color": {"values": {"Washed": "#2f6690", "Natural": "#d97757", "Honey": "#d6a12b", "Anaerobic": "#6a4c93"}}
+  },
+  "labels": {
+    "title": "Altitude lifts the cup — but the priciest lot is not the best",
+    "subtitle": "{best.farm} tops the table at {best.cupping_score:.1f}; {pricey.farm} costs ${pricey.price_usd_lb:.0f}/lb and scores {pricey.cupping_score:.1f}.",
+    "x": "Farm altitude (m)",
+    "y": "Cupping score",
+    "color": "Process",
+    "size": "Price per lb (USD)",
+    "caption": "Illustrative data · 48 single-origin lots · Bubble area is price per pound"
+  },
+  "theme": "editorial-theme.json",
+  "legend": "bottom",
+  "size": [1040, 660]
+}"## }
+    Recipe { name: "night-trains", about: "A forecast on a dark theme of its own, with names at the ends of the lines", spec: r##"{
+  "data": "night-trains.csv",
+  "facts": {"peak": "SELECT route, forecast FROM data WHERE month = '2025-12-01' ORDER BY forecast DESC LIMIT 1"},
+  "fields": {"actual": {"format": "{,.0f}"}, "forecast": {"format": "{,.0f}"}},
+  "aes": {"x": "month", "color": "route"},
+  "layers": [
+    {"geom": "band", "set": {"x": ["2025-09-01", "2025-12-15"], "label": "Forecast"}},
+    {"geom": "line", "aes": {"y": "actual"}, "set": {"size": 2.5}},
+    {"geom": "line", "aes": {"y": "forecast"}, "set": {"size": 2.5, "dashed": true}},
+    {"geom": "text", "aes": {"y": "forecast", "label": "route"}, "set": {"size": 13}}
+  ],
+  "scales": {"color": {"values": {"Aurora": "#7aa2f7", "Riviera": "#f7768e", "Highland": "#9ece6a"}}},
+  "labels": {
+    "title": "Night trains are heading for a record winter",
+    "subtitle": "{peak.route} is forecast to carry {peak.forecast:,.0f} passengers in December.",
+    "x": "",
+    "y": "Monthly passengers",
+    "color": "",
+    "caption": "Illustrative figures · dashed lines are forecasts from September 2025"
+  },
+  "theme": "midnight-theme.json",
+  "legend": "none",
+  "size": "wide"
+}"## }
+    Recipe { name: "warming", about: "A heatmap around zero, with the number in every tile", spec: r##"{
+  "data": "warming.csv",
+  "query": "SELECT CAST(year AS TEXT) AS year_label, month, anomaly_c, printf('%+.1f', anomaly_c) AS label FROM data ORDER BY year DESC, CASE month WHEN 'Jan' THEN 1 WHEN 'Feb' THEN 2 WHEN 'Mar' THEN 3 WHEN 'Apr' THEN 4 WHEN 'May' THEN 5 WHEN 'Jun' THEN 6 WHEN 'Jul' THEN 7 WHEN 'Aug' THEN 8 WHEN 'Sep' THEN 9 WHEN 'Oct' THEN 10 WHEN 'Nov' THEN 11 WHEN 'Dec' THEN 12 END",
+  "facts": {
+    "warmest": "SELECT year, avg(anomaly_c) AS avg_anomaly FROM data GROUP BY 1 ORDER BY avg_anomaly DESC LIMIT 1",
+    "hottest": "SELECT year, month, anomaly_c FROM data ORDER BY anomaly_c DESC LIMIT 1"
+  },
+  "fields": {
+    "month": {
+      "type": "ordered",
+      "levels": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    },
+    "year_label": {"type": "ordered", "levels": ["2025", "2024", "2023", "2022", "2021", "2020", "2019", "2018"]}
+  },
+  "aes": {"x": "month", "y": "year_label", "color": "anomaly_c", "label": "label"},
+  "layers": [{"geom": "tile"}, {"geom": "text", "set": {"size": 12}}],
+  "scales": {"color": {"palette": "rdbu", "reverse": true, "domain": [-1.6, 1.6]}},
+  "labels": {
+    "title": "{warmest.year} is the warmest year in this record",
+    "subtitle": "Warmest month: {hottest.month} {hottest.year}, at +{hottest.anomaly_c:.1f} °C above average",
+    "x": "",
+    "y": "",
+    "color": "Anomaly (°C)",
+    "caption": "Illustrative data · Temperature anomaly vs the 1991–2020 average"
+  },
+  "size": "wide"
+}"## }
+    Recipe { name: "commutes", about: "Violins and boxes in a panel for each city", spec: r##"{
+  "data": "commutes.csv",
+  "facts": {
+    "fastest": "SELECT city, mode, avg(minutes) AS minutes FROM data GROUP BY city, mode ORDER BY minutes ASC LIMIT 1",
+    "slowest": "SELECT city, mode, avg(minutes) AS minutes FROM data GROUP BY city, mode ORDER BY minutes DESC LIMIT 1"
+  },
+  "aes": {"x": "mode", "y": "minutes", "color": "mode"},
+  "layers": [{"geom": "density"}, {"geom": "box"}],
+  "facet": {"wrap": "city", "columns": 3},
+  "scales": {"color": {"values": {"Bike": "#2a9d8f", "Transit": "#e9c46a", "Car": "#e76f51"}}},
+  "labels": {
+    "title": "In Utrecht, the bike beats the car",
+    "subtitle": "Mean commute: {fastest.minutes:.0f} min for {fastest.mode} in {fastest.city}; {slowest.minutes:.0f} min for {slowest.mode} in {slowest.city}.",
+    "x": "",
+    "y": "Commute time (minutes)",
+    "color": "",
+    "caption": "Illustrative data · 80 trips per city and mode · Shapes show the distribution; boxes mark the middle half and median"
+  },
+  "theme": "coast-theme.json",
+  "legend": "none",
+  "size": [1080, 540]
+}"## }
+    Recipe { name: "population", about: "A population pyramid with ages in order", spec: r##"{
+  "data": "population.csv",
+  "query": "SELECT age_group, sex, CASE WHEN sex = 'Men' THEN -residents ELSE residents END AS plotted, printf('%.1f', residents) AS label FROM data",
+  "facts": {
+    "total": "SELECT sum(residents) FROM data",
+    "largest": "SELECT age_group, sum(residents) AS people FROM data GROUP BY 1 ORDER BY people DESC LIMIT 1"
+  },
+  "fields": {
+    "age_group": {
+      "type": "ordered",
+      "levels": [
+        "85+",
+        "80-84",
+        "75-79",
+        "70-74",
+        "65-69",
+        "60-64",
+        "55-59",
+        "50-54",
+        "45-49",
+        "40-44",
+        "35-39",
+        "30-34",
+        "25-29",
+        "20-24",
+        "15-19",
+        "10-14",
+        "5-9",
+        "0-4"
+      ]
+    }
+  },
+  "aes": {"x": "plotted", "y": "age_group", "color": "sex", "label": "label"},
+  "layers": [{"geom": "bar"}, {"geom": "text", "set": {"size": 11}}],
+  "scales": {"x": {"signs": false}, "color": {"values": {"Men": "#2f6690", "Women": "#d97757"}}},
+  "labels": {
+    "title": "Lakeside is growing older",
+    "subtitle": "{total:,.1f}k residents; {largest.age_group} is the largest group",
+    "x": "Residents (thousands)",
+    "y": "",
+    "color": "",
+    "caption": "Illustrative data · Residents by age and sex, 2026"
+  },
+  "theme": "editorial-theme.json",
+  "legend": "top",
+  "size": [1040, 800]
+}"## }
+    Recipe { name: "festival", about: "A plan with a marked week and a deadline", spec: r##"{
+  "data": "festival.csv",
+  "facts": {"tasks": "SELECT count(*) FROM data"},
+  "aes": {"y": "task", "low": "start", "high": "end", "color": "team"},
+  "layers": [
+    {"geom": "band", "set": {"x": ["2027-05-17", "2027-05-24"]}},
+    {"geom": "rule", "set": {"x": "2027-05-21", "label": "Opening night", "dashed": true, "color": "ink"}},
+    {"geom": "range", "set": {"size": 14}}
+  ],
+  "scales": {"color": {"values": {"Operations": "#2f6690", "Creative": "#d97757", "Partnerships": "#d6a12b"}}},
+  "labels": {
+    "title": "{tasks} workstreams, one opening night",
+    "subtitle": "Harbor Light Festival build plan · January–May 2027",
+    "x": "",
+    "y": "",
+    "color": "",
+    "caption": "Bars show planned start and finish dates · Dashed line marks the public opening"
+  },
+  "theme": "editorial-theme.json",
+  "legend": "top",
+  "size": [1040, 620]
 }"## }
 ]
 

@@ -1,0 +1,49 @@
+farm,country,process,altitude_m,price_usd_lb,cupping_score
+Finca La Esperanza,Colombia,Natural,2110,31.6,88.7
+Finca El Mirador,Colombia,Anaerobic,2020,35.4,88.2
+Hacienda La Palma,Colombia,Washed,1840,104.0,88.4
+El Roble,Colombia,Honey,1860,26.2,85.4
+Chelbesa,Ethiopia,Natural,2110,64.0,92.8
+Guji Highland,Ethiopia,Natural,1650,35.1,85.9
+Yirgacheffe Station,Ethiopia,Honey,2050,37.6,87.9
+Bensa,Ethiopia,Anaerobic,2010,36.8,88.3
+Nyeri AA,Kenya,Washed,1870,31.9,86.5
+Karimikui,Kenya,Anaerobic,2190,37.9,89.3
+Gatomboya,Kenya,Anaerobic,2180,39.0,89.3
+Kirinyaga Peaberry,Kenya,Washed,1900,26.0,87.8
+Antigua Vista,Guatemala,Anaerobic,2180,38.9,88.3
+Huehuetenango Cloud,Guatemala,Honey,1990,36.2,86.4
+Atitlán Lakeside,Guatemala,Anaerobic,1920,39.7,88.2
+Cobán Reserve,Guatemala,Natural,1640,22.8,84.2
+Cajamarca Alto,Peru,Washed,1820,30.9,86.4
+Amazonas Ridge,Peru,Natural,2010,35.2,88.3
+Cusco Valley,Peru,Honey,1660,33.6,86.7
+Chanchamayo,Peru,Anaerobic,2150,43.2,89.6
+Gakenke Hills,Rwanda,Honey,1870,38.1,86.0
+Huye Mountain,Rwanda,Washed,2070,28.4,87.5
+Nyamasheke,Rwanda,Washed,1480,18.5,85.0
+Musasa,Rwanda,Natural,2030,31.6,86.9
+Aceh Gayo,Indonesia,Washed,1500,20.3,84.0
+Bali Kintamani,Indonesia,Honey,1660,38.9,86.5
+Toraja Highlands,Indonesia,Anaerobic,1780,42.6,86.7
+Flores Bajawa,Indonesia,Washed,1760,27.3,85.4
+Cerrado Dulce,Brazil,Washed,1850,26.7,87.0
+Mantiqueira Estate,Brazil,Anaerobic,2240,48.6,89.5
+Mogiana,Brazil,Washed,1750,28.3,87.4
+Chapada Diamantina,Brazil,Honey,1560,34.2,85.0
+Tarrazú Honey,Costa Rica,Natural,1790,28.8,86.9
+Tres Ríos,Costa Rica,Honey,1730,32.9,85.0
+Naranjo,Costa Rica,Natural,1940,42.7,89.0
+Brunca,Costa Rica,Honey,1880,29.3,86.0
+Boquete Garden,Panama,Anaerobic,2150,78.0,93.7
+Volcán Barú,Panama,Natural,2110,33.1,88.3
+Santa Clara,Panama,Natural,1630,24.5,85.7
+Piedra de Candela,Panama,Honey,1960,36.2,88.2
+Marcala,Honduras,Honey,1540,27.5,86.3
+Santa Bárbara,Honduras,Washed,2020,32.6,86.8
+Copán,Honduras,Honey,1600,28.9,85.2
+La Paz,Honduras,Anaerobic,1910,49.0,89.4
+Chiapas Altos,Mexico,Natural,2080,31.4,87.5
+Veracruz Slope,Mexico,Natural,2020,34.0,86.7
+Oaxaca Pluma,Mexico,Anaerobic,2060,39.2,88.9
+Guerrero Mountain,Mexico,Washed,1500,18.9,84.1

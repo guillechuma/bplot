@@ -1,0 +1,79 @@
+{
+  "data": "night-trains.csv",
+  "facts": {
+    "peak": "SELECT route, forecast FROM data WHERE month = '2025-12-01' ORDER BY forecast DESC LIMIT 1"
+  },
+  "fields": {
+    "actual": {
+      "format": "{,.0f}"
+    },
+    "forecast": {
+      "format": "{,.0f}"
+    }
+  },
+  "aes": {
+    "x": "month",
+    "color": "route"
+  },
+  "layers": [
+    {
+      "geom": "band",
+      "set": {
+        "x": [
+          "2025-09-01",
+          "2025-12-15"
+        ],
+        "label": "Forecast"
+      }
+    },
+    {
+      "geom": "line",
+      "aes": {
+        "y": "actual"
+      },
+      "set": {
+        "size": 2.5
+      }
+    },
+    {
+      "geom": "line",
+      "aes": {
+        "y": "forecast"
+      },
+      "set": {
+        "size": 2.5,
+        "dashed": true
+      }
+    },
+    {
+      "geom": "text",
+      "aes": {
+        "y": "forecast",
+        "label": "route"
+      },
+      "set": {
+        "size": 13
+      }
+    }
+  ],
+  "scales": {
+    "color": {
+      "values": {
+        "Aurora": "#7aa2f7",
+        "Riviera": "#f7768e",
+        "Highland": "#9ece6a"
+      }
+    }
+  },
+  "labels": {
+    "title": "Night trains are heading for a record winter",
+    "subtitle": "{peak.route} is forecast to carry {peak.forecast:,.0f} passengers in December.",
+    "x": "",
+    "y": "Monthly passengers",
+    "color": "",
+    "caption": "Illustrative figures · dashed lines are forecasts from September 2025"
+  },
+  "theme": "midnight-theme.json",
+  "legend": "none",
+  "size": "wide"
+}

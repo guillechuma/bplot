@@ -1,0 +1,61 @@
+{
+  "data": "festival.csv",
+  "facts": {
+    "tasks": "SELECT count(*) FROM data"
+  },
+  "aes": {
+    "y": "task",
+    "low": "start",
+    "high": "end",
+    "color": "team"
+  },
+  "layers": [
+    {
+      "geom": "band",
+      "set": {
+        "x": [
+          "2027-05-17",
+          "2027-05-24"
+        ]
+      }
+    },
+    {
+      "geom": "rule",
+      "set": {
+        "x": "2027-05-21",
+        "label": "Opening night",
+        "dashed": true,
+        "color": "ink"
+      }
+    },
+    {
+      "geom": "range",
+      "set": {
+        "size": 14
+      }
+    }
+  ],
+  "scales": {
+    "color": {
+      "values": {
+        "Operations": "#2f6690",
+        "Creative": "#d97757",
+        "Partnerships": "#d6a12b"
+      }
+    }
+  },
+  "labels": {
+    "title": "{tasks} workstreams, one opening night",
+    "subtitle": "Harbor Light Festival build plan · January–May 2027",
+    "x": "",
+    "y": "",
+    "color": "",
+    "caption": "Bars show planned start and finish dates · Dashed line marks the public opening"
+  },
+  "theme": "editorial-theme.json",
+  "legend": "top",
+  "size": [
+    1040,
+    620
+  ]
+}
