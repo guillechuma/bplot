@@ -432,6 +432,7 @@ Text is the hardest part, because layout needs to know how wide it is.
   reads and joins files but doesn't draw. The file has no dates, so the same plot always makes the same bytes.
 - **Sizes on paper** only change what a scene unit is worth: 7/12 of a point instead of 3/4, so the 12 units of axis
   text make 7 points. Layout doesn't know about it. SVG gets its size in mm, and PNG 300 dpi and a note of it.
+  `--dpi` changes only that, so it is a flag: a spec says what a plot is, not how sharp one file of it is.
 - **PNG shapes** are drawn with the `svg` package's fill and stroke functions. We clip lines at the panel
   edge ourselves, because it doesn't. It has no dashed lines either, so we cut those into pieces.
 - **Not at first:** kerning, and scripts that need shaping, such as Arabic and Hindi. Characters missing

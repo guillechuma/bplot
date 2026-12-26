@@ -19,6 +19,7 @@
 - **Print:** `"size": "85mm"` is a width on paper with a height that fits, and `["85mm", "60mm"]` sets both. `cm` and
   `in` work too. Axis text is then 7 points and titles are larger, so don't shrink the figure afterwards. The figure fills
   the page, so for a page with margins, subtract them. Write it as `.pdf`, or as `.png` with 300 pixels per inch.
+  If a journal wants more, use `bplot draw plot.json -o plot.png --dpi 600`.
   More than 5,000 marks become one picture inside a PDF, with the axes and text still sharp and editable.
   `"theme": "print"` suits most journals.
 - **Dates** in a spec are written year first: `2024-03-01`, `2024-03` or `2024-03-01T14:30`. Files can also
@@ -27,7 +28,7 @@
 - **Titles**, subtitles and captions go on up to three lines. Write `\n` to choose where a line ends:
   `"title": "Sales doubled\nin the north"`. Other words stay on one line. Margins and ticks are
   handled for you. Leave out `size` unless asked.
-  A PNG has twice as many pixels as `size`, so that it looks sharp. For labels at
-  chosen places, use `"scales": {"x": {"ticks": [0, 2, 4, 8, 12]}}`. An empty title, `"x": ""`, leaves no space.
+  A PNG has twice as many pixels as `size`, so that it looks sharp. `--dpi 96` gives exactly `size`, and a higher
+  number more pixels with the same layout. It belongs to `draw`, so a spec doesn't keep it. For labels at chosen places, use `"scales": {"x": {"ticks": [0, 2, 4, 8, 12]}}`. An empty title, `"x": ""`, leaves no space.
 - bplot plots tidy data: one row for each thing, one column for each kind of value. Join, filter and
   reshape with your own tools or with `query`.

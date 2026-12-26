@@ -186,7 +186,7 @@ pub struct Report {
     /// The titles with their facts filled in, when there are any, and the facts before rounding.
     @std.Json(omit_empty) pub labels: Option<Said> = .None
     @std.Json(omit_empty) pub facts: Vec<Fact>
-    /// Width and height, as in the spec. A PNG has twice as many pixels each way, or 300 per inch of a size on paper.
+    /// Width and height, as in the spec. A PNG has twice as many pixels each way, or 300 per inch of a size on paper, unless `--dpi` says otherwise.
     /// For a plot in a figure, its part of the page.
     pub size: std.json.Value
     /// How many small plots there are, when there is more than one.

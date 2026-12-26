@@ -7,7 +7,7 @@ description: Draw plots and charts (scatter, bubble, line, bar, histogram, boxpl
 
 1. Start with `bplot guide quick`. Use `bplot guide charts` to choose a geometry, `stats` for aggregation or intervals, `style` for labels and scales, `themes` for backgrounds and color palettes, and `sql` for joins.
 2. Run `bplot describe FILE` before writing a spec, so column names and meanings are known, not guessed.
-3. Draw with `bplot draw plot.json -o plot.png`. When starting from flags, add `--save-spec plot.json` for a chart the user can revise. For a paper, set `"size": "85mm"` and write a `.pdf`. For someone who will open it in a browser, also write a `.html`, which shows numbers under the pointer. For several plots on one page, write one spec with `plots`, as `bplot guide figures` shows, instead of joining images.
+3. Draw with `bplot draw plot.json -o plot.png`. When starting from flags, add `--save-spec plot.json` for a chart the user can revise. For a paper, set `"size": "85mm"` and write a `.pdf`, or a `.png` with `--dpi 600` if the journal asks for that. For someone who will open it in a browser, also write a `.html`, which shows numbers under the pointer. For several plots on one page, write one spec with `plots`, as `bplot guide figures` shows, instead of joining images.
 4. When a title, subtitle or caption quotes a number from the data, don't type it. Let `facts` fill it in, as `bplot guide sql` shows.
 5. Inspect the image and compare rows read with rows drawn. Read warnings and notes; fix or explain omissions that affect the result. See `bplot guide reports` to interpret them.
 

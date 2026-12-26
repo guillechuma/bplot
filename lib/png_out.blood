@@ -6,7 +6,22 @@ pub const PNG_SCALE: f64 = 2.0
 
 pub fn Scene.to_png(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
     let png = image.png_encode(scene.to_image(scene.zoom())?)?
-    if scene.printed() { with_dpi(png) } else { png }
+    if scene.printed() { with_dpi(png, PRINT_DPI) } else { png }
+}
+
+/// A PNG with `dpi` pixels for each inch of a size on paper. A size in pixels has 96 to the inch, as on the web.
+pub fn Scene.to_png_with(scene: Scene, dpi: f64) -> Vec<u8> fails { svg.Error, image.Error } {
+    with_dpi(image.png_encode(scene.to_image(scene.unit * dpi / 72.0)?)?, dpi)
+}
+
+/// The most pixels that the `svg` package draws, 256 MiB of them, and the most on one side. Both leave room for rounding.
+priv const MOST_PIXELS: f64 = 6.7e7
+priv const LONGEST_SIDE: f64 = 32767.0
+
+/// The highest `dpi` for a PNG of this size.
+pub fn Scene.most_dpi(scene: Scene) -> f64 {
+    let zoom = (MOST_PIXELS / (scene.width * scene.height)).sqrt().min(LONGEST_SIDE / scene.width.max(scene.height))
+    (zoom * 72.0 / scene.unit).floor()
 }
 
 /// A PNG with `zoom` pixels per scene unit.
@@ -22,10 +37,10 @@ fn Scene.zoom(scene: Scene) -> f64 { if scene.printed() { scene.unit * PRINT_DPI
 priv const PNG_HEADER: u64 = 33
 
 /// Notes in a PNG how large it is on paper, so that programs place it at that size.
-priv fn with_dpi(png: Vec<u8>) -> Vec<u8> {
+priv fn with_dpi(png: Vec<u8>, dpi: f64) -> Vec<u8> {
     let part = std.bytes.Bytes.new()
     part.push_str("pHYs")
-    let per_meter = (PRINT_DPI / 0.0254).round().to_u32()
+    let per_meter = (dpi / 0.0254).round().to_u32()
     part.push_u32_be(per_meter)
     part.push_u32_be(per_meter)
     part.push_byte(1)
@@ -55,6 +70,8 @@ priv fn picture(shapes: [Shape], page: Panel, scale: f64, ground: u32, paper: u3
     let path = svg.path_buf_new(512)
     let line = svg.path_buf_new(4)
     let outline = svg.path_buf_new(64)
+    // How far a line's round parts may be from a true curve. Beyond the usual sizes, corners would show.
+    let off = 0.1 * (2.5 / scale).min(1.0)
     let zoom = svg.tf_mul(svg.tf_scale(scale, scale), svg.tf_translate(0.0 - page.x, 0.0 - page.y))
     for shape in shapes {
         path.clear()
@@ -67,7 +84,7 @@ priv fn picture(shapes: [Shape], page: Panel, scale: f64, ground: u32, paper: u3
                 svg.build_ellipse_path(mut path, x, y, r, r)
                 svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(fill), mut scratch)
                 if edge > 0.0 {
-                    svg.expand_stroke(path, stroke_style(edge), 0.1, mut stroke, mut outline)
+                    svg.expand_stroke(path, stroke_style(edge), off, mut stroke, mut outline)
                     svg.raster_fill_solid(mut canvas, outline, zoom, .NonZero, premultiplied(paper), mut scratch)
                 }
             }
@@ -78,7 +95,7 @@ priv fn picture(shapes: [Shape], page: Panel, scale: f64, ground: u32, paper: u3
                 path.close()
                 svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(fill), mut scratch)
                 if edge > 0.0 {
-                    svg.expand_stroke(path, stroke_style(edge), 0.1, mut stroke, mut outline)
+                    svg.expand_stroke(path, stroke_style(edge), off, mut stroke, mut outline)
                     svg.raster_fill_solid(mut canvas, outline, zoom, .NonZero, premultiplied(paper), mut scratch)
                 }
             }
@@ -86,14 +103,14 @@ priv fn picture(shapes: [Shape], page: Panel, scale: f64, ground: u32, paper: u3
                 line.clear()
                 line.move_to(x1, y1)
                 line.line_to(x2, y2)
-                svg.expand_stroke(line, stroke_style(width), 0.1, mut stroke, mut path)
+                svg.expand_stroke(line, stroke_style(width), off, mut stroke, mut path)
                 svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(color), mut scratch)
             }
             .Path { points, width, color } => {
                 line.clear()
                 line.move_to(points[0].0, points[0].1)
                 for i in 1..points.len() { line.line_to(points[i].0, points[i].1) }
-                svg.expand_stroke(line, svg.StrokeStyle { width, cap: .Round, join: .Round, miter_limit: 4.0 }, 0.1, mut stroke, mut path)
+                svg.expand_stroke(line, svg.StrokeStyle { width, cap: .Round, join: .Round, miter_limit: 4.0 }, off, mut stroke, mut path)
                 svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(color), mut scratch)
             }
             .Dashes { points, width, color } => {
@@ -103,7 +120,7 @@ priv fn picture(shapes: [Shape], page: Panel, scale: f64, ground: u32, paper: u3
                     line.move_to(dash[0].0, dash[0].1)
                     for i in 1..dash.len() { line.line_to(dash[i].0, dash[i].1) }
                 }
-                svg.expand_stroke(line, svg.StrokeStyle { width, cap: .Butt, join: .Round, miter_limit: 4.0 }, 0.1, mut stroke, mut path)
+                svg.expand_stroke(line, svg.StrokeStyle { width, cap: .Butt, join: .Round, miter_limit: 4.0 }, off, mut stroke, mut path)
                 svg.raster_fill_solid(mut canvas, path, zoom, .NonZero, premultiplied(color), mut scratch)
             }
             .Area { points, fill } => {

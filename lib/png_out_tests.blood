@@ -22,3 +22,29 @@ test "half-transparent fills mix with what is below" {
     let c = color_at([.Rect { x: 0.0, y: 0.0, w: 40.0, h: 40.0, fill: 0xFF00_0080 }], 10, 10)?
     assert c >> 16 == 255 && (c & 255) >= 126 && (c & 255) <= 128
 }
+
+test "a PNG can have other pixels per inch with the same layout" {
+    let small = Scene { width: 40.0, height: 30.0, title: "", shapes: [.Rect { x: 10.0, y: 10.0, w: 20.0, h: 10.0, fill: 0x0000_00FF }] }
+    let sizes: [(f64, u32, u32, u32); 3] = [(96.0, 40, 30, 3780), (192.0, 80, 60, 7559), (600.0, 250, 188, 23622)]
+    for (dpi, wide, high, per_meter) in sizes {
+        let png = small.to_png_with(dpi)?
+        let picture = image.decode(png, image.Caps.default())?
+        assert picture.w == wide && picture.h == high && std.bytes.load_u32_be(png, 41) == per_meter
+        // The middle of the page is in the black box at every size, and the corner never is.
+        assert picture.pixels[((high / 2 * wide + wide / 2) * 4).to_u64()] == 0 && picture.pixels[0] == 255
+    }
+    let same = image.decode(small.to_png_with(192.0)?, image.Caps.default())?
+    assert same.pixels == image.decode(small.to_png()?, image.Caps.default())?.pixels
+    // On paper, inches are real: 72 points are 600 pixels.
+    let paper = Scene { width: 72.0, height: 36.0, title: "", unit: 1.0, shapes: [] }
+    let picture = image.decode(paper.to_png_with(600.0)?, image.Caps.default())?
+    assert picture.w == 600 && picture.h == 300
+}
+
+test "the highest pixels per inch can be drawn" {
+    let sizes: [(f64, f64, f64); 3] = [(4000.0, 4000.0, 196.0), (4000.0, 180.0, 786.0), (1040.0, 660.0, 948.0)]
+    for (width, height, most) in sizes {
+        let scene = Scene { width, height, title: "", shapes: [] }
+        assert scene.most_dpi() == most && scene.to_image(most / 96.0)?.w > 0
+    }
+}

@@ -63,6 +63,7 @@ pub struct DrawArgs {
     pub plot: PlotArgs
     @cli.Command(short: "o", value_name: "PATH", help: "Where to write the plot, ending in .png, .svg, .pdf or .html", default: "plot.png")
     pub output: str
+    @cli.Command(value_name: "NUMBER", help: "Pixels per inch of a .png, 24 to 2400, with the same layout. 300 if left out for a size on paper, and 192 for a size in pixels, where 96 gives exactly those pixels") pub dpi: Option<u64>
     @cli.Command(value_name: "PATH", help: "Also save a reusable .json spec with data paths relative to its folder") pub save_spec: Option<str>
     @cli.Command(help: "Print the JSON spec for these options instead of drawing") pub spec: bool
     @cli.Command(help: "Print JSON") pub json: bool
@@ -196,8 +197,18 @@ priv fn drawn(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio,
     if !svg && !pdf && !page && !d.output.ends_with(".png") {
         fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png, .svg, .pdf or .html", suggest: if d.output.ends_with(".eps") { "${d.output[0..d.output.len() - 4]}.pdf" } else { "plot.png" } })
     }
+    if d.dpi is .Some(dpi) {
+        if svg || pdf || page {
+            fail only(bplot.Problem { code: "needs_png", at: "--dpi", message: "only a .png has pixels per inch. ${if page { "A web page" } else if svg { "An SVG" } else { "A PDF" }} is sharp at every size", suggest: "leave out --dpi, or write a .png" })
+        }
+        if dpi < 24 || dpi > 2400 { fail only(bplot.Problem { code: "out_of_range", at: "--dpi", message: "it must be 24 to 2400", suggest: if dpi < 24 { "24" } else { "2400" } }) }
+    }
     let plot = plot_from(spec, base, .None, page)?
-    let image = picture_of(plot.scene, d.output)?
+    if d.dpi is .Some(dpi) {
+        let most = plot.scene.most_dpi()
+        if dpi.to_f64() > most { fail only(bplot.Problem { code: "too_many_pixels", at: "--dpi", message: "a plot of this size can have at most ${most.to_u64()}", suggest: "${most.to_u64()}" }) }
+    }
+    let image = picture_of(plot.scene, d.output, d.dpi)?
     if (svg || pdf || page) && plot.scene.pictured() > 0 {
         plot.report.notes.push(bplot.Problem {
             code: "drawn_as_picture", message: "${plot.scene.pictured()} marks are one picture inside the ${if svg { "SVG" } else if pdf { "PDF" } else { "page" }}, which keeps the file small. Axes, titles and labels are still shapes and text"
@@ -220,9 +231,9 @@ priv fn drawn(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio,
     if json { std.json.encode(plot.report) } else { report_text(plot.report) }
 }
 
-/// The bytes of an SVG, PDF, web page or PNG, by the ending of `path`.
-priv fn picture_of(scene: bplot.Scene, path: str) -> Vec<u8> fails { bplot.Problems } {
-    try { if path.ends_with(".svg") { scene.to_svg()?.view_of().to_vec() } else if path.ends_with(".pdf") { scene.to_pdf()? } else if path.ends_with(".html") { scene.to_html()? } else { scene.to_png()? } } catch {
+/// The bytes of an SVG, PDF, web page or PNG, by the ending of `path`. Only a PNG has a `dpi`.
+priv fn picture_of(scene: bplot.Scene, path: str, dpi: Option<u64>) -> Vec<u8> fails { bplot.Problems } {
+    try { if path.ends_with(".svg") { scene.to_svg()?.view_of().to_vec() } else if path.ends_with(".pdf") { scene.to_pdf()? } else if path.ends_with(".html") { scene.to_html()? } else if dpi is .Some(n) { scene.to_png_with(n.to_f64())? } else { scene.to_png()? } } catch {
         _ => fail only(bplot.Problem { code: "cannot_draw", at: "size", message: "the plot couldn't be turned into an image", suggest: "use a smaller size" })
     }
 }

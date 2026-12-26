@@ -17,6 +17,13 @@ test "each mistake with files is found" {
             for m in more { args.push(m.clone()) }
             assert refusal(args)?.contains("\"$code\"")
         }
+        for (code, more) in [("needs_png", "-o p.svg --dpi 600"), ("needs_png", "-o p.pdf --dpi 600"), ("out_of_range", "--dpi 0"), ("out_of_range", "--dpi 2401"), ("too_many_pixels", "--dpi 2000")] {
+            let args = draw.clone()
+            for m in more.split(" ") { args.push(m.clone()) }
+            let said = refusal(args)?
+            assert said.contains("\"$code\"") && said.contains(r#""at":"--dpi""#)
+        }
+        assert !std.sys.Fs.exists("p.svg")? && !std.sys.Fs.exists("plot.png")?
         std.sys.Stdio.Capture.feed_text(DATA)
         assert refusal(["view", "in.json"])?.contains(r#""not_a_file""#)
         assert refusal(["draw", "s.json", "--x", "mass"])?.contains(r#""needs_data""#)
@@ -56,7 +63,7 @@ test "standard input can't be saved in a spec" {
 
 test "a picture too large to make, a query too large to run and a window that stays shut say what to do" {
     let huge = bplot.Scene { width: 1.0e9, height: 1.0e9, title: "", shapes: [] }
-    let why = try { let _ = picture_of(huge, "p.png")?; "" } catch { bplot.Problems { list } => list[0].code.clone() }
+    let why = try { let _ = picture_of(huge, "p.png", .None)?; "" } catch { bplot.Problems { list } => list[0].code.clone() }
     assert why == "cannot_draw"
     assert sql_problem(.ResourceLimit, "SELECT 1", "query", []).code == "too_much_data"
     let shut = no_window("s.json", "no display")
