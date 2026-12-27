@@ -26,20 +26,22 @@ Click a chart to see its spec, or [browse all 46](examples/README.md).
 
 ## Install
 
-The name is short for Blood plot, after [Blood](https://github.com/anomalyco/blood), the language it is written in.
-Install Blood 0.0.24 or newer, and on Linux the `lld` package, then:
+On Linux (x86-64 or ARM) or a Mac with Apple silicon:
 
 ```sh
-git clone https://github.com/guillechuma/bplot.git && cd bplot
-blood pkg fetch
-blood build --release --lto thin bplot_cli.main -o target/bplot
+curl -fsSL https://github.com/guillechuma/bplot/releases/latest/download/install.sh | sh
 ```
 
-The program is `target/bplot`. It needs no other files, so copy it to any folder on your `PATH`.
+It puts one program, `bplot`, in `~/.local/bin`. Run it again to update. To choose another folder, end the command with
+`BPLOT_INSTALL_DIR=/your/folder sh`. You can also download the program from the
+[releases](https://github.com/guillechuma/bplot/releases).
+
+Linux needs glibc 2.34 or newer, as in Ubuntu 22.04, Debian 12 and RHEL 9. On other systems, you can try to
+[build it](#build-it-yourself).
 
 ## Make your first chart
 
-From the repository's folder:
+The examples use files from this repository. In a copy of it, run:
 
 ```sh
 bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species -o penguins.png
@@ -120,6 +122,19 @@ The whole guide is in the program, and here to read in a browser:
 | Look up a key | [Every key](docs/guide/keys.md) | `bplot guide keys` |
 
 `bplot view` opens a window that follows changes to a spec and its data. It is a [separate program](docs/viewer.md).
+
+## Build it yourself
+
+The name is short for Blood plot, after [Blood](https://github.com/anomalyco/blood), the language it is written in.
+Install Blood 0.0.24 or newer, and on Linux the `lld` package, then:
+
+```sh
+git clone https://github.com/guillechuma/bplot.git && cd bplot
+blood pkg fetch
+blood build --release --lto thin bplot_cli.main -o target/bplot
+```
+
+The program is `target/bplot`. It needs no other files, so copy it to any folder on your `PATH`.
 
 ## Develop
 
