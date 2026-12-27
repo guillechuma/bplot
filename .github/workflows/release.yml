@@ -18,6 +18,7 @@ concurrency:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           # Debian 12 has an old enough glibc for the program to run on most systems, and a new enough Clang for Blood.
@@ -80,6 +81,7 @@ jobs:
   install:
     needs: pack
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { on: ubuntu-24.04, container: "ubuntu:22.04" }
