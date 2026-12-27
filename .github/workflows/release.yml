@@ -5,6 +5,8 @@ name: release
 on:
   push:
     tags: ["v*"]
+    # Only for the first test run, because GitHub starts a workflow by hand only once it is on master. Remove it then.
+    branches: [releases]
   workflow_dispatch:
 
 permissions:
