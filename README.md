@@ -126,7 +126,7 @@ The whole guide is in the program, and here to read in a browser:
 ## Build it yourself
 
 The name is short for Blood plot, after [Blood](https://github.com/anomalyco/blood), the language it is written in.
-Install Blood 0.0.24 or newer, and on Linux the `lld` package, then:
+Install Blood 0.0.25 or newer, and on Linux the `lld` package, then:
 
 ```sh
 git clone https://github.com/guillechuma/bplot.git && cd bplot

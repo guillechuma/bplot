@@ -470,7 +470,7 @@ The agent tests decide design arguments. If models keep getting a key wrong, we 
 ## Risks
 
 - **Blood is pre-alpha.** We pin the compiler version and keep dependencies few.
-- **`bplot` is locked to the packages of Blood 0.0.24.** 0.0.20 can't compile it: `@derive(std.Json)` refused
+- **`bplot` is locked to the packages of Blood 0.0.25.** 0.0.20 can't compile it: `@derive(std.Json)` refused
   some layer types that have default settings.
 - **`ui` can't use a wgpu-native in a home folder as a downloaded package.** Blood refuses headers from there
   ([2922](https://github.com/anomalyco/blood/issues/2922)). `tools/view.sh` puts a copy of the locked version in the

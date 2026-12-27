@@ -6,10 +6,10 @@ runs:
     - shell: bash
       env:
         # To upgrade, copy the checksums from SHA256SUMS.txt in Blood's release.
-        VERSION: 0.0.24
-        LINUX_X64: e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94
-        LINUX_ARM64: 668b100fa33ad18a6ecd06977bf758c0c24eccdcdf2ea8f813d37d83c7f483d9
-        MACOS_ARM64: 092cfc0b1a1b47b59e237d0ccf419a0c39ccc57e2f88b348fea947490574fac7
+        VERSION: 0.0.25
+        LINUX_X64: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+        LINUX_ARM64: 68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249
+        MACOS_ARM64: d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
       run: |
         case "$RUNNER_OS-$RUNNER_ARCH" in
           Linux-X64) name=linux-x86_64 sum=$LINUX_X64 ;;
