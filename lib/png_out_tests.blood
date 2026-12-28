@@ -48,3 +48,19 @@ test "the highest pixels per inch can be drawn" {
         assert scene.most_dpi() == most && scene.to_image(most / 96.0)?.w > 0
     }
 }
+
+test "a PNG holds the same pixels as the drawing" {
+    let shapes: Vec<Shape> = [
+        .Rect { x: 4.0, y: 5.0, w: 20.0, h: 9.0, fill: 0x1122_33FF }
+        .Circle { x: 25.0, y: 20.0, r: 8.0, fill: 0xD977_5780, edge: 1.0 }
+    ]
+    // A see-through page takes the other way to a PNG.
+    for paper in [0xFFFF_FFFFu32, 0x2030_40FF, 0xFFFF_FF00] {
+        for (width, height) in [(40.0f64, 30.0f64), (0.5, 30.0), (40.0, 0.5)] {
+            let scene = Scene { width, height, title: "", shapes: shapes.clone(), paper }
+            let drawn = scene.to_image(PNG_SCALE)?
+            let read = image.decode(scene.to_png()?, image.Caps.default())?
+            assert read.w == drawn.w && read.h == drawn.h && read.pixels == drawn.pixels
+        }
+    }
+}

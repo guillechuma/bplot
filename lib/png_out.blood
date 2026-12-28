@@ -5,13 +5,13 @@ namespace bplot
 pub const PNG_SCALE: f64 = 2.0
 
 pub fn Scene.to_png(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
-    let png = image.png_encode(scene.to_image(scene.zoom())?)?
+    let png = png_of(scene.to_image(scene.zoom())?)?
     if scene.printed() { with_dpi(png, PRINT_DPI) } else { png }
 }
 
 /// A PNG with `dpi` pixels for each inch of a size on paper. A size in pixels has 96 to the inch, as on the web.
 pub fn Scene.to_png_with(scene: Scene, dpi: f64) -> Vec<u8> fails { svg.Error, image.Error } {
-    with_dpi(image.png_encode(scene.to_image(scene.unit * dpi / 72.0)?)?, dpi)
+    with_dpi(png_of(scene.to_image(scene.unit * dpi / 72.0)?)?, dpi)
 }
 
 /// The most pixels that the `svg` package draws, 256 MiB of them, and the most on one side. Both leave room for rounding.
@@ -25,13 +25,68 @@ pub fn Scene.most_dpi(scene: Scene) -> f64 {
 }
 
 /// A PNG with `zoom` pixels per scene unit.
-pub fn Scene.to_png_at(scene: Scene, zoom: f64) -> Vec<u8> fails { svg.Error, image.Error } { image.png_encode(scene.to_image(zoom)?)? }
+pub fn Scene.to_png_at(scene: Scene, zoom: f64) -> Vec<u8> fails { svg.Error, image.Error } { png_of(scene.to_image(zoom)?)? }
 
 /// Pixels per inch of plots with a size on paper.
 pub const PRINT_DPI: f64 = 300.0
 
 /// Pixels per scene unit in a PNG.
 fn Scene.zoom(scene: Scene) -> f64 { if scene.printed() { scene.unit * PRINT_DPI / 72.0 } else { PNG_SCALE } }
+
+/// How hard to compress. The next level takes about 4 times as long and makes plots a tenth smaller.
+priv const PNG_LEVEL: u8 = 3
+
+/// The bytes of a PNG. Plots are mostly flat color, which compresses well without the filters that `image` tries on
+/// every row, and in a fifth of the time. A picture with see-through parts is left to `image`.
+priv fn png_of(picture: image.Image) -> Vec<u8> fails { image.Error } {
+    let rows = rgb_rows(picture) ?? return image.png_encode(picture)?
+    let size = std.bytes.Bytes.new()
+    size.push_u32_be(picture.w)
+    size.push_u32_be(picture.h)
+    // 8 bits for each of red, green and blue, not interlaced.
+    size.push_bytes([8, 2, 0, 0, 0])
+    let packed = std.compress.deflate.deflate_zlib_level(rows, PNG_LEVEL)
+    let out = std.bytes.Bytes.with_capacity(packed.len() + 57)
+    out.push_bytes(b"\x89PNG\r\n\x1a\n")
+    push_part(mut out, "IHDR", size.view_of())
+    push_part(mut out, "IDAT", packed)
+    push_part(mut out, "IEND", [])
+    out.view_of().to_vec()
+}
+
+priv fn push_part(mut out: std.bytes.Bytes, name: str, data: [u8]) {
+    out.push_u32_be(data.len().to_u32())
+    let from = out.len()
+    out.push_str(name)
+    out.push_bytes(data)
+    out.push_u32_be(std.hash.crc32(out.view_of()[from..out.len()]))
+}
+
+/// The rows of a picture as a PNG stores them, or none if some of it is see-through. A row like the one above it
+/// says only that, and the others are stored as they are.
+priv fn rgb_rows(picture: image.Image) -> Option<Vec<u8>> {
+    let (wide, high) = (picture.w.to_u64(), picture.h.to_u64())
+    let pixels = picture.pixels.view_of()
+    let out = Vec.filled<u8>((wide * 3 + 1) * high, 0)
+    let to = out.view_of_mut()
+    let solid: u8 = 255
+    for y in 0..high {
+        let at = y * (wide * 3 + 1)
+        let row = pixels[y * wide * 4..(y + 1) * wide * 4]
+        if y > 0 && row == pixels[(y - 1) * wide * 4..y * wide * 4] {
+            // Filter 2 stores the difference from the row above, which is all zeros here.
+            to[at] = 2
+            continue
+        }
+        for x in 0..wide {
+            to[at + 1 + x * 3] = row[x * 4]
+            to[at + 2 + x * 3] = row[x * 4 + 1]
+            to[at + 3 + x * 3] = row[x * 4 + 2]
+            solid = solid & row[x * 4 + 3]
+        }
+    }
+    if solid == 255 { .Some(out) } else { .None }
+}
 
 /// Where a PNG's first part ends, which has its size.
 priv const PNG_HEADER: u64 = 33
