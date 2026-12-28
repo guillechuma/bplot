@@ -2,8 +2,9 @@
 
 **Publication-ready charts from one command.**
 
-bplot turns CSV, TSV, JSON, Parquet and Arrow files into PNG, SVG, PDF or web pages with tooltips. It is a single
-program that works offline, written in [Blood](https://github.com/anomalyco/blood).
+bplot is a command-line charting tool built for humans and AI agents. It turns CSV, TSV, JSON, Parquet and Arrow
+files into PNG, SVG, PDF or web pages with tooltips. Written in [Blood](https://github.com/anomalyco/blood),
+it runs offline as a single program.
 
 [Install](#install) · [First chart](#make-your-first-chart) · [Chart suggestions](#chart-suggestions) · [Documentation](docs/README.md) · [Gallery](examples/README.md)
 
