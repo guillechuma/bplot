@@ -137,8 +137,8 @@ The whole guide is in the program, and here to read in a browser:
 
 ## Build it yourself
 
-The name is short for Blood plot. Install [Blood](https://github.com/anomalyco/blood) 0.0.25 or newer, and on
-Linux the `lld` package, then:
+The name is short for Blood plot. Install [Blood](https://github.com/anomalyco/blood) 0.0.26 or newer, and on
+Linux the `lld` package. The repo pins 0.0.26, and a newer Blood offers to download that version. Then:
 
 ```sh
 git clone https://github.com/guillechuma/bplot.git && cd bplot

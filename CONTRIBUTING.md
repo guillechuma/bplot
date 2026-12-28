@@ -1,6 +1,6 @@
 # Contributing to bplot
 
-Use Blood 0.0.25 to match [CI](.github/actions/blood/action.yml). Run commands from the repo root.
+Use Blood 0.0.26, which `workspace.blood` pins, to match [CI](.github/actions/blood/action.yml). Run commands from the repo root.
 See [how the engine works](docs/architecture.md) before changing chart behavior.
 
 ## Build and test
@@ -33,6 +33,16 @@ If the guide or gallery changes, rebuild and regenerate the affected files befor
 - To compare suggestion costs on Linux or macOS, run
   `python3 tools/bench_suggest.py /path/to/old/bplot target/bplot`. This measures a deterministic wide CSV,
   including process startup and peak resident memory. Use similarly optimized binaries.
+
+## Upgrade Blood
+
+1. Run `blood update`, then read the upgrade guide that it names.
+2. Run `blood toolchain use X.Y.Z` and `blood pkg update` in the repo root, and preview the migration with
+   `blood rewrite --to X.Y.Z --from OLD`.
+3. Set the same `toolchain` in `view/workspace.blood` and `tools/ui/package.blood`, then run `tools/view.sh lock`.
+4. Set the version and checksums in `.github/actions/blood/action.yml`, and the version in this file, the README
+   and `docs/design.md`.
+5. Run the checks above and `tools/view.sh test`. The viewer has its own build, so `blood test` doesn't cover it.
 
 ## Release checklist
 

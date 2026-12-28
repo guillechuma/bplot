@@ -7,6 +7,8 @@ Package {
     deps: [
         Dep { name: "bplot", source: .Path { path: "../lib" }, caps: [] }
         Dep { name: "bplot_cli", source: .Path { path: "../cli" }, caps: [.Clock, .Env, .Fs, .Process, .Stdio] }
+        Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "svg", source: .Blood, caps: [] }
         // `tools/view.sh` puts these two in the workspace, at the version that tools/ui pins.
         Dep { name: "ui", allow_ffi: true }
         Dep { name: "ui.app", allow_ffi: true }
