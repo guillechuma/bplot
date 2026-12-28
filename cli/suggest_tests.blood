@@ -68,3 +68,51 @@ test "nearby distinct pairs can overlap on the actual page" {
         assert out.contains(r#""recommended":{"id":"count_tiles""#) && out.contains("overplotting")
     }
 }
+
+test "missing subject IDs matter only on usable pairs" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str("t,mass,id\n1,3,A\n2,4,A\n1,7,\n2,8,\n3,,\n"))?
+        assert refusal(["suggest", "d.csv", "--x", "t", "--y", "mass", "--group", "id"])?.contains("missing_group")
+        let (code, out) = bplot_with(["suggest", "d.csv", "--x", "t", "--y", "mass", "--group", "id", "--query", "SELECT * FROM data WHERE mass IS NULL OR id IS NOT NULL"])?
+        assert code == 0 && out.contains("trajectories") && out.contains(r#""complete":2"#)
+    }
+}
+
+test "a row_mismatch excludes only the alternative that changes the denominator" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str("kind,label\na,r\na,s\na,\nb,s\n"))?
+        let (code, out) = bplot_with(["suggest", "d.csv", "--x", "kind", "--y", "label"])?
+        assert code == 0 && out.contains("count_heatmap") && out.contains(r#""complete":3"#) && !out.contains("proportions")
+        assert bplot_with(["suggest", "d.csv", "--x", "kind", "--y", "label", "--query", "SELECT * FROM data WHERE label IS NOT NULL"])?.1.contains("proportions")
+    }
+}
+
+test "dates and labels give a count heatmap in either orientation" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str("day,city\n2025-01-01,a\n2025-01-01,a\n2025-01-02,b\n"))?
+        assert bplot_with(["suggest", "d.csv", "--x", "day", "--y", "city"])?.1.contains("count_heatmap")
+        assert bplot_with(["suggest", "d.csv", "--x", "city", "--y", "day"])?.1.contains("count_heatmap")
+    }
+}
+
+test "each violin needs variation within its own group" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        let data = "kind,mass,other\n"
+        for i in 1..21 { data.push("a,1,$i\nb,$i,$i\n") }
+        std.sys.Fs.write("d.csv", std.bytes.of_str(data))?
+        let (_, out) = bplot_with(["suggest", "d.csv", "--x", "kind", "--y", "mass"])?
+        assert out.contains("box_points") && !out.contains("violin_box")
+        assert !bplot_with(["suggest", "d.csv", "--x", "mass", "--y", "kind"])?.1.contains("violin_box")
+        assert bplot_with(["suggest", "d.csv", "--x", "kind", "--y", "other"])?.1.contains("violin_box")
+    }
+}
+
+test "repeated observations at the same time can be counted in tiles" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        let data = "day,value\n"
+        for i in 0..60 { data.push("2024-01-0${1 + i % 6},${1 + i % 2}\n") }
+        std.sys.Fs.write("d.csv", std.bytes.of_str(data))?
+        let (_, out) = bplot_with(["suggest", "d.csv", "--x", "day", "--y", "value"])?
+        assert out.contains(r#""recommended":{"id":"count_tiles""#) && out.contains("scatter")
+    }
+}

@@ -75,7 +75,20 @@ priv fn distribution(base: bplot.Spec, x: bplot.Profile) -> Vec<Choice> {
     out
 }
 
-priv fn groups(base: bplot.Spec, names: bplot.Profile) -> Vec<Choice> {
+/// A smooth density needs observed spread in every group, even when the pooled values vary.
+priv fn all_vary(names: bplot.Column, values: bplot.Column, rows: [u64]) -> bool {
+    let first: Map<u64, f64> = Map.new()
+    let varied: Set<u64> = Set.new()
+    for r in rows {
+        let key = names.values[r].to_u64()
+        if first.lookup(key) is .Some(v) {
+            if values.values[r] != v { varied.insert(key) }
+        } else { first.insert(key, values.values[r]) }
+    }
+    varied.len() == first.len()
+}
+
+priv fn groups(base: bplot.Spec, names: bplot.Profile, labels: bplot.Column, values: bplot.Column, rows: [u64]) -> Vec<Choice> {
     let dots = choice(base, "jitter", "Spread observations within each category so repeated values remain visible.", [.Point])
     dots.spec.layers[0].position = .Some(.Jitter)
     if names.max_frequency == 1 {
@@ -84,13 +97,13 @@ priv fn groups(base: bplot.Spec, names: bplot.Profile) -> Vec<Choice> {
     if names.min_frequency < 3 { return [move dots] }
     let boxes = choice(base, "box_points", "Show quartiles and individual observations. Group sizes range from ${names.min_frequency} to ${names.max_frequency}.", [.Box, .Point])
     boxes.spec.layers[1].position = .Some(.Jitter)
-    if names.min_frequency >= 20 {
+    if names.min_frequency >= 20 && all_vary(labels, values, rows) {
         return [move boxes, choice(base, "violin_box", "Show the smoothed shape with quartiles. Violin area does not encode sample size.", [.Density, .Box])]
     }
     [move boxes, move dots]
 }
 
-priv fn pair_options(base: bplot.Spec, x: bplot.Profile, y: bplot.Profile, n: u64, repeated: bool) -> Vec<Choice> {
+priv fn pair_options(base: bplot.Spec, x: bplot.Profile, y: bplot.Profile, xc: bplot.Column, yc: bplot.Column, rows: [u64]) -> Vec<Choice> {
     let points = choice(base, "scatter", "Show each observed pair without assuming a trend.", [.Point])
     if base.aes.group is .Some(_) {
         return [choice(base, "trajectories", "Connect observations only within each supplied subject ID.", [.Line, .Point])]
@@ -106,27 +119,30 @@ priv fn pair_options(base: bplot.Spec, x: bplot.Profile, y: bplot.Profile, n: u6
         shares.spec.layers[0].position = .Some(.Fill)
         return [move tiles, move shares]
     }
+    if x.role == "temporal" && y.meaning.is_names() || y.role == "temporal" && x.meaning.is_names() {
+        return [choice(base, "count_heatmap", "Count observations by time and category.", [.Tile])]
+    }
     if x.role == "temporal" && y.role == "quantitative" {
-        if x.max_frequency > 1 {
-            points.reason = "Several observations share a time. Supply --group for known subjects."
-            return [move points]
+        if x.max_frequency == 1 {
+            let why = if x.irregular { "Time gaps vary. Keep their actual spacing and mark observed times." } else { "One observation per time. Show change over time." }
+            return [choice(base, "time_series", why, [.Line, .Point]), move points]
         }
-        let why = if x.irregular { "Time gaps vary. Keep their actual spacing and mark observed times." } else { "One observation per time. Show change over time." }
-        return [choice(base, "time_series", why, [.Line, .Point]), move points]
+        points.reason = "Several observations share a time. Supply --group for known subjects."
     }
     if x.meaning.is_names() {
         if x.distinct > 8 && !x.meaning.is_ordered() {
             let horizontal = base.clone()
             horizontal.aes.x = base.aes.y.clone()
             horizontal.aes.y = base.aes.x.clone()
-            return groups(horizontal, x)
+            return groups(horizontal, x, xc, yc, rows)
         }
-        return groups(base, x)
+        return groups(base, x, xc, yc, rows)
     }
-    if y.meaning.is_names() { return groups(base, y) }
+    if y.meaning.is_names() { return groups(base, y, yc, xc, rows) }
     if x.role == "ordinal" || y.role == "ordinal" { points.reason = "Show observations in rank order." }
     let tiles = choice(base, "count_tiles", "Count observations in cells to reveal overlap.", [.Tile])
-    if repeated {
+    let n = rows.len()
+    if x.max_frequency > 1 && y.max_frequency > 1 && n >= 10 && pair_count(xc, yc, rows) * 5 <= n * 4 {
         tiles.reason = "At least 20% of observations repeat an existing pair. Count them in cells."
         return [move tiles, move points]
     }
@@ -153,7 +169,13 @@ priv fn recommend(s: SuggestArgs, mut base: bplot.Spec, data: Loaded) -> Suggest
     for r in 0..data.table.rows {
         if x.values[r].is_nan() { continue }
         if y is .Some(c) { if c.values[r].is_nan() { continue } }
-        if group is .Some(c) { if c.values[r].is_nan() { continue } }
+        // Missing group labels would be connected as one subject by the line renderer.
+        if group is .Some(c) && c.values[r].is_nan() {
+            fail only(bplot.Problem {
+                code: "missing_group", at: "--group", message: "an observation has no subject ID in ${c.name}"
+                suggest: "supply the missing IDs, filter those rows with --query, or omit --group"
+            })
+        }
         rows.push(r)
     }
     let n = rows.len()
@@ -174,8 +196,7 @@ priv fn recommend(s: SuggestArgs, mut base: bplot.Spec, data: Loaded) -> Suggest
             fail only(bplot.Problem { code: "ambiguous_group", at: "--y", message: "subject trajectories need a quantitative response" })
         }
         yp = .Some(p.clone())
-        let repeated = xp.max_frequency > 1 && p.max_frequency > 1 && n >= 10 && pair_count(x, c, rows) * 5 <= n * 4
-        pair_options(base, xp, p, n, repeated)
+        pair_options(base, xp, p, x, c, rows)
     } else { distribution(base, xp) }
     if options[0].id == "scatter" && yp is .Some(p) {
         let log_y = p.positive_tail
@@ -196,12 +217,19 @@ priv fn recommend(s: SuggestArgs, mut base: bplot.Spec, data: Loaded) -> Suggest
         try {
             let parsed = bplot.Spec.parse(std.json.encode(item.spec))?
             let plot = bplot.draw(parsed, data.table.clone())?
+            // A color channel can retain missing values as a separate category, changing the denominator.
+            if plot.report.rows.drawn != n {
+                fail only(bplot.Problem {
+                    code: "row_mismatch", at: "data", message: "${item.id} draws ${plot.report.rows.drawn} rows for $n complete observations"
+                    suggest: "check column meanings and filter missing values with --query"
+                })
+            }
             let checked_item = move item
             checked_item.warnings = data.warnings.clone()
             for w in plot.report.warnings { checked_item.warnings.push(w.clone()) }
             checked_item.notes = plot.report.notes.clone()
             // The renderer measures actual occlusion, including points at nearby but distinct positions.
-            if checked_item.id == "scatter" && index == 1 && xp.role == "quantitative" && yp is .Some(response) && response.role == "quantitative" {
+            if checked_item.id == "scatter" && index == 1 {
                 for warning in checked_item.warnings {
                     if warning.code == "overplotting" {
                         options.push(choice(base, "count_tiles", "${warning.message}. Count observations in cells.", [.Tile]))

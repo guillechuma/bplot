@@ -23,11 +23,13 @@ Run `bplot suggest data.csv --x month --y sales --json` for a checked starting p
 distribution. Use `--query` to select the rows first. Check inferred meanings against the question.
 Use `--x-type category` for numeric labels, `--x-levels low,medium,high` for ordered labels, or
 `--y-type number` for a measurement. Only pass `--group subject` for repeated measurements of known
-subjects with one value per subject and ordered x position.
+subjects with one value per subject and ordered x position. A missing ID on a usable pair returns
+`missing_group`. Supply the ID, filter the row with `--query`, or omit `--group`.
 
 On success, version 1 has `ok`, `rows`, `complete`, `x`, optional `y` and `group`, `recommended` and
 `alternatives`. Profiles give meaning, role and whether inferred. Missing and unreadable counts cover
-all rows. Frequencies and distinct counts use complete cases. Named frequencies omit IDs and fields
+all rows. Frequencies and distinct counts use complete cases. Each choice must draw that same count.
+For example, bplot omits proportions when missing color labels would change the denominator. Named frequencies omit IDs and fields
 with more than 30 levels. Each choice has a stable `id`, a human `reason`, `spec`, `warnings` and `notes`.
 Branch on IDs and problem codes. Inspect warnings before using a choice. On failure read `errors`.
 
