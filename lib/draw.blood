@@ -129,6 +129,7 @@ priv fn draw_points(spec: Spec, art: Art, m: Marks, f: Frame, layer: Layer, cons
     let edge = if n <= 600 { 0.8 } else { 0.0 }
     let cut: u64 = 0
     let shown: Vec<(f64, f64)> = []
+    let radii: Vec<f64> = []
     for i in 0..n {
         // A mean can lie outside the ends that the spec chose, although its rows were used.
         if !f.holds(m, i) { cut += 1; continue }
@@ -136,11 +137,12 @@ priv fn draw_points(spec: Spec, art: Art, m: Marks, f: Frame, layer: Layer, cons
         let fill = constant ?? art.palette.of(if m.color.len() > 0 { m.color[i] } else { std.f64.NAN })
         if constant is .None && m.color.len() == 0 { fill = f.look.category(0) }
         let r = if layer.set.size is .Some(d) { d / 2.0 } else if m.size.len() > 0 { art.sizes.radius(m.size[i]) } else { 3.5 }
+        if m.size.len() > 0 { radii.push(r) }
         let form = layer.set.shape ?? if forms.len() > 0 && m.shape.len() > 0 { form_of(forms, m.shape[i]) } else { .Circle }
         if f.hover { spots.push(spot_at(i, centers[i], r)) }
         shapes.push(point_at(form, centers[i].0, centers[i].1, r, faded(fill, opacity), edge))
     }
-    (hidden_share(shown, (layer.set.size ?? 6.0) / 2.0), cut)
+    (hidden_share(shown, (layer.set.size ?? 7.0) / 2.0, radii), cut)
 }
 
 /// Moves points along a category axis. Steps of the golden ratio cover the space evenly, unlike
@@ -383,7 +385,7 @@ priv fn draw_boxes(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Laye
     let values = f.values(flat)
     let opacity = layer.set.opacity ?? 1.0
     // Points that show every row already show the outliers.
-    let every = for l in spec.layers { if l.geom is .Point && l.stat is .Some(.Identity) { break true } } else { false }
+    let every = m.raw_points
     let cut: u64 = 0
     let middles: Vec<f64> = []
     for i in 0..m.to.len() {
@@ -756,10 +758,13 @@ priv fn touching(a: Panel, b: Panel) -> bool {
 // ---- Overplotting
 
 /// The share of points whose center lies under another point.
-priv fn hidden_share(centers: Vec<(f64, f64)>, radius: f64) -> f64 {
+priv fn hidden_share(centers: Vec<(f64, f64)>, radius: f64, radii: Vec<f64>) -> f64 {
     if centers.len() == 0 { return 0.0 }
-    // Two points in one cell are always closer than a radius, so most answers need no distances.
-    let cell = radius / 1.415
+    // The largest bubble determines how far to search. Only uniform sizes
+    // guarantee that any two centers in the same cell cover one another.
+    let largest = radius
+    for r in radii { largest = largest.max(r) }
+    let cell = largest / 1.415
     let cells: Map<u64, u64> = Map.new()
     let next = Vec.filled<u64>(centers.len(), 0)
     // Points in a cell form a list: the map holds the first, `next` the rest. 0 ends it.
@@ -769,7 +774,7 @@ priv fn hidden_share(centers: Vec<(f64, f64)>, radius: f64) -> f64 {
         cells.insert(key, i + 1)
     }
     let hidden: u64 = 0
-    for i in 0..centers.len() { if is_hidden(centers, radius, i, cell, cells, next) { hidden += 1 } }
+    for i in 0..centers.len() { if is_hidden(centers, radius, radii, i, cell, cells, next) { hidden += 1 } }
     hidden.to_f64() / centers.len().to_f64()
 }
 
@@ -778,16 +783,17 @@ priv fn cell_key(p: (f64, f64), cell: f64) -> u64 {
     ((p.0 / cell).floor().to_u64() + 2) * 0x1_0000_0000 + (p.1 / cell).floor().to_u64() + 2
 }
 
-priv fn is_hidden(centers: Vec<(f64, f64)>, radius: f64, i: u64, cell: f64, cells: Map<u64, u64>, next: Vec<u64>) -> bool {
+priv fn is_hidden(centers: Vec<(f64, f64)>, radius: f64, radii: Vec<f64>, i: u64, cell: f64, cells: Map<u64, u64>, next: Vec<u64>) -> bool {
     let own = cell_key(centers[i], cell)
-    if next[(cells.lookup(own) ?? 1) - 1] != 0 { return true }
+    if radii.is_empty() && next[(cells.lookup(own) ?? 1) - 1] != 0 { return true }
     for dx in 0..5 {
         for dy in 0..5 {
             let j = cells.lookup(own + dx * 0x1_0000_0000 + dy - 2 * 0x1_0000_0000 - 2) ?? 0
             while j != 0 {
                 let (ax, ay) = centers[i]
                 let (bx, by) = centers[j - 1]
-                if j - 1 != i && (ax - bx) * (ax - bx) + (ay - by) * (ay - by) < radius * radius { return true }
+                let cover = if radii.is_empty() { radius } else { radii[j - 1] }
+                if j - 1 != i && (ax - bx) * (ax - bx) + (ay - by) * (ay - by) < cover * cover { return true }
                 j = next[j - 1]
             }
         }

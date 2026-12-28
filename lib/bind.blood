@@ -154,8 +154,16 @@ priv fn bind(mut spec: Spec, move table: Table, shared: Shared = Shared {}) -> B
     let x = k.side(layers, spec, true)
     let y = k.side(layers, spec, false)
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
-    let tests = for l in spec.layers { if l.geom is .Bracket && !(l.stat is .Some(.Identity)) { break true } } else { false }
-    let subjects: Vec<Subject> = if tests { subjects_in(k.table, [c.name.clone() for c in k.columns]) } else { [] }
+    // Display channels such as point shape and text labels can identify subjects.
+    let compared: Vec<str> = []
+    for i in 0..layers.len() {
+        if !(spec.layers[i].geom is .Bracket) || spec.layers[i].stat is .Some(.Identity) { continue }
+        let u = layers[i]
+        for c in [u.x, u.y, u.group, u.color] {
+            if c is .Some(j) { compared.push(k.columns[j].name.clone()) }
+        }
+    }
+    let subjects: Vec<Subject> = if compared.is_empty() { [] } else { subjects_in(k.table, compared) }
     match (x, y) {
         (.Some(x), .Some(y)) => Bound { subjects: move subjects, columns: move k.columns, layers: move layers, x, y, grid: move grid, worked: .None, cut_x: .None, cut_y: .None }
         _ => fail Problems { list: [Problem { code: "no_axes", at: "layers", message: "nothing here shows data, so the axes have no range", suggest: "add a `point`, `line` or `bar` layer" }] }

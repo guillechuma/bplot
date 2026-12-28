@@ -17,7 +17,10 @@ to get the report with the image. Piping either command also selects JSON.
    `comparisons` has the p-values behind brackets.
    `rows` is how many rows a mean or median stands for.
    `same_values_as` is the position in `layers` of the layer that lists the same numbers.
-4. Read `warnings` and `notes` when present. For `hidden_words`, try `bplot edit plot.json size=wide -w`
+4. Review `warnings` for potential problems and `notes` for context. Each has a stable `code`, a message,
+   and optionally a location (`at`) and advice (`suggest`). Check the result again after making an edit.
+   For example, `few_rows` becomes a note when a matching point layer already shows the observations.
+   For `hidden_words`, try `bplot edit plot.json size=wide -w`
    and redraw. `covering_note` names a free place for a note that covers points or lines.
    Inspect the image too: a successful command can still leave labels out.
 

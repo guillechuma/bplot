@@ -73,3 +73,73 @@ test "only columns that pair rows across groups are taken for subjects" {
         "g,mouse,v\nA,1,1.5\nA,2,2.5\nB,1,2.5\nB,2,3.5\n"
     ] { assert pairs_found(data).len() == 0 }
 }
+
+test "displaying a subject keeps the pairing warning and the same comparison" {
+    let rows = "g,patient,v\nA,p1,1.5\nA,p2,2.5\nA,p3,3.1\nB,p1,2.5\nB,p2,3.5\nB,p3,4.2\n"
+    let base = r#"{"data":"d","aes":{"x":"g","y":"v"},"layers":[POINTS,{"geom":"bracket"}]}"#
+    let plain = plot_of(base.replace("POINTS", r#"{"geom":"point"}"#), rows)?
+    for points in [
+        r#"{"geom":"point","aes":{"shape":"patient"}}"#
+        r#"{"geom":"point"},{"geom":"text","aes":{"label":"patient"}}"#
+    ] {
+        let r = plot_of(base.replace("POINTS", points), rows)?.report
+        assert r.layers[r.layers.len() - 1].comparisons == plain.report.layers[1].comparisons
+        assert (for w in r.warnings { if w.code == "paired_rows" && w.message.contains("patient") && !w.suggest.contains("p =") { break true } } else { false })
+    }
+    assert pairs_found("${rows}A,p1,2.4\n").len() == 1
+}
+
+test "each interval reports its own method even when another group uses a different one" {
+    let s = r#"{"data":"d","aes":{"x":"g","y":"v"},"layers":[{"geom":"range"}],"labels":{"caption":"95% confidence intervals"}}"#
+    let a = "g,v\nA,0\nA,1\nA,1\n"
+    let r = plot_of(s, "${a}B,2\nB,3\nB,4\n")?.report
+    let ranges = r.layers[0].ranges
+    assert ranges[0] == plot_of(s, a)?.report.layers[0].ranges[0]
+    assert ranges[0].method is .Some(.Wilson) && ranges[1].method is .Some(.StudentT)
+    assert r.notes[0].message.contains("Wilson") && r.notes[0].message.contains("Student")
+    assert r.notes[0].suggest.is_empty()
+}
+
+test "duplicates make no vertical line and a change of series fixes a real one" {
+    let s = r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"line"}]}"#
+    assert plot_of(s, "x,y\n1,2\n1,2\n2,3\n2,3\n")?.report.warnings.is_empty()
+    let rows = "x,y,k\n1,2,a\n1,3,b\n2,3,a\n2,4,b\n"
+    let w = plot_of(s, rows)?.report.warnings[0]
+    assert w.code == "several_values_per_x" && w.suggest.contains("group") && !w.suggest.contains("sum")
+    let grouped = s.replace(r#""x":"x""#, r#""x":"x","group":"k""#)
+    assert plot_of(grouped, rows)?.report.warnings.is_empty()
+}
+
+test "small groups get one note when matching points are present" {
+    let s = r#"{"data":"d","aes":{"x":"g","y":"v"},"layers":[{"geom":"box"},{"geom":"density"},{"geom":"point"}]}"#
+    let rows = "g,v,w\nA,1,2\nA,2,3\nA,3,4\nA,4,5\nB,2,3\nB,4,4\nB,6,5\nB,8,6\n"
+    let r = plot_of(s, rows)?.report
+    let notes = [n.clone() for n in r.notes if n.code == "few_rows"]
+    assert notes.len() == 1 && notes[0].suggest.is_empty() && notes[0].message.contains("2 groups have 4")
+    assert r.warnings.is_empty()
+    for channel in ["shape", "color"] {
+        let with_id = s.replace(r#""point""#, "\"point\",\"aes\":{\"$channel\":\"id\"}")
+        let ids = "g,v,w,id\nA,1,2,a\nA,2,3,b\nA,3,4,a\nA,4,5,b\n"
+        assert plot_of(with_id, ids)?.report.warnings.is_empty()
+    }
+    for other in [r#""point","stat":"mean""#, r#""point","aes":{"y":"w"}"#] {
+        let changed = plot_of(s.replace(r#""point""#, other), rows)?.report
+        assert [w.code.clone() for w in changed.warnings if w.code == "few_rows"] == ["few_rows"]
+    }
+}
+
+test "overlap is directional for different bubble sizes and uses the actual covering radius" {
+    assert hidden_share([(0.0, 0.0), (5.0, 0.0)], 3.0, [2.0, 10.0]) == 0.5
+    assert hidden_share([(0.0, 0.0), (5.0, 0.0)], 3.0, [10.0, 2.0]) == 0.5
+    let s = r#"{"data":"d","aes":{"x":"g","y":"v"},"layers":[{"geom":"point","position":"identity","set":{"size":3}}]}"#
+    let rows = numbered("g,v", "A,2", 12)
+    let w = plot_of(s, rows)?.report.warnings[0]
+    assert w.code == "overplotting" && w.suggest.contains("jitter") && !w.suggest.contains("size")
+}
+
+test "named colors are checked unless distinct shapes already identify them" {
+    let s = r##"{"data":"d","aes":{"x":"x","y":"v","color":"g"},"layers":[{"geom":"point"}],"scales":{"color":{"values":{"A":"#004488","B":"#004489"}}}}"##
+    let rows = "g,x,v\nA,1,2\nB,3,4\n"
+    assert plot_of(s, rows)?.report.warnings[0].code == "similar_colors"
+    assert plot_of(s.replace(r#""color":"g""#, r#""color":"g","shape":"g""#), rows)?.report.warnings.is_empty()
+}

@@ -78,9 +78,16 @@ pub struct Spread {
     @std.Json(omit_empty) pub all: Option<Vec<f64>> = .None
 }
 
-/// A mean and where the true one probably is, with 95% confidence.
+/// Method used for a group's 95% confidence interval.
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum IntervalMethod { Wilson, StudentT }
+
+/// A sample mean and its 95% confidence interval.
 @derive(Eq, Show, std.Json)
 pub struct MeanRange {
+    /// The method actually used for this group.
+    @std.Json(omit_empty) pub method: Option<IntervalMethod> = .None
     @std.Json(omit_empty) pub panel: str = ""
     pub at: str
     @std.Json(omit_empty) pub color: str = ""

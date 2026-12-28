@@ -492,3 +492,14 @@ test "view says what is wrong when there is no spec or no window" {
         assert none == 1 && missing.contains("no_viewer") && missing.contains("bplot draw s.json")
     }
 }
+
+test "numeric SQL warnings cover every affected column and respect individual casts" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str("g,v,s\nA,1,1\nB,2,2\nC,oops,oops\n"))?
+        for (x, y, count) in [("v", "s", 2u64), ("CAST(v AS REAL)", "s", 1u64), ("CAST(v AS REAL)", "CAST(s AS REAL)", 0u64)] {
+            let sql = "SELECT avg($x) AS x, avg($y) AS y FROM data GROUP BY g"
+            let (code, out) = bplot_with(["draw", "d.csv", "--query", sql.clone(), "--x", "x", "--y", "y"])?
+            assert code == 0 && out.split("text_in_numbers").len() == count + 1
+        }
+    }
+}

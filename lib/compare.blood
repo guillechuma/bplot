@@ -77,12 +77,23 @@ priv fn pairing(subjects: Vec<Subject>, a: Vec<u64>, b: Vec<u64>) -> Option<str>
 }
 
 priv fn Subject.pairs_up(s: Subject, a: Vec<u64>, b: Vec<u64>) -> bool {
-    let (one, other): (Map<u64, u64>, Map<u64, u64>) = (Map.new(), Map.new())
-    for r in a { if s.ids[r] is .Some(id) { if one.contains(id) { return false }; one.insert(id, r) } }
+    let (one, other): (Set<u64>, Set<u64>) = (Set.new(), Set.new())
+    let repeated = false
+    for r in a {
+        if s.ids[r] is .Some(id) && !one.insert(id) { repeated = true }
+    }
     let shared: u64 = 0
-    for r in b { if s.ids[r] is .Some(id) { if other.contains(id) { return false }; other.insert(id, r); if one.contains(id) { shared += 1 } } }
-    // Some subjects can miss one of the measurements.
-    shared >= LEAST_SHARED && shared * 10 >= std.num.min(a.len(), b.len()) * 8
+    for r in b {
+        let id = s.ids[r] ?? continue
+        if !other.insert(id) { repeated = true; continue }
+        if one.contains(id) { shared += 1 }
+    }
+    // A repeated site or batch can be an ordinary grouping variable.
+    if repeated {
+        let name = std.text.ascii_lower_str(s.name)
+        if !(name is "subject" | "subject_id" | "patient" | "patient_id" | "participant" | "participant_id") { return false }
+    }
+    shared >= LEAST_SHARED && shared * 10 >= std.num.min(one.len(), other.len()) * 8
 }
 
 // ---- Tests
@@ -272,8 +283,7 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
                 if !(layer.stat is .Some(.Identity)) {
                     let (one, other) = (rows_in(cells[p], b, split_by, rows, positions), rows_in(cells[q], b, split_by, rows, positions))
                     if pairing(b.subjects, one, other) is .Some(name) {
-                        m.paired.push(found.groups())
-                        if m.paired_by == "" { m.paired_by = name }
+                        m.paired.push("`$name` in ${found.groups()}")
                     }
                 }
                 m.versus.push(Versus { panel, a: spots[p], b: spots[q], words: layer.set.label.clone() ?? "" })

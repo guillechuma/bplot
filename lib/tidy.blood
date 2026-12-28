@@ -7,17 +7,15 @@ namespace bplot
 priv enum DayPlace { First, Second }
 
 pub fn Table.tidy(mut t: Table, semicolons: bool) {
-    let (commas, example): (Vec<str>, str) = ([], "")
     for at in 0..t.names.len() {
         let first: Option<u64> = for row in 0..t.rows { if !t.is_missing(row, at) { break .Some(row) } } else { .None }
         let row = first ?? continue
         if split_date(t.raw(row, at)) is .Some(_) { t.tidy_dates(at) } else if semicolons {
             let found = t.tidy_numbers(at) ?? continue
-            commas.push(t.names[at].clone())
-            if example == "" { example = move found }
+            let name = t.names[at].clone()
+            t.notes.push(Problem { code: "decimal_commas", at: name.clone(), message: "commas in `$name` are read as decimal points, so $found" })
         }
     }
-    if commas.len() > 0 { t.notes.push(Problem { code: "decimal_commas", message: "commas in ${listed(commas)} are read as decimal points, so $example" }) }
 }
 
 /// Replaces the text of a cell.

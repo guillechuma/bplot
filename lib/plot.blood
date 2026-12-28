@@ -91,8 +91,26 @@ priv fn ready(asked: Spec, move table: Table, facts: Vec<Fact>, shared: Shared =
     let any = usable[0].drawn.clone()
     for i in 1..usable.len() { if usable[i].drawn.len() > any.len() { any = usable[i].drawn.clone() } }
     resolve(mut spec, b, marks)
+    for i in 0..marks.len() {
+        if spec.layers[i].geom is .Box | .Density {
+            marks[i].raw_points = for j in 0..marks.len() {
+                let other = spec.layers[j]
+                if !(other.geom is .Point && other.stat is .Some(.Identity)) || (other.set.opacity ?? 1.0) == 0.0 { continue }
+                if same_sample(b, usable, i, j) { break true }
+            } else { false }
+        }
+    }
     let art = Art { x: axis_plans(spec, b, marks, true)?, y: axis_plans(spec, b, marks, false)?, palette: palette_for(b, spec, any), sizes: sizes_for(b, any), marks: move marks }
     Ready { asked: asked.clone(), spec: move spec, b: move b, art: move art, usable: move usable, rows: move any, read, read_as, facts: facts.clone(), about_facts }
+}
+
+/// A point layer can add shape or color while still showing every observation
+/// in a summary. Two summaries must agree on their grouping in both directions.
+priv fn same_sample(b: Bound, usable: Vec<UsableRows>, i: u64, j: u64) -> bool {
+    let a = b.layers[i]
+    let z = b.layers[j]
+    a.x == z.x && a.y == z.y && (a.group is .None || a.group == z.group) &&
+        (a.color is .None || a.color == z.color) && usable[i].drawn == usable[j].drawn
 }
 
 /// The report of a drawn plot, and its spec with every default filled in.
@@ -538,14 +556,24 @@ priv fn own_colors(asked: Spec, b: Bound) -> (Vec<str>, str) {
 
 /// A warning for the two colors of a list in the spec that are the hardest to tell apart, if they are too close.
 priv fn alike(asked: Spec, b: Bound, palette: Palette, levels: Vec<str>) -> Option<Problem> {
-    let (own, at) = own_colors(asked, b)
-    let colors: Vec<u32> = [palette.look.read(text) ?? palette.look.ink for text in own]
-    let n = levels.len()
-    let used = [k for k in 0..colors.len() if asked.scales.color.values.lookup(levels[if palette.reversed { n - 1 - k } else { k }]) is .None]
+    let (own, source) = own_colors(asked, b)
+    let named = asked.scales.color.values
+    if own.is_empty() && named.len() == 0 { return .None }
+    let at = if named.len() > 0 { "scales.color.values" } else { source.clone() }
+    // Compare resolved colors after overrides, sorting and reversal. Repeated
+    // palette cycles already have a separate warning.
+    let colors = palette.colors
+    let distinct_shapes = for u in b.layers {
+        if u.color is .Some(_) && u.shape != u.color { break false }
+    } else { true }
+    let forms: Vec<PointShape> = if distinct_shapes && b.color() is .Some(c) { b.columns[c].forms(asked.scales.shape) } else { [] }
+    let used = [k for k in 0..colors.len() if k < own.len() || named.contains(levels[k]) || (named.len() > 0 && k < palette.look.many)]
     let (least, usual, pair): (f64, f64, (u64, u64)) = (LEAST_DISTANCE, 0.0, (0, 0))
     for i in used {
         for j in used {
             if j <= i { continue }
+            if !forms.is_empty() && forms[i] != forms[j] { continue }
+            if colors[i] == colors[j] && named.contains(levels[i]) && named.contains(levels[j]) { continue }
             let (all, own) = color_distance(colors[i], colors[j])
             if all < least {
                 least = all
@@ -558,7 +586,7 @@ priv fn alike(asked: Spec, b: Bound, palette: Palette, levels: Vec<str>) -> Opti
     let who = if usual < LEAST_DISTANCE { "" } else { " for people with red-green color blindness" }
     .Some(Problem {
         code: "similar_colors", at
-        message: "`${written(colors[pair.0])}` and `${written(colors[pair.1])}` are hard to tell apart$who", suggest: "make one lighter or darker, or use `tol-bright`"
+        message: "`${written(colors[pair.0])}` and `${written(colors[pair.1])}` are hard to tell apart$who", suggest: if named.len() > 0 { "make one assigned color lighter or darker" } else { "make one lighter or darker, or use `tol-bright`" }
     })
 }
 
@@ -620,13 +648,23 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
             if b.worked == .Some(c) || !b.columns[c].meaning.is_numeric() || !(for u in b.layers { if u.x == .Some(c) || u.y == .Some(c) { break true } } else { false }) { continue }
             let known = [v for v in b.columns[c].values if !v.is_nan()]
             if known.len() < 2 || (for v in known { if v != 0.0 { break true } } else { false }) { continue }
-            warnings.push(Problem { code: "all_zero", at: "query", message: "every value of `${b.columns[c].name}` is 0", suggest: "if the query divides whole numbers, multiply by 1.0 first, because SQL drops the remainder" })
+            warnings.push(Problem { code: "all_zero", at: "query", message: "every value of `${b.columns[c].name}` is 0", suggest: if spec.query.contains("/") { "if the query divides whole numbers, multiply by 1.0 first, because SQL drops the remainder" } else { "" } })
         }
     }
+    let notes: Vec<Problem> = []
     let layers: Vec<LayerReport> = []
     for i in 0..spec.layers.len() {
         layers.push(layer_report(spec, b, art.marks[i], i, usable[i].drawn))
         layer_warnings(spec, b, art.marks[i], placed, i, mut warnings)
+        if spec.layers[i].geom is .Box | .Density {
+            // A violin and a box often summarize the same observations.
+            let prior = for j in 0..spec.layers.len() {
+                let other = spec.layers[j].geom
+                let preferred = (other == spec.layers[i].geom && j < i) || (other is .Density && spec.layers[i].geom is .Box)
+                if preferred && same_sample(b, usable, i, j) && same_sample(b, usable, j, i) { break true }
+            } else { false }
+            if !prior { small_groups(art.marks[i], spec.layers[i].geom, i, mut warnings, mut notes) }
+        }
     }
     for i in 0..layers.len() {
         let j = twin(spec, b, art, i) ?? continue
@@ -647,6 +685,16 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     for i in 0..own.len() { chosen.push(("$own_at[$i]", own[i].clone())) }
     if parts_of(asked.theme).ink != "" && contrast(look.ink, look.paper) < READABLE {
         warnings.push(Problem { code: "low_contrast", at: "theme.ink", message: "words in `${written(look.ink)}` are hard to read on the ${look.kind()} background", suggest: if look.dark { "a lighter color" } else { "a darker color" } })
+    }
+    for i in 0..asked.layers.len() {
+        let layer = asked.layers[i]
+        let opacity = layer.set.opacity ?? continue
+        let text = layer.set.color ?? continue
+        let color = look.read(text) ?? continue
+        if !(layer.geom is .Point | .Line) || contrast(color, look.paper) < LEAST_CONTRAST { continue }
+        if contrast(over(faded(color, opacity), look.paper), look.paper) < LEAST_CONTRAST {
+            notes.push(Problem { code: "low_contrast", at: "layers[$i].set.opacity", message: "isolated marks at opacity $opacity are hard to see against the background", suggest: "increase opacity if individual marks matter" })
+        }
     }
     for (at, text) in chosen {
         let color = look.read(text) ?? continue
@@ -670,7 +718,6 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
             suggest: if spec.legend is .Some(.Top) | .Some(.Bottom) { "use shorter names, or a larger `size`" } else { "set `legend` to `bottom`, where names can be longer" }
         })
     }
-    let notes: Vec<Problem> = []
     if art.palette.ramp is .Some(r) && r.suits is .Some(.Middle) && !art.palette.names && asked.scales.color.domain is .None && art.palette.lo + art.palette.hi != 0.0 {
         notes.push(Problem {
             code: "middle_color", at: "scales.color.palette", message: "the middle color is halfway between the lowest and highest value, which may not mean anything"
@@ -719,11 +766,14 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     for i in 0..spec.layers.len() {
         if !(spec.layers[i].geom is .Range) || !(spec.layers[i].stat is .Some(.Mean)) { continue }
         let u = b.layers[i]
-        let known: Vec<f64> = [v for v in b.columns[(if u.flat { u.x } else { u.y }) ?? 0].values if !v.is_nan()]
-        let shares = is_yes_no(known)
+        let ranges = art.marks[i].means
+        let shares = for r in ranges { if r.method is .Some(.Wilson) { break true } } else { false }
+        let means = for r in ranges { if r.method is .Some(.StudentT) { break true } } else { false }
+        let method = if shares && means { "Wilson for groups containing only 0 and 1, Student's t for the others" } else if shares { "Wilson's method for a share" } else { "Student's t for a mean" }
+        let caption = std.text.ascii_lower_str(spec.labels.caption)
         notes.push(Problem {
-            code: "range_of_mean", at: "layers[$i]", message: "each range holds the true ${if shares { "share" } else { "mean" }} with 95% confidence (${if shares { "Wilson's method" } else { "Student's t" }}). It doesn't show how spread the rows are"
-            suggest: "say in a caption that the ${if is_shaded(b, spec, u) { "shaded areas" } else { "lines" }} are 95% confidence intervals"
+            code: "range_of_mean", at: "layers[$i]", message: "95% confidence intervals ($method) describe uncertainty in the estimate."
+            suggest: if caption.contains("confidence interval") || caption.contains("95% ci") { "" } else { "identify the ${if is_shaded(b, spec, u) { "shaded areas" } else { "lines" }} as 95% confidence intervals in the caption" }
         })
     }
     for i in 0..spec.layers.len() {
@@ -732,10 +782,14 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         let at = "layers[$i]"
         if spec.layers[i].stat is .Some(.Identity) { notes.push(Problem { code: "given_result", at, message: "the bracket shows `${spec.layers[i].set.label ?? ""}` as the spec has it. Nothing was tested" }); continue }
         let method = if spec.layers[i].stat is .Some(.MannWhitney) { "the Mann-Whitney test" } else { "Welch's t-test" }
+        let caption = std.text.ascii_lower_str(spec.labels.caption)
+        let named = caption.contains(if spec.layers[i].stat is .Some(.MannWhitney) { "mann-whitney" } else { "welch" })
+        let stars = spec.layers[i].set.stars ?? false
+        let explained = named && (count <= 1 || caption.contains("holm")) && (!stars || caption.contains("*"))
         let fixed = if count > 1 { ", corrected for $count comparisons with Holm's method" } else { "" }
         notes.push(Problem {
             code: "tested_groups", at, message: "the p-values are from $method$fixed. It takes every row for a separate subject, so it isn't for repeated measurements of the same ones"
-            suggest: "say in a caption: ${if spec.layers[i].set.stars ?? false { "* p < 0.05, ** p < 0.01, *** p < 0.001, " } else { "" }}$method$fixed"
+            suggest: if !art.marks[i].paired.is_empty() || explained { "" } else { "say in a caption: ${if stars { "* p < 0.05, ** p < 0.01, *** p < 0.001, " } else { "" }}$method$fixed" }
         })
     }
     for n in read_as {
@@ -966,6 +1020,42 @@ priv fn significant(x: f64) -> f64 {
 /// Whether points have shapes, which nobody can tell apart when they are small.
 priv fn has_shapes(b: Bound, layer: Layer, i: u64) -> bool { b.layers[i].shape is .Some(_) || layer.set.shape is .Some(_) }
 
+priv fn overlap_advice(spec: Spec, b: Bound, m: Marks, i: u64) -> str {
+    let layer = spec.layers[i]
+    let categorical = (b.x.holds is .Names) != (b.y.holds is .Names)
+    let on_line = for l in spec.layers { if l.geom is .Line { break true } } else { false }
+    if categorical && !on_line && layer.position is .Some(.Identity) && layer.stat is .Some(.Identity) {
+        return "set `position` to `jitter` to spread points along the category axis"
+    }
+    if m.len() > 5000 && !(b.x.holds is .Names) && !(b.y.holds is .Names) {
+        return "if counts are useful, use `tile` without a color to count points in each bin"
+    }
+    if has_shapes(b, layer, i) || b.layers[i].size is .Some(_) || (layer.set.size ?? 0.0) <= 3.0 {
+        return "set `opacity` to 0.3 in the layer's `set` to make overlaps visible"
+    }
+    "set `opacity` to 0.3 or `size` to 3 in the layer's `set`"
+}
+
+priv fn small_groups(m: Marks, geom: Geom, i: u64, mut warnings: Vec<Problem>, mut notes: Vec<Problem>) {
+    let limit: u64 = if geom is .Box { 5 } else { 10 }
+    let counts = [s.rows for s in m.spreads if s.rows < limit]
+    if counts.is_empty() { return }
+    let fewest = counts[0]
+    let most = counts[0]
+    for n in counts { fewest = std.num.min(fewest, n); most = std.num.max(most, n) }
+    let count = if fewest == most { "$most" } else { "$fewest–$most" }
+    let who = if counts.len() == 1 { "1 group has" } else { "${counts.len()} groups have" }
+    let detail = if counts.len() == m.spreads.len() { "" } else { " (see `spreads` for counts by group)" }
+    let message = "$who $count ${if most == 1 { "observation" } else { "observations" }}${if counts.len() > 1 { " each" } else { "" }}$detail"
+    let problem = Problem { code: "few_rows", at: "layers[$i]", message }
+    if m.raw_points {
+        notes.push(move problem)
+    } else {
+        problem.suggest = "consider adding a `point` layer to show individual observations alongside the summary"
+        warnings.push(move problem)
+    }
+}
+
 priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, mut warnings: Vec<Problem>) {
     let layer = spec.layers[i].clone()
     let at = "layers[$i]"
@@ -973,41 +1063,33 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         warnings.push(Problem {
             code: "overplotting", at: at.clone()
             message: "${(placed.hidden[i] * 100.0).round()}% of points have their center under another point"
-            suggest: if m.len() > 5000 && !(b.x.holds is .Names) && !(b.y.holds is .Names) { "use `tile` without a color, which counts the points in each place" } else if has_shapes(b, layer, i) { "set `opacity` to 0.3 in the layer's `set`, or split the plot with `facet`" } else { "set `opacity` to 0.3 or `size` to 3 in the layer's `set`" }
+            suggest: overlap_advice(spec, b, m, i)
         })
     }
     if layer.geom is .Line && layer.stat is .Some(.Identity) {
         let doubled: u64 = 0
-        for k in 1..m.len() { if !m.y[k].is_nan() && !m.y[k - 1].is_nan() && m.x[k] == m.x[k - 1] && m.split[k] == m.split[k - 1] && m.panel_of(k) == m.panel_of(k - 1) { doubled += 1 } }
+        for k in 1..m.len() { if !m.y[k].is_nan() && !m.y[k - 1].is_nan() && m.x[k] == m.x[k - 1] && m.y[k] != m.y[k - 1] && m.split[k] == m.split[k - 1] && m.panel_of(k) == m.panel_of(k - 1) { doubled += 1 } }
         if doubled > 0 {
             warnings.push(Problem {
-                code: "several_values_per_x", at: at.clone(), message: "the line goes up and down at the same x in $doubled places, because several rows share it"
-                suggest: "set `stat` to `mean` or `sum`, or split the lines with `aes.color` or `aes.group`"
+                code: "several_values_per_x", at: at.clone(), message: "$doubled vertical ${if doubled == 1 { "segment joins" } else { "segments join" }} different values at the same x"
+                suggest: "if these are separate series, split them with `aes.color` or `aes.group`"
             })
         }
     }
-    if layer.geom is .Box | .Density {
-        let least: u64 = if layer.geom is .Box { 5 } else { 10 }
-        let few = [s.clone() for s in m.spreads if s.rows < least]
-        if few.len() > 0 {
-            let names: Vec<str> = [if s.at != "" && s.color != "" && s.at != s.color { "${s.at} (${s.color})" } else if s.at != "" { s.at.clone() } else if s.color != "" { s.color.clone() } else { "all rows" } for s in few[0..std.num.min(few.len(), 5)]]
-            warnings.push(Problem { code: "few_rows", at: at.clone(), message: "some ${if layer.geom is .Box { "boxes" } else { "curves" }} stand for fewer than $least rows, which looks more certain than it is: ${std.text.join(names, ", ")}", suggest: "use `point` to show every row" })
-        }
-    }
     if layer.geom is .Trend && m.skipped.len() > 0 {
-        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} groups have too few different places for a trend: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
+        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "group has" } else { "groups have" }} too few different places for a trend: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
     }
     if layer.geom is .Range && m.skipped.len() > 0 {
-        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} means come from a single row, so they have no range: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
+        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "mean has" } else { "means have" }} only one observation and no interval: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
     }
     if layer.geom is .Bracket && m.skipped.len() > 0 {
-        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} pairs have no test, because a group has a single row or no value differs: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
+        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "pair has" } else { "pairs have" }} no test because a group has a single row or no value differs: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
     }
     if layer.geom is .Bracket && m.paired.len() > 0 {
         warnings.push(Problem {
             code: "paired_rows", at: at.clone()
-            message: "the same values of `${m.paired_by}` are in both groups, with one row each, so the rows seem to go in pairs: ${std.text.join(m.paired[0..std.num.min(m.paired.len(), 5)].to_vec(), ", ")}. The test takes them for separate subjects, so its p-value can be far off"
-            suggest: "use a test for paired values, and write its result: \"set\": {\"label\": \"p = 0.03\"} with `pairs`"
+            message: "values recur across groups for ${std.text.join(m.paired[0..std.num.min(m.paired.len(), 5)].to_vec(), ", ")}. The test assumes independent observations."
+            suggest: "check for repeated measurements. If present, use an analysis that accounts for them and supply its result with `set.label` and `pairs`"
         })
     }
     if layer.geom is .Bracket && placed.cut[i] > 0 {

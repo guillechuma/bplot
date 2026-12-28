@@ -17,7 +17,7 @@
   straight from one to the other, as in R and NumPy, and other tools may differ a little. The whiskers reach the last value
   within 1.5 box lengths, and dots are values beyond. Say so in a caption if readers may not know. The
   report's `low` and `high` are the ends of the whiskers, and `all` has the smallest and largest value.
-  With only a few rows for each name, use `point`. A `box` after a `density` fits inside the violin.
+  For small groups, add a `point` layer to show observations alongside the box. A `box` after a `density` fits inside the violin.
   When `point` shows every row over a `box`, the box draws no dots of its own, and
   `{"geom": "dash", "stat": "median"}` on top keeps the median visible.
 - **Densities** leave out the numbers on their own axis, because only the shape matters. After a
@@ -31,7 +31,8 @@
   On a log axis the line is straight on the page. For one trend over all colors, give
   it a constant color: `{"geom": "trend", "set": {"color": "ink"}}`.
 - **Ranges** without `low` and `high` show a 95% confidence interval for the mean. For a
-  column of 0 and 1 they estimate the share. They say how sure the mean is, not how spread the rows are, so say
+  group containing only zeros and ones they estimate the share. Each entry in `ranges` records its
+  `method`, either `wilson` for a share or `student_t` for a mean. They say how sure the mean is, not how spread the rows are, so say
   what they are in a caption. The report's `ranges` has the numbers. With `color`, ranges and the points or bars
   they belong to go side by side.
 - **Brackets** compare the rows of two groups with Welch's t-test, or `"stat": "mann_whitney"` for values with
@@ -41,7 +42,7 @@
   has the numbers, with `alone` for p before the correction. `"set": {"stars": true}` shows stars instead.
   Rows have to be separate subjects. The warning `paired_rows` says when a column such as `patient` has the same
   values in both groups. It can't see columns that `query` leaves out. For repeated measurements or any other
-  test, write the result yourself: `"set": {"label": "p = 0.03"}` with `pairs`, in one layer for each result.
+  test, supply your own result through `set.label` with `pairs`, in one layer for each result.
 - **Durations** such as `5:30` or `1:06:28` are read as they are, and `set`, `domain` and `ticks` take them too.
   For seconds, for example from a `query`, use `"fields": {"time": "duration"}`. `bin_width` and the
   numbers in the report are in seconds.

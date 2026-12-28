@@ -21,10 +21,10 @@ priv fn upright(p: Plot, width: f64) -> Vec<f64> {
 }
 
 test "ranges of means and shares match known answers" {
-    let (mean, low, high) = mean_range([1.0, 2.0, 3.0, 4.0, 5.0])
+    let (mean, low, high, _) = mean_range([1.0, 2.0, 3.0, 4.0, 5.0])
     assert mean == 3.0 && (low - 1.036757).abs() < 0.0001 && (high - 4.963243).abs() < 0.0001
     let sold: Vec<f64> = [if i < 8 { 1.0 } else { 0.0 } for i in 0..10]
-    let (share, from, to) = mean_range(sold)
+    let (share, from, to, _) = mean_range(sold)
     assert share == 0.8 && (from - 0.490162).abs() < 0.00001 && (to - 0.943318).abs() < 0.00001
     let all = mean_range([1.0, 1.0, 1.0])
     assert all.1 > 0.4 && all.1 < 0.5 && all.2 == 1.0
@@ -34,7 +34,7 @@ test "ranges of means and shares match known answers" {
 test "a range of a mean is around it, and moves along with the values" (seed: u64, mut random: std.Tape) {
     let n = 2 + random.pick(30)
     let values: Vec<f64> = [random.pick(1000).to_f64() / 10.0 + 2.0 for _ in 0..n]
-    let (mean, low, high) = mean_range(values)
+    let (mean, low, high, _) = mean_range(values)
     assert low <= mean && mean <= high && ((mean - low) - (high - mean)).abs() < 0.000001
     let higher: Vec<f64> = [v + 100.0 for v in values]
     let moved = mean_range(higher)

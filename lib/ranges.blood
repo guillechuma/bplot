@@ -5,20 +5,20 @@ priv const Z_95: f64 = 1.959964
 
 /// The mean of some values, and the ends that hold the true mean with 95% confidence. Without enough
 /// values the ends are NaN.
-priv fn mean_range(values: [f64]) -> (f64, f64, f64) {
+priv fn mean_range(values: [f64]) -> (f64, f64, f64, Option<IntervalMethod>) {
     let n = values.len().to_f64()
     let mean = sum_of(values) / n
-    if values.len() < 2 { return (mean, std.f64.NAN, std.f64.NAN) }
+    if values.len() < 2 { return (mean, std.f64.NAN, std.f64.NAN, .None) }
     if is_yes_no(values) {
         // Wilson's range for a share never goes below 0 or above 1, also when all values are equal.
         let zz = Z_95 * Z_95
         let middle = (mean + zz / (2.0 * n)) / (1.0 + zz / n)
         let off = Z_95 / (1.0 + zz / n) * (mean * (1.0 - mean) / n + zz / (4.0 * n * n)).sqrt()
-        return (mean, (middle - off).max(0.0), (middle + off).min(1.0))
+        return (mean, (middle - off).max(0.0), (middle + off).min(1.0), .Some(.Wilson))
     }
     let squares: Vec<f64> = [(v - mean) * (v - mean) for v in values]
     let off = t_95(values.len() - 1) * (sum_of(squares) / (n - 1.0) / n).sqrt()
-    (mean, mean - off, mean + off)
+    (mean, mean - off, mean + off, .Some(.StudentT))
 }
 
 /// Whether values only say yes or no, as 1 and 0.
@@ -55,9 +55,9 @@ priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Ma
                 suggest: "split them with `aes.color`, or leave out `low` and `high` to work out the range of the mean"
             }] }
         }
-        let (mean, low, high): (f64, f64, f64) = if worked { mean_range(c.values) } else {
+        let (mean, low, high, method): (f64, f64, f64, Option<IntervalMethod>) = if worked { mean_range(c.values) } else {
             let (p, q) = (b.columns[u.low ?? 0].values[c.row], b.columns[u.high ?? 0].values[c.row])
-            (std.f64.NAN, p.min(q), p.max(q))
+            (std.f64.NAN, p.min(q), p.max(q), .None)
         }
         let where = label_of(b.columns[place], b.columns[place].values[c.row])
         let color = color_name(b, u, c.color)
@@ -71,7 +71,7 @@ priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Ma
         m.high.push(high)
         m.row.push(c.row)
         if low.is_nan() { m.skipped.push(if color != "" && color != where { "$where ($color)" } else { where.clone() }) } else if worked {
-            m.means.push(MeanRange { panel: panel_name(b.grid, c.panel), at: where.clone(), color: if color == where { "" } else { color }, rows: c.values.len(), mean: significant(mean), low: significant(low), high: significant(high) })
+            m.means.push(MeanRange { method, panel: panel_name(b.grid, c.panel), at: where.clone(), color: if color == where { "" } else { color }, rows: c.values.len(), mean: significant(mean), low: significant(low), high: significant(high) })
         }
     }
     if m.skipped.len() == cells.len() {
