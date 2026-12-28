@@ -1,9 +1,11 @@
 # bplot
 
-**Turn data into charts, and hear what might be wrong with them.**
+**Publication-ready charts from one command.**
 
-One command makes a chart that is ready for a paper, a report or a slide, as PNG, SVG, PDF or a web page with tooltips.
-bplot then says what it drew, what it left out and what may mislead.
+bplot turns CSV, TSV, JSON, Parquet and Arrow files into PNG, SVG, PDF or web pages with tooltips. It is a single
+program that works offline, written in [Blood](https://github.com/anomalyco/blood).
+
+[Install](#install) · [First chart](#make-your-first-chart) · [Documentation](docs/README.md) · [Gallery](examples/README.md)
 
 <table>
 <tr>
@@ -22,7 +24,20 @@ bplot then says what it drew, what it left out and what may mislead.
 
 Click a chart to see its spec, or [browse all 46](examples/README.md).
 
-[Install](#install) · [First chart](#make-your-first-chart) · [Documentation](docs/README.md) · [Gallery](examples/README.md)
+## Features
+
+- **Many kinds of charts.** Scatter plots, lines, bars, histograms, boxes, violins, heatmaps, forest plots and more, alone
+  or as [one figure with several panels](docs/guide/figures.md).
+- **Statistics built in.** Trend lines, confidence intervals, error bars and [p-values between groups](docs/guide/stats.md).
+- **SQL on your files.** [Filter, join and summarize](docs/guide/sql.md) in the same command that draws the chart.
+- **Charts you can revise.** `--save-spec` keeps a chart as a short JSON file to edit and draw again.
+- **Helpful messages.** Errors usually suggest a fix, and [warnings](docs/guide/reports.md) point out missing rows,
+  hidden points and colors that are hard to tell apart.
+- **Big files.** A bar chart of 24.7 million rows, from an 856 MB file, took about 4 seconds and 2.5 GB of memory on an
+  Intel i7-12700.
+- **The same everywhere.** The font is built in, so a PNG looks the same on every machine.
+- **Ready for AI agents.** Reports and errors are JSON when piped, and a [skill](skills/bplot/SKILL.md) teaches agents to
+  use it.
 
 ## Install
 
@@ -55,36 +70,6 @@ To look at a chart without leaving the terminal, also over SSH, use `show` with 
 ```sh
 bplot show examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species
 ```
-
-## It tells you when a chart misleads
-
-This file has daily visits to three cities, but the command forgets to say so:
-
-```console
-$ bplot draw examples/visits.csv --geom line --x day --y visits -o visits.png
-wrote visits.png
-175 of 180 rows drawn
-  x: day, 2024-02-18 to 2025-01-01
-  y: visits, 83.96 to 220.04
-warning: 5 of 180 rows aren't drawn: 5 in `visits` missing
-warning: layers[0]: the line goes up and down at the same x in 110 places, because several rows share it
-  try: set `stat` to `mean` or `sum`, or split the lines with `aes.color` or `aes.group`
-```
-
-Add `--color city`, and each city gets its own line. The second warning is gone, and the first still tells you about the
-missing days. bplot also warns about points that hide each other and colors that are hard to tell apart.
-[More about reports](docs/guide/reports.md).
-
-## Why bplot
-
-- **Mistakes are explained.** A wrong name or key gives its place, what is allowed there and usually a fix.
-- **Charts can be revised.** `--save-spec` keeps a chart as a short JSON file to edit, check and draw again.
-- **Titles can't go stale.** Numbers in a title can come from the data, so they change with it.
-- **It handles big files.** A bar chart of 24.7 million rows, from an 856 MB file, took about 4 seconds and 2.5 GB of
-  memory on an Intel i7-12700.
-- **It is one program that works offline.** The font is built in, so a PNG looks the same on every machine.
-- **It works well with AI agents.** Reports and errors are JSON when piped, and there is a
-  [skill](skills/bplot/SKILL.md) that teaches agents to use it.
 
 ## Do more
 
@@ -125,8 +110,8 @@ The whole guide is in the program, and here to read in a browser:
 
 ## Build it yourself
 
-The name is short for Blood plot, after [Blood](https://github.com/anomalyco/blood), the language it is written in.
-Install Blood 0.0.25 or newer, and on Linux the `lld` package, then:
+The name is short for Blood plot. Install [Blood](https://github.com/anomalyco/blood) 0.0.25 or newer, and on
+Linux the `lld` package, then:
 
 ```sh
 git clone https://github.com/guillechuma/bplot.git && cd bplot
