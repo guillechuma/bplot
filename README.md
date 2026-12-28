@@ -5,7 +5,7 @@
 bplot turns CSV, TSV, JSON, Parquet and Arrow files into PNG, SVG, PDF or web pages with tooltips. It is a single
 program that works offline, written in [Blood](https://github.com/anomalyco/blood).
 
-[Install](#install) · [First chart](#make-your-first-chart) · [Documentation](docs/README.md) · [Gallery](examples/README.md)
+[Install](#install) · [First chart](#make-your-first-chart) · [Chart suggestions](#chart-suggestions) · [Documentation](docs/README.md) · [Gallery](examples/README.md)
 
 <table>
 <tr>
@@ -28,6 +28,8 @@ Click a chart to see its spec, or [browse all 46](examples/README.md).
 
 - **Many kinds of charts.** Scatter plots, lines, bars, histograms, boxes, violins, heatmaps, forest plots and more, alone
   or as [one figure with several panels](docs/guide/figures.md).
+- **[Chart suggestions](#chart-suggestions).** `bplot suggest` examines your data, explains its recommendation and
+  gives you editable specs for the chart and its alternatives.
 - **Statistics built in.** Trend lines, confidence intervals, error bars and [p-values between groups](docs/guide/stats.md).
 - **SQL on your files.** [Filter, join and summarize](docs/guide/sql.md) in the same command that draws the chart.
 - **Charts you can revise.** `--save-spec` keeps a chart as a short JSON file to edit and draw again.
@@ -65,22 +67,35 @@ bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color s
 Each dot in `penguins.png` is a penguin. For your own data, use a CSV, TSV, JSON, Parquet or Arrow (Feather)
 file, and start with `bplot describe FILE` to see its columns.
 
-To compare body mass across species, ask for a chart and save the suggested spec.
+To look at a chart without leaving the terminal, also over SSH, use `show` with the same flags:
+
+```sh
+bplot show examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species
+```
+
+## Chart suggestions
+
+How does body mass vary across penguin species? Give `bplot suggest` the two columns and save its first choice.
 
 ```sh
 bplot suggest examples/penguins.csv --x species --y body_mass_g --save-spec mass.json
 bplot draw mass.json -o mass.png
 ```
 
-Of 344 penguins, 342 have a recorded body mass. The suggested boxplot overlays individual observations
-so you can see both the quartiles and the samples behind them. Use `--json` for the column profiles,
-reasons, warnings and alternative specs, or `--spec` to pipe the top choice into `bplot check -`.
+![Body mass in grams for Adelie, Chinstrap and Gentoo penguins, with a dot for each measurement over a boxplot](docs/penguin-mass.png)
 
-To look at a chart without leaving the terminal, also over SSH, use `show` with the same flags:
+Of 344 penguins, 342 have a recorded body mass. The boxes show the median and middle half of each species’
+measurements. The dots show how those measurements cluster and where the species overlap.
+
+Use `--json` to see the column types, sample sizes, warnings and alternatives. Here, the alternative is a violin
+plot with a box inside. For scripts and agents, `--spec` sends just the recommended chart to the next command.
 
 ```sh
-bplot show examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species
+bplot suggest examples/penguins.csv --x species --y body_mass_g --spec | bplot check -
 ```
+
+Suggestions run offline. See [the guide](docs/guide/quick.md#choosing-a-chart) for type overrides, repeated
+measurements and the JSON format.
 
 ## Do more
 
