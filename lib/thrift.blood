@@ -2,6 +2,7 @@
 namespace bplot
 
 /// A place in the bytes that are being read.
+@derive(Copy)
 struct Thrift { at: u64 }
 
 /// A field of a struct: its number and the kind of its value.

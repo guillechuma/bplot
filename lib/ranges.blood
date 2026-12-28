@@ -128,13 +128,13 @@ priv fn past_ranges(m: Marks, others: Vec<Marks>, spec: Spec) -> Vec<f64> {
         if !(spec.layers[j].geom is .Range | .Dash) || others[j].to.len() == 0 { continue }
         let ends: Map<(u64, u64), Vec<u64>> = Map.new()
         for r in 0..others[j].to.len() {
-            let key = (others[j].panel_of(r), ((others[j].lo[r] + others[j].hi[r]) * 1024.0).round().to_bits())
+            let key = (others[j].panel_of(r), place_key(((others[j].lo[r] + others[j].hi[r]) * 1024.0).round()))
             let found = ends.lookup(key) ?? []
             found.push(r)
             ends.insert(key, move found)
         }
         for k in 0..m.to.len() {
-            let key = (m.panel_of(k), ((m.lo[k] + m.hi[k]) * 1024.0).round().to_bits())
+            let key = (m.panel_of(k), place_key(((m.lo[k] + m.hi[k]) * 1024.0).round()))
             for r in ends.lookup(key) ?? [] {
                 if others[j].to[r].is_nan() { continue }
                 out[k] = if m.to[k] >= 0.0 { out[k].max(others[j].to[r]) } else { out[k].min(others[j].from[r]) }
@@ -151,7 +151,7 @@ priv fn draw_ranges(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Lay
     let room = if flat { f.panels[0].h } else { f.panels[0].w }
     let tight = squeeze_beside(spec, m, f, flat)
     let width = layer.set.size ?? 2.0
-    let places: Vec<u64> = [x.to_bits() for x in m.lo]
+    let places: Vec<u64> = [place_key(x) for x in m.lo]
     places.sort_u64()
     places.dedup()
     let each = if s.kind is .Category { BAR_SHARE * tight * room / (s.hi - s.lo) / m.slots.to_f64() } else { room / places.len().to_f64() }

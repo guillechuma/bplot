@@ -6,8 +6,12 @@ description: Recommend and draw plots and charts (scatter, bubble, line, bar, hi
 # bplot
 
 1. Start with `bplot guide quick`. Use `bplot guide charts` to choose a geometry, `stats` for aggregation or intervals, `style` for labels and scales, `themes` for backgrounds and color palettes, and `sql` for joins.
-2. Run `bplot describe FILE` before writing a spec, so column names and meanings are known, not guessed.
-   When choosing a chart, run `bplot suggest FILE --x COLUMN [--y COLUMN] --json`. Check the inferred roles and complete row count. Compare `recommended` with `alternatives` against the user's question. Use choice IDs and warning codes for decisions. Only connect known subjects with `--group`. If `missing_group` occurs, leave observations unconnected unless the user has supplied IDs or requested a filtered population. Every choice must draw the reported `complete` count. Pass the selected `spec` as JSON to `bplot check -` from the same directory. To save the top choice elsewhere, use `--save-spec plot.json`. See `bplot guide quick` for overrides and the response format.
+2. Run `bplot describe FILE`. Verify inferred column meanings against the question.
+   - For suggestions, run `bplot suggest FILE --x COLUMN [--y COLUMN] --json`. Compare `recommended` and `alternatives`.
+   - Get the response schema with `bplot schema --suggest`. Branch on `id`, `reason_code` and warning codes. Read `evidence` alongside the profiles.
+   - Only connect known subjects with `--group`. On `missing_group`, leave observations unconnected unless IDs are supplied or the user requests filtering.
+   - Pass the chosen `spec` as JSON to `bplot check -` from the same directory. Check that `rows.drawn` equals `complete`.
+   - To save the top choice elsewhere, use `--save-spec plot.json` without `--spec`. For an alternative, select by ID and pass its `spec` to `bplot draw - -o plot.png`. See `bplot guide quick` for an example.
 3. Draw with `bplot draw plot.json -o plot.png`. When starting from flags, add `--save-spec plot.json` for a chart the user can revise. For a paper, set `"size": "85mm"` and write a `.pdf`, or a `.png` with `--dpi 600` if the journal asks for that. For someone who will open it in a browser, also write a `.html`, which shows numbers under the pointer. For several plots on one page, write one spec with `plots`, as `bplot guide figures` shows, instead of joining images.
 4. When a title, subtitle or caption quotes a number from the data, don't type it. Let `facts` fill it in, as `bplot guide sql` shows.
 5. Inspect the image and compare rows read with rows drawn. Read warnings and notes; fix or explain omissions that affect the result. See `bplot guide reports` to interpret them.

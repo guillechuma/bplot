@@ -95,7 +95,7 @@ plot with a box inside. For scripts and agents, `--spec` sends just the recommen
 bplot suggest examples/penguins.csv --x species --y body_mass_g --spec | bplot check -
 ```
 
-Suggestions run offline. See [the guide](docs/guide/quick.md#choosing-a-chart) for type overrides, repeated
+Suggestions run offline. `bplot schema --suggest` prints the JSON Schema for recommendations and errors. See [the guide](docs/guide/quick.md#choosing-a-chart) for type overrides, repeated
 measurements and the JSON format.
 
 ## Do more
@@ -155,7 +155,8 @@ blood test
 python3 tools/test_help.py  # runs the help examples with target/bplot
 ```
 
-The [design notes](docs/design.md) explain how bplot works inside, and why.
+See [how the engine works](docs/architecture.md), the [contributor guide](CONTRIBUTING.md) and the
+[original design notes](docs/design.md).
 
 ## License
 

@@ -62,6 +62,7 @@ pub struct Worked {
 /// How the values of one box, density or violin are spread.
 @derive(Eq, Show, std.Json)
 pub struct Spread {
+    @std.Json(omit_empty) pub shape: str = ""
     @std.Json(omit_empty) pub panel: str = ""
     @std.Json(omit_empty) pub at: str = ""
     @std.Json(omit_empty) pub color: str = ""

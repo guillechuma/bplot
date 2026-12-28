@@ -50,12 +50,25 @@ subjects with one value per subject and ordered x position. A missing ID on a us
 On success, version 1 has `ok`, `rows`, `complete`, `x`, optional `y` and `group`, `recommended` and
 `alternatives`. Profiles give meaning, role and whether inferred. Missing and unreadable counts cover
 all rows. Frequencies and distinct counts use complete cases. Each choice must draw that same count.
-For example, bplot omits proportions when missing color labels would change the denominator. Named frequencies omit IDs and fields
-with more than 30 levels. Each choice has a stable `id`, a human `reason`, `spec`, `warnings` and `notes`.
-Branch on IDs and problem codes. Inspect warnings before using a choice. On failure read `errors`.
+For example, bplot omits proportions when missing color labels would change the denominator.
+Named frequencies omit IDs and fields with more than 30 levels.
+
+Use `bplot schema --suggest` for the success and failure formats of `suggest --json`. Each choice has
+an `id`, a human `reason`, a stable `reason_code`, `evidence`, `spec`, `warnings` and `notes`. The evidence
+includes `complete`. For `repeated_pairs`, `distinct_pairs` counts unique coordinates. For `overplotting`,
+`hidden_fraction` measures the fraction of point centers obscured in the candidate scatter plot.
+Branch on IDs and codes. Inspect warnings before using a choice. On failure read `errors`.
+
+To inspect the violin alternative for the example below, run from the repo root with jq installed.
+
+    bplot suggest examples/penguins.csv --x species --y body_mass_g --json > choices.json
+    jq -e '.alternatives[] | select(.id == "violin_box") | .spec' choices.json > violin.json
+    bplot check violin.json
+    bplot draw violin.json -o violin.png --json > report.json
+    jq '{rows, warnings, notes}' report.json
 
 Pipe `bplot suggest data.csv --x month --y sales --spec | bplot check -` from the same directory.
-Use `--save-spec plots/chart.json` to rebase file paths when saving. Run `draw` on the chosen spec and
+Use `--save-spec plots/chart.json` to rebase paths. Saving requires a .json path and excludes --spec. Run `draw` on the chosen spec and
 inspect the result. A chart can pass checks and still answer the wrong question.
 
 ## Writing a spec by hand
@@ -403,8 +416,8 @@ to get the report with the image. Piping either command also selects JSON.
    `values` and `ranges` have the numbers behind bars, lines, tiles, means and up to 30 points, so quote those
    instead of reading them off the image. More points than that are summed up in `clouds`, one for each color, shape
    and panel: the lowest, median and highest `x` and `y`, and the correlation `r`. Beside names, `spreads` has their
-   quarters instead. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
-   `comparisons` has the p-values behind brackets.
+   quartiles per panel, color and shape instead. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
+   `comparisons` has the computed p-values behind brackets. Only display labels are rounded.
    `rows` is how many rows a mean or median stands for.
    `same_values_as` is the position in `layers` of the layer that lists the same numbers.
 4. Review `warnings` for potential problems and `notes` for context. Each has a stable `code`, a message,

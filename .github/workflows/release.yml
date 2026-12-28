@@ -50,6 +50,12 @@ jobs:
             exit 1
           fi
       - run: blood test
+      # Test the actual archive while we have the macOS runner. Avoid a second queue.
+      - if: runner.os == 'macOS'
+        run: |
+          cp install.sh target/release/
+          (cd target/release && shasum -a 256 *.tar.gz install.sh > SHA256SUMS.txt)
+          sh tools/test_install.sh target/release
       - uses: actions/upload-artifact@v7
         with:
           name: bplot-${{ matrix.name }}
@@ -69,7 +75,13 @@ jobs:
           pattern: bplot-*
           path: downloads
           merge-multiple: true
-      - run: cp install.sh downloads/ && cd downloads && sha256sum -- *.tar.gz install.sh > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - run: |
+          cp install.sh downloads/
+          cd downloads
+          for name in linux-x86_64 linux-arm64 macos-arm64; do test -s "bplot-$name.tar.gz"; done
+          printf '%s\n' "$GITHUB_SHA" > SOURCE_COMMIT.txt
+          sha256sum -- *.tar.gz install.sh SOURCE_COMMIT.txt > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v7
         with:
           name: downloads
@@ -85,22 +97,20 @@ jobs:
           - { on: ubuntu-24.04, container: "ubuntu:22.04" }
           - { on: ubuntu-24.04-arm, container: "ubuntu:22.04" }
           - { on: ubuntu-24.04, container: "rockylinux:9" }
-          - { on: macos-15, container: "" }
     runs-on: ${{ matrix.on }}
     container: ${{ matrix.container }}
     timeout-minutes: 10
     steps:
       - if: matrix.container == 'ubuntu:22.04'
         run: apt-get update -qq && apt-get install -y -qq curl
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: downloads
           path: downloads
-      - run: |
-          BPLOT_FROM="file://$PWD/downloads" BPLOT_INSTALL_DIR="$PWD/bin" sh downloads/install.sh
-          printf 'x,y\n1,2\n2,4\n3,5\n' > points.csv
-          bin/bplot draw points.csv --x x --y y -o points.png
-          test -s points.png
+      - run: sh tools/test_install.sh downloads
 
   publish:
     if: github.ref_type == 'tag'
@@ -114,6 +124,10 @@ jobs:
         with:
           name: downloads
           path: downloads
+      - run: |
+          cd downloads
+          test "$(cat SOURCE_COMMIT.txt)" = "$GITHUB_SHA"
+          sha256sum -c SHA256SUMS.txt
       - run: gh release create "$GITHUB_REF_NAME" downloads/* --verify-tag --title "bplot ${GITHUB_REF_NAME#v}" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

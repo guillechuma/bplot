@@ -197,7 +197,7 @@ fn decimal_text(value: [u8], scale: i64) -> str {
         digits.push('0' + rest.to_u8())
     }
     let places = std.num.clamp(scale, 0, 100).to_u64()
-    while digits.len() <= places { digits.push('0') }
+    if digits.len() <= places { for _ in digits.len()..places + 1 { digits.push('0') } }
     let out: Vec<u8> = if minus { ['-'] } else { [] }
     for i in 0..digits.len() {
         if i == digits.len() - places { out.push('.') }

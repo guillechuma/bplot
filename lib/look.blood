@@ -64,7 +64,6 @@ fn ThemeParts.value(p: ThemeParts) -> std.json.Value {
     .Object { keys: move keys, values: move values }
 }
 
-@derive(Copy)
 struct Look {
     /// Whether the background is dark, so that light words suit it.
     dark: bool

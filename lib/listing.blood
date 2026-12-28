@@ -60,15 +60,14 @@ priv fn cell_color(b: Bound, u: Uses, c: Cell) -> str {
 /// Many points beside names have the same numbers as a box plot.
 priv fn spreads_of_points(b: Bound, u: Uses, rows: Vec<u64>, along: u64, measure: u64, mut out: LayerReport) {
     if !b.columns[measure].meaning.is_numeric() { return }
-    // Shapes would need an entry each, and a box plot has none.
-    let uses = Uses { group: .None, ..u }
-    let cells = gather(b, uses, rows, [b.columns[along].values[r] for r in rows], .Some(measure), false)
+    let cells = gather(b, u, rows, [b.columns[along].values[r] for r in rows], .Some(measure), false)
     for c in cells[0..std.num.min(cells.len(), MOST_VALUES)] {
         let sorted = c.values.clone()
         std.slice.sort_f64(mut sorted)
         let at = label_of(b.columns[along], c.at)
         let color = cell_color(b, u, c)
         let one = spread_of(b, u, c, at, sorted, sorted[0], sorted[sorted.len() - 1], .None)
+        one.shape = shape_name(b, u, c.row)
         one.color = if color == at { "" } else { color }
         out.spreads.push(one)
     }

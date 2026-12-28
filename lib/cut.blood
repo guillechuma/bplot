@@ -104,7 +104,7 @@ priv fn on_values(steps: Vec<f64>, step: f64, kind: ScaleKind, c: Column, rows: 
     let where: Map<u64, u64> = Map.new()
     let (lo, hi): (Vec<f64>, Vec<f64>) = ([], [])
     for k in 0..steps.len() {
-        where.insert(steps[k].to_bits(), k)
+        where.insert(place_key(steps[k]), k)
         // Next to a hole, a step is as wide as the narrowest one.
         let before = if k > 0 { steps[k] - steps[k - 1] } else { step }
         let after = if k + 1 < steps.len() { steps[k + 1] - steps[k] } else { step }
@@ -112,7 +112,7 @@ priv fn on_values(steps: Vec<f64>, step: f64, kind: ScaleKind, c: Column, rows: 
         hi.push(kind.uneven(steps[k] + (if after < 1.2 * step { after } else { step }) / 2.0))
     }
     let slot = Vec.filled<u64>(c.values.len(), 0)
-    for r in rows { slot[r] = where.lookup(kind.even(c.values[r]).to_bits()) ?? 0 }
+    for r in rows { slot[r] = where.lookup(place_key(kind.even(c.values[r]))) ?? 0 }
     Cut { places: [kind.uneven(x) for x in steps], lo: move lo, hi: move hi, slot: move slot, bins: .None }
 }
 

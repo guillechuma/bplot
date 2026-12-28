@@ -80,7 +80,7 @@ test "damaged files never stop bplot" {
                 let at = (round * 7919 + round * round * 31) % (whole.len() - 16) + 8
                 bytes[at] = (round * 37 % 256).to_u8()
                 bytes[whole.len() - 9 - round * 5 % 2000] = (255 - round).to_u8()
-                let ok = try { let _ = if bplot.is_parquet(bytes) { bplot.Table.from_parquet(bytes)? } else { bplot.Table.from_arrow(bytes)? }; true } catch { _ => false }
+                let ok = try { let _ = if bplot.is_parquet(bytes) { bplot.Table.from_parquet(bytes)? } else { bplot.Table.from_arrow(bytes)? }; true } catch { bplot.Problem { .. } => false }
                 if !ok { refused += 1 }
             }
         }

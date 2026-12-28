@@ -22,6 +22,7 @@ pub fn Table.from_parquet(data: [u8]) -> Table fails { Problem } {
 }
 
 /// What comes before each page.
+@derive(Copy)
 priv struct PageHead {
     kind: u64 = 99
     unpacked: u64 = 0
@@ -52,9 +53,9 @@ priv fn read_head(mut r: Thrift, data: [u8]) -> PageHead fails { Problem } {
 }
 
 /// Reads one column of a group of rows, page by page.
-priv fn Table.read_column(mut t: Table, data: [u8], part: ParquetPart, c: ParquetColumn, rows: u64) -> Vec<CellSpan> fails { Problem } {
-    if part.values != rows || part.start > data.len() || part.size > data.len() - part.start { fail damaged() }
-    let data = data[part.start..part.start + part.size]
+priv fn Table.read_column(mut t: Table, file: [u8], part: ParquetPart, c: ParquetColumn, rows: u64) -> Vec<CellSpan> fails { Problem } {
+    if part.values != rows || part.start > file.len() || part.size > file.len() - part.start { fail damaged() }
+    let data = file[part.start..part.start + part.size]
     let r = Thrift { at: 0 }
     let words: Vec<CellSpan> = []
     let out: Vec<CellSpan> = []

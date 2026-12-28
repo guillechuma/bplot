@@ -1,12 +1,36 @@
 /// Statistics for chart selection, restricted to the same usable rows on every axis.
 namespace bplot
 
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum Role { Temporal, Ordinal, Identifier, Categorical, Quantitative }
+
+pub fn Meaning.role(m: Meaning) -> Role {
+    match m {
+        .Date | .Datetime | .Year => .Temporal
+        .Month | .Weekday | .Ordered | .Rank => .Ordinal
+        .Id => .Identifier
+        .Category => .Categorical
+        .Number | .Count | .Fraction | .Percent | .Delta | .Duration => .Quantitative
+    }
+}
+
+pub fn Role.name(r: Role) -> str {
+    match r {
+        .Temporal => "temporal"
+        .Ordinal => "ordinal"
+        .Identifier => "identifier"
+        .Categorical => "categorical"
+        .Quantitative => "quantitative"
+    }
+}
+
 @derive(std.Json)
 pub struct Profile {
     pub name: str
     pub meaning: Meaning
     pub guessed: bool
-    pub role: str
+    pub role: Role
     pub missing: u64
     pub unreadable: u64
     pub distinct: u64
@@ -19,10 +43,10 @@ pub struct Profile {
 
 /// Frequencies and spacing describe complete cases. Missing and unreadable describe the whole column.
 pub fn Column.profile(c: Column, rows: [u64]) -> Profile {
-    let v = [c.values[r] for r in rows]
+    let v = [c.values[r] for r in rows if !c.values[r].is_nan()]
     std.slice.sort_f64(mut v)
     let m = c.meaning
-    let role = if m.is_time() || m is .Year { "temporal" } else if m.is_ordered() || m is .Rank { "ordinal" } else if m is .Id { "identifier" } else if m.is_names() { "categorical" } else { "quantitative" }
+    let role = m.role()
     let frequencies: Map<str, u64> = Map.new()
     let least = v.len()
     let most: u64 = 0
@@ -32,13 +56,14 @@ pub fn Column.profile(c: Column, rows: [u64]) -> Profile {
     let irregular = false
     while i < v.len() {
         let start = i
+        i += 1
         while i < v.len() && v[i] == v[start] { i += 1 }
         if m.is_names() && !(m is .Id) && c.levels.len() <= 30 {
             frequencies.insert(c.levels[v[start].to_u64()].clone(), i - start)
         }
         least = std.num.min(least, i - start)
         most = std.num.max(most, i - start)
-        if start > 0 && role == "temporal" {
+        if start > 0 && role is .Temporal {
             let step = v[start] - v[start - 1]
             if distinct > 1 && step != gap { irregular = true }
             gap = step
@@ -47,7 +72,7 @@ pub fn Column.profile(c: Column, rows: [u64]) -> Profile {
     }
     // Require a long upper tail on a strictly positive measurement scale.
     let tail = false
-    if role == "quantitative" && v.len() >= 20 && distinct >= 5 && v[0] > 0.0 {
+    if role is .Quantitative && v.len() >= 20 && distinct >= 5 && v[0] > 0.0 {
         let middle = quantile(v, 0.5)
         let high = quantile(v, 0.95)
         tail = high >= 10.0 * middle && high - middle > 3.0 * (middle - quantile(v, 0.05))

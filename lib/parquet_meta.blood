@@ -65,7 +65,12 @@ fn parquet_file(data: [u8]) -> ParquetFile fails { Problem } {
             for _ in 0..count { groups.push(read_group(mut r, about)?) }
         } else if k.id == 5 && k.kind == 9 {
             let (count, _) = r.list(about)?
-            for _ in 0..count { if read_note(mut r, about)? is .Some(schema) { spans = durations(schema) } }
+            // Optional metadata may use an Arrow extension we do not support.
+            for _ in 0..count {
+                if read_note(mut r, about)? is .Some(schema) {
+                    spans = durations(schema) catch { Problem { .. } => [] }
+                }
+            }
         } else { r.skip(about, k.kind)? }
     }
     let out = ParquetFile { columns: [], left_out: [], groups: move groups }
@@ -107,9 +112,9 @@ priv fn read_note(mut r: Thrift, data: [u8]) -> Option<str> fails { Problem } {
 
 /// The columns that say how long something took. Parquet has no type for them, so without the Arrow schema they
 /// are large whole numbers.
-priv fn durations(schema: str) -> Vec<(str, i64)> {
-    let bytes = std.enc.base64_decode_vec(schema, .Standard) catch { _ => return [] }
-    let stream = arrow.StreamReader.new(bytes) catch { _ => return [] }
+priv fn durations(schema: str) -> Vec<(str, i64)> fails { Problem } {
+    let bytes = std.enc.base64_decode_vec(schema, .Standard) catch { std.Malformed { .. } => fail damaged() }
+    let stream = arrow.StreamReader.new(bytes) catch { e => fail arrow_problem(e) }
     let out: Vec<(str, i64)> = []
     for f in stream.schema().fields { if f.data_type is .Duration { unit } { out.push((f.name.clone(), unit_parts(unit))) } }
     out

@@ -1,0 +1,59 @@
+namespace bplot
+
+test "profile ignores missing and unreadable values including an entirely empty selection" {
+    let table = table_of("x,y\n1,a\n,b\n2,c\nbad,d\n")?
+    let column = table.column(0, Field.new(.Some(.Number)))
+    let p = column.profile([0,1,2,3])
+    assert p.distinct == 2 && p.missing == 1 && p.unreadable == 1 && p.min_frequency == 1
+    let empty = column.profile([1,3])
+    assert empty.distinct == 0 && empty.min_frequency == 0 && empty.max_frequency == 0
+    assert column.profile([]).distinct == 0
+}
+
+test "Welch is invariant to a large shared offset and reports an unrounded probability" {
+    let a: Vec<f64> = [0.0,2.0,2.0]
+    let b: Vec<f64> = [4.0,4.0,6.0]
+    let before = sure(welch(a,b))
+    let after = sure(welch([x + 1.0e16 for x in a], [x + 1.0e16 for x in b]))
+    assert before.p == after.p && before.df == after.df && before.statistic == after.statistic
+    let plot = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"box"},{"geom":"bracket"}]}"#, "x,y\nA,1\nA,2\nA,3\nB,3.2674\nB,4.2674\nB,5.2674\n")?
+    let value = plot.report.layers[1].comparisons[0].p ?? 1.0
+    assert (value - 0.049972309150347546).abs() < 1.0e-12 && times(plot, "p = 0.04997") == 1
+}
+
+test "a fixed bin width includes the final boundary in a new bin" {
+    for lo in ["170","170.1"] {
+        let p = plot_of(r#"{"data":"d","aes":{"x":"x"},"layers":[{"geom":"histogram","bin_width":5}]}"#, "x\n$lo\n174\n175\n")?
+        let counts = p.report.layers[0].values.clone()
+        assert counts.len() == 2 && counts[0].value == 2.0 && counts[1].value == 1.0
+    }
+}
+
+test "both signs of zero denote one position for bars and subject measurements" {
+    let data = "x,y,id\n-0,1,A\n0,2,A\n1,3,A\n"
+    let bar = try { let _ = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"bar"}]}"#, data)?; "" } catch { Problems { list } => list[0].code.clone() }
+    assert bar == "several_rows_per_mark"
+    let table = table_of(data)?
+    let code = try {
+        let _ = suggest(table, Spec.new("d"), Selection { x: "x", y: .Some("y"), group: .Some("id") })?
+        ""
+    } catch { Problems { list } => list[0].code.clone() }
+    assert code == "ambiguous_group"
+}
+
+test "point summaries preserve groups identified by shape" {
+    let data = "kind,value,series\n"
+    for i in 0..34 { data.push("cat,$i,${if i < 15 { "a" } else { "b" }}\n") }
+    let p = plot_of(r#"{"data":"d","aes":{"x":"kind","y":"value","shape":"series"},"layers":[{"geom":"point"}]}"#, data)?
+    let groups = p.report.layers[0].spreads.clone()
+    assert groups.len() == 2 && groups[0].shape == "a" && groups[1].shape == "b"
+    assert groups[0].median == 7.0 && groups[1].median == 24.0
+}
+
+test "suggestions work without CLI capabilities and reuse the table" {
+    let table = table_of("kind,mass\na,1\na,2\na,3\nb,4\nb,5\nb,6\n")?
+    let result = suggest(table, Spec.new("d.csv"), Selection { x: "kind", y: .Some("mass") })?
+    assert result.x.role == .Categorical && result.recommended.reason_code == "group_quartiles"
+    assert result.recommended.evidence.complete == 6 && result.alternatives.len() == 1
+    assert suggest(table, Spec.new("d.csv"), Selection { x: "mass" })?.x.role == .Quantitative
+}

@@ -16,6 +16,7 @@ pub struct Hint {
 }
 
 /// Where mark `mark` of a layer was drawn.
+@derive(Copy)
 struct Spot {
     mark: u64
     at: Panel

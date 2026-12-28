@@ -43,6 +43,7 @@ test "swapping or moving two groups keeps their p-value" (seed: u64, mut random:
     let a: Vec<f64> = [random.pick(1000).to_f64() for _ in 0..2 + random.pick(12)]
     let b: Vec<f64> = [random.pick(1000).to_f64() for _ in 0..2 + random.pick(12)]
     let (higher_a, higher_b): (Vec<f64>, Vec<f64>) = ([v + 512.0 for v in a], [v + 512.0 for v in b])
+    assert welch(a, b) is .Some(_) || (is_constant(a) && is_constant(b))
     if welch(a, b) is .Some(o) {
         assert o.p >= 0.0 && o.p <= 1.0
         assert (sure(welch(b, a)).p - o.p).abs() < 0.000000001 && (sure(welch(higher_a, higher_b)).p - o.p).abs() < 0.0000001
@@ -70,7 +71,7 @@ test "brackets compare every pair, and the report has the numbers" {
     let p = trial("{\"geom\":\"box\"},{\"geom\":\"bracket\"}")?
     let found = p.report.layers[1].comparisons.clone()
     assert found.len() == 3 && drawn_brackets(p).len() == 3
-    assert found[0].a == "none" && found[0].b == "low" && found[0].rows == [5, 4] && found[0].alone == .Some(0.144) && found[0].statistic == .Some(-1.71635)
+    assert found[0].a == "none" && found[0].b == "low" && found[0].rows == [5, 4] && ((found[0].alone ?? 0.0) - 0.144).abs() < 0.0005 && found[0].statistic == .Some(-1.71635)
     for c in found { assert (c.p ?? 0.0) >= (c.alone ?? 1.0) }
     let notes = [n.clone() for n in p.report.notes if n.code == "tested_groups"]
     assert notes.len() == 1 && notes[0].message.contains("corrected for 3 comparisons")

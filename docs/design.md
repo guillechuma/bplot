@@ -1,6 +1,8 @@
 # bplot design
 
-Status: agreed on 2026-12-24. Steps 1 to 3 and 5 of the [plan](#plan) are built, and step 4 is under way.
+Historical design agreed on 2026-12-24. This document records the original plan. Some goals and
+implementation details have since changed. For example, bplot now supports [SQL joins](guide/sql.md).
+See [the architecture](architecture.md) for the current engine and [the guide](README.md) for CLI behavior.
 
 `bplot` turns a small JSON spec and a data file into a good-looking plot. It is a single command-line
 program written in Blood. Agents are the main users, and people can use it directly too.

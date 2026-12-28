@@ -57,8 +57,10 @@ pub enum Bplot {
         @cli.Command(positional: true, value_name: "TOPIC", help: "Read the full guide (start) or choose a topic", default: "start") topic: Topic
         @cli.Command(help: "Print recipes or palettes as JSON") json: bool
     }
-    /// Print the JSON Schema for a spec.
-    Schema
+    /// Print the JSON Schema for a spec or a suggestion response.
+    Schema {
+        @cli.Command(help: "Describe suggest --json results, including errors") suggest: bool
+    }
 }
 
 @derive(cli.Command)
@@ -107,7 +109,7 @@ bplot draws good-looking plots from a CSV, TSV, JSON, Parquet or Arrow file, as 
   bplot check SPEC         find every mistake in a spec without drawing it
   bplot edit SPEC ...      change parts of a spec
   bplot view SPEC          open a window that follows every change to a spec and its data
-  bplot schema             the JSON Schema for specs
+  bplot schema             the JSON Schema for specs, or --suggest for recommendations
 
 Try it: bplot draw data.csv --x COLUMN --y COLUMN -o plot.png
 All flags: bplot draw --help
@@ -129,7 +131,7 @@ pub fn run(args: Bplot, terminal: Terminal = Terminal {}) -> u8 needs { std.sys.
         .Show(_) => false
         .Edit { json, .. } => json
         .Guide { json, .. } => json
-        .Schema => true
+        .Schema { .. } => true
     }
     let (text, code): (str, u8) = try { (execute(args, json, terminal)?, 0) } catch { bplot.Problems { list } => {
         if json { (std.json.encode(bplot.Failure { errors: list }), 1) } else {
@@ -168,7 +170,7 @@ priv fn execute(args: Bplot, json: bool, terminal: Terminal) -> str needs { std.
             if json { "{\"ok\":true,\"output\":${std.json.encode(spec)}}" } else { "wrote $spec" }
         }
         .Guide { topic, json: as_json } => if as_json && topic is .Recipes { recipes_json() } else if as_json && topic is .Themes { palettes_json() } else { guide(topic) }
-        .Schema => bplot.schema()
+        .Schema { suggest } => if suggest { bplot.suggestion_schema() } else { bplot.schema() }
     }
 }
 
@@ -191,13 +193,15 @@ priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, 
     try { drawn(d, json)? } catch { bplot.Problems { list } => fail d.plot.in_flags(list) }
 }
 
+priv fn validate_save(saved: Option<str>, print_spec: bool) fails { bplot.Problems } {
+    if saved is .Some(path) && (print_spec || !path.ends_with(".json")) {
+        fail only(bplot.Problem { code: "bad_save_spec", at: "--save-spec", message: "use a .json path and omit --spec, which only prints" })
+    }
+}
+
 priv fn drawn(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let (spec, base) = spec_for(d.plot)?
-    if d.save_spec is .Some(path) {
-        if d.spec || !path.ends_with(".json") {
-            fail only(bplot.Problem { code: "bad_save_spec", at: "--save-spec", message: "use a .json path and omit --spec, which only prints" })
-        }
-    }
+    validate_save(d.save_spec, d.spec)?
     if d.spec { return tidy(std.json.encode_pretty(spec)) }
     let (svg, pdf, page) = (d.output.ends_with(".svg"), d.output.ends_with(".pdf"), d.output.ends_with(".html"))
     if !svg && !pdf && !page && !d.output.ends_with(".png") {
@@ -309,14 +313,14 @@ priv fn without_empty(value: std.json.Value) -> str {
     }
 }
 
-priv fn exists(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { _ => false } }
+priv fn exists(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false } }
 
 /// Whether the file can be read as a spec, so that saving over it can't destroy something else.
 priv fn holds_spec(path: str) -> bool needs { std.sys.Fs } {
     try {
         let _ = bplot.Spec.parse(std.text.from_utf8_lossy(std.sys.Fs.read(path)?))?
         true
-    } catch { _ => false }
+    } catch { std.sys.IoError { .. } => false, bplot.Problems { .. } => false }
 }
 
 /// The value of `--query`. An empty one is probably a mistake in a script.
@@ -331,7 +335,7 @@ priv fn is_data(bytes: [u8]) -> bool { bplot.is_json_rows(bytes) || bytes.starts
 /// Whether a file to plot is a spec. A `.json` file with rows is data.
 priv fn is_spec(file: str) -> bool needs { std.sys.Fs } {
     if file == "-" { return true }
-    file.ends_with(".json") && !(try { is_data(std.sys.Fs.read(file)?) } catch { _ => false })
+    file.ends_with(".json") && !(try { is_data(std.sys.Fs.read(file)?) } catch { std.sys.IoError { .. } => false })
 }
 
 /// The spec with its theme file read, if it names one.

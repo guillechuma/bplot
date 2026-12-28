@@ -6,7 +6,7 @@ priv const FIXED_OBJECTS: u64 = 5
 /// Objects for each font, which are for regular and bold text.
 priv const FONT_OBJECTS: u64 = 5
 
-pub fn Scene.to_pdf(scene: Scene) -> Vec<u8> fails { svg.Error, image.Error } {
+pub fn Scene.to_pdf(scene: Scene) -> Vec<u8> fails { svg.Error } {
     let fonts = [glyphs_in(scene, .Regular), glyphs_in(scene, .Semibold)]
     // A font that nothing uses is left out.
     let names = ""

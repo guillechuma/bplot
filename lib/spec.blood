@@ -1136,6 +1136,7 @@ fn length_like(other: str, mm: f64) -> str {
 fn pixels_of(w: f64, h: f64) -> std.json.Value { std.json.Value.parse("[$w,$h]") ?? .Null }
 
 /// How large a plot is in scene units, and what one is on paper. The height is missing if only a width was given.
+@derive(Copy)
 struct PageSize { w: f64, h: Option<f64>, unit: f64 }
 
 fn Spec.page_size(spec: Spec) -> Option<PageSize> {

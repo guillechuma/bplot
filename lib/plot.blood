@@ -11,7 +11,10 @@ pub struct Plot {
 /// Draws `spec` using `table`, with the answers to its `facts`. For a spec with `plots`, see [[draw_figure]].
 /// With `room`, a plot that is larger is laid out again to fit in it. With `hover`, the scene has [[Scene.hints]].
 pub fn draw(asked: Spec, move table: Table, facts: Vec<Fact> = [], room: Option<Room> = .None, hover: bool = false) -> Plot fails { Problems } {
-    let r = ready(asked, move table, facts)?
+    render_ready(ready(asked, table, facts)?, room, hover)?.0
+}
+
+priv fn render_ready(move r: Ready, room: Option<Room>, hover: bool) -> (Plot, f64) fails { Problems } {
     let page = r.spec.page_size() ?? PageSize { w: SIZES[1].1, h: .None, unit: SCREEN_UNIT }
     if room is .Some(most) { page = r.spec.shrink(page, most) }
     let place = Place { width: page.w, height: page.h ?? SIZES[1].2, hover }
@@ -19,7 +22,7 @@ pub fn draw(asked: Spec, move table: Table, facts: Vec<Fact> = [], room: Option<
     let scene = Scene { width: place.width, height: place.height, title: spoken(r.spec.labels), shapes, paper: r.spec.look().paper, unit: page.unit, hints: placed.hints.clone(), unhinted: placed.unhinted }
     let (report, resolved) = finished(move r, placed)
     if unknown_characters(scene) is .Some(p) { report.warnings.push(p) }
-    Plot { scene: move scene, report: move report, resolved: move resolved }
+    (Plot { scene: move scene, report: move report, resolved: move resolved }, placed.hidden.get_cloned(0) ?? 0.0)
 }
 
 /// A plot with everything decided except its place on the page.
@@ -43,14 +46,14 @@ priv struct Ready {
 struct Shared { color: bool = false, shape: bool = false }
 
 /// Reads the columns of `table`, and works out the marks, axes and colors.
-priv fn ready(asked: Spec, move table: Table, facts: Vec<Fact>, shared: Shared = Shared {}) -> Ready fails { Problems } {
+priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shared {}) -> Ready fails { Problems } {
     if asked.theme_file() is .Some(file) { fail Problems { list: [Problem { code: "theme_not_read", at: "theme", message: "the theme file `$file` wasn't read" }] } }
     let spec = asked.clone()
     let (labels, about_facts) = filled(asked, facts)?
     spec.labels = labels
     let read = table.rows
     let read_as = table.notes.clone()
-    let b = bind(mut spec, move table, shared)?
+    let b = bind(mut spec, table, shared)?
     check_constants(spec, b)?
     let usable: Vec<UsableRows> = [usable_rows(b, i, spec.layers[i], read) for i in 0..spec.layers.len()]
     for i in 0..usable.len() {
@@ -1102,7 +1105,7 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
     }
     if layer.geom is .Bar && layer.stat is .Some(.Count) {
         let side = if b.layers[i].flat { b.y } else { b.x }
-        let places: Vec<u64> = [x.to_bits() for x in m.lo]
+        let places: Vec<u64> = [place_key(x) for x in m.lo]
         places.sort_u64()
         places.dedup()
         if !(side.holds is .Names) && places.len() > 40 {

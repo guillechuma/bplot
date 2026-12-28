@@ -33,7 +33,7 @@ priv fn place_among(name: str, all: [str]) -> Option<u64> { for i in 0..all.len(
 
 /// A palette before anything is known about its column.
 priv fn no_palette(column: Option<u64>, look: Look) -> Palette {
-    Palette { column, names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: false, dashed: [], look, ramp: .None, part: (0.0, 1.0) }
+    Palette { column, names: false, colors: [], lo: 0.0, hi: 1.0, log: false, diverging: false, reversed: false, dashed: [], look: look.clone(), ramp: .None, part: (0.0, 1.0) }
 }
 
 /// `all` has the names of every plot with this color column, so that each keeps its color, or is empty.

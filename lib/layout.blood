@@ -371,7 +371,7 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
 /// Draws a plot where [[arrange]] put it.
 priv fn draw_arranged(spec: Spec, b: Bound, art: Art, a: Arranged, place: Place) -> (Vec<Shape>, Placed) {
     let shapes = a.words.clone()
-    let (labels, look, grid) = (spec.labels.clone(), a.frame.look, b.grid.clone())
+    let (labels, look, grid) = (spec.labels.clone(), a.frame.look.clone(), b.grid.clone())
     let (width, tilt) = (place.width, TILT * std.f64.PI / 180.0)
     let (free_x, free_y) = (art.x.len() > 1, art.y.len() > 1)
     let bars_up = false

@@ -26,6 +26,7 @@ priv struct Versus {
 }
 
 /// What a test finds. The middles are means or medians.
+@derive(Copy)
 priv struct Outcome {
     middles: (f64, f64)
     statistic: f64
@@ -103,14 +104,20 @@ priv fn Subject.pairs_up(s: Subject, a: Vec<u64>, b: Vec<u64>) -> bool {
 priv fn welch(a: [f64], b: [f64]) -> Option<Outcome> {
     if a.len() < 2 || b.len() < 2 || (is_constant(a) && is_constant(b)) { return .None }
     let (na, nb) = (a.len().to_f64(), b.len().to_f64())
-    let (ma, mb) = (sum_of(a) / na, sum_of(b) / nb)
-    let va = sum_of([(x - ma) * (x - ma) for x in a]) / (na - 1.0) / na
-    let vb = sum_of([(x - mb) * (x - mb) for x in b]) / (nb - 1.0) / nb
+    // Center both groups before subtracting means. A large shared offset can erase the difference.
+    let (a0, a1) = extent(a)
+    let (b0, b1) = extent(b)
+    let (lo, hi) = (a0.min(b0), a1.max(b1))
+    let origin = if hi - lo < lo.abs().min(hi.abs()) { lo } else { 0.0 }
+    let ma = sum_of([x - origin for x in a]) / na
+    let mb = sum_of([x - origin for x in b]) / nb
+    let va = sum_of([(x - origin - ma) * (x - origin - ma) for x in a]) / (na - 1.0) / na
+    let vb = sum_of([(x - origin - mb) * (x - origin - mb) for x in b]) / (nb - 1.0) / nb
     // Shares of the variance, so that nothing vanishes when it is squared.
     let (sa, sb) = (va / (va + vb), vb / (va + vb))
     let df = 1.0 / (sa * sa / (na - 1.0) + sb * sb / (nb - 1.0))
     let t = (ma - mb) / (va + vb).sqrt()
-    .Some(Outcome { middles: (ma, mb), statistic: t, df: .Some(df), p: t_both_sides(t, df) })
+    .Some(Outcome { middles: (origin + ma, origin + mb), statistic: t, df: .Some(df), p: t_both_sides(t, df) })
 }
 
 priv fn is_constant(values: [f64]) -> bool { for v in values { if v != values[0] { break false } } else { true } }
@@ -298,8 +305,8 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
         let ps = holm([c.alone ?? 1.0 for c in m.compared])
         for k in 0..ps.len() {
             m.versus[k].words = if layer.set.stars ?? false { stars(ps[k]) } else { p_words(ps[k]) }
-            m.compared[k].p = .Some(short_p(ps[k]))
-            m.compared[k].alone = if ps.len() > 1 { .Some(short_p(m.compared[k].alone ?? 1.0)) } else { .None }
+            m.compared[k].p = .Some(ps[k])
+            if ps.len() == 1 { m.compared[k].alone = .None }
         }
     }
     m.panel = []
@@ -310,13 +317,6 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
     m.from = []
     m.to = []
     m
-}
-
-/// Three digits, which a tiny p-value keeps too.
-priv fn short_p(p: f64) -> f64 {
-    if !(p > 0.0) { return 0.0 }
-    let unit = std.f64.pow(10.0, p.log10().floor() - 2.0)
-    std.num.parse_f64("${(p / unit).round().to_u64()}e${(p.log10().floor() - 2.0).to_i64()}") ?? p
 }
 
 /// The two groups, and where they are when that isn't clear.
@@ -485,7 +485,7 @@ priv fn with_brackets(spec: Spec, b: Bound, art: Art, is_x: bool, w: f64, h: f64
     // All of them go the same way.
     if (for i in 0..b.layers.len() { if spec.layers[i].geom is .Bracket && b.layers[i].flat == is_x { break true } } else { false }) {
         let (x, y) = (art.x[0].scale(1), art.y[0].scale(1))
-        let f = Frame { xs: [x.clone() for _ in 0..b.grid.count], ys: [y.clone() for _ in 0..b.grid.count], panels: [Panel { x: 0.0, y: 0.0, w, h } for _ in 0..b.grid.count], width: w, height: h, look: art.palette.look }
+        let f = Frame { xs: [x.clone() for _ in 0..b.grid.count], ys: [y.clone() for _ in 0..b.grid.count], panels: [Panel { x: 0.0, y: 0.0, w, h } for _ in 0..b.grid.count], width: w, height: h, look: art.palette.look.clone() }
         for panel in 0..b.grid.count { for p in perches(spec, art.marks, f, is_x, panel) { plans[if plans.len() > 1 { panel } else { 0 }].range.clear(p.past, if is_x { w } else { h }) } }
     }
     plans

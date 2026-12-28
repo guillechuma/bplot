@@ -29,12 +29,25 @@ subjects with one value per subject and ordered x position. A missing ID on a us
 On success, version 1 has `ok`, `rows`, `complete`, `x`, optional `y` and `group`, `recommended` and
 `alternatives`. Profiles give meaning, role and whether inferred. Missing and unreadable counts cover
 all rows. Frequencies and distinct counts use complete cases. Each choice must draw that same count.
-For example, bplot omits proportions when missing color labels would change the denominator. Named frequencies omit IDs and fields
-with more than 30 levels. Each choice has a stable `id`, a human `reason`, `spec`, `warnings` and `notes`.
-Branch on IDs and problem codes. Inspect warnings before using a choice. On failure read `errors`.
+For example, bplot omits proportions when missing color labels would change the denominator.
+Named frequencies omit IDs and fields with more than 30 levels.
+
+Use `bplot schema --suggest` for the success and failure formats of `suggest --json`. Each choice has
+an `id`, a human `reason`, a stable `reason_code`, `evidence`, `spec`, `warnings` and `notes`. The evidence
+includes `complete`. For `repeated_pairs`, `distinct_pairs` counts unique coordinates. For `overplotting`,
+`hidden_fraction` measures the fraction of point centers obscured in the candidate scatter plot.
+Branch on IDs and codes. Inspect warnings before using a choice. On failure read `errors`.
+
+To inspect the violin alternative for the example below, run from the repo root with jq installed.
+
+    bplot suggest examples/penguins.csv --x species --y body_mass_g --json > choices.json
+    jq -e '.alternatives[] | select(.id == "violin_box") | .spec' choices.json > violin.json
+    bplot check violin.json
+    bplot draw violin.json -o violin.png --json > report.json
+    jq '{rows, warnings, notes}' report.json
 
 Pipe `bplot suggest data.csv --x month --y sales --spec | bplot check -` from the same directory.
-Use `--save-spec plots/chart.json` to rebase file paths when saving. Run `draw` on the chosen spec and
+Use `--save-spec plots/chart.json` to rebase paths. Saving requires a .json path and excludes --spec. Run `draw` on the chosen spec and
 inspect the result. A chart can pass checks and still answer the wrong question.
 
 ## Writing a spec by hand

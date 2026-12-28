@@ -1,0 +1,62 @@
+# Contributing to bplot
+
+Use Blood 0.0.25 to match [CI](.github/actions/blood/action.yml). Run commands from the repo root.
+See [how the engine works](docs/architecture.md) before changing chart behavior.
+
+## Build and test
+
+```sh
+blood pkg fetch
+blood test
+blood check
+blood lint
+blood build --release --lto thin bplot_cli.main -o target/bplot
+python3 tools/test_help.py
+uv run --with jsonschema==4.25.1 python tools/test_suggestions.py
+```
+
+Linux needs lld for this build. The last check uses Python's jsonschema package only in development.
+It validates recommendation responses and errors, then checks and renders each returned spec.
+If the guide or gallery changes, rebuild and regenerate the affected files before the final test run.
+
+- Keep file, terminal and SQL access in `cli/`. Keep computation and renderers in `lib/`.
+  The optional [viewer](docs/viewer.md) has its own build and tests.
+- Run `blood guide style` and `blood guide testing` for language conventions. Use
+  `blood test -k 'part of a test name'` while iterating and `BLOOD_NO_VERDICT_CACHE=1 blood test` for a fresh run.
+- Reproduce a bug with a small input. For numeric code, also test invariants such as translation of both
+  samples or consistent grouping of equivalent values. Preserve computed probabilities for JSON consumers.
+- When changing a response, update the schema, the agent skill and the response tests together.
+  Keep version 1 fields and meanings stable. Document additive fields and plan a new version for breaking changes.
+- Edit `cli/guide.blood` and schema keys at their source. Rebuild, then run `bash tools/update_guide.sh`.
+  For deliberate rendering changes, run `bash tools/update_examples.sh`, inspect the affected images and
+  review the diff. The tests compare the gallery PNGs and generated guide to their sources.
+- To compare suggestion costs on Linux or macOS, run
+  `python3 tools/bench_suggest.py /path/to/old/bplot target/bplot`. This measures a deterministic wide CSV,
+  including process startup and peak resident memory. Use similarly optimized binaries.
+
+## Release checklist
+
+1. Confirm the CLI version in `cli/main.blood` agrees with the package versions in `cli/`, `lib/` and `view/`.
+   Review the changelog and run the checks above.
+2. Run the tests and builds workflows on the release branch. Use `gh workflow run release.yml --ref BRANCH`
+   to rehearse packaging without publishing. Check the three archives, installer, source commit and SHA-256 manifest.
+3. The macOS build tests its own archive on the same runner. Linux installer jobs use the packaged downloads
+   on Ubuntu and Rocky Linux. Each smoke test installs into a temporary directory, suggests a chart, checks the
+   spec and draws a PNG. A failure must be investigated before publishing.
+4. After release approval, tag the exact tested commit with `v` followed by the version. The tag workflow verifies
+   the version, packages and tests downloads, verifies the source commit and checksums, and creates the release.
+5. Verify the public installer in an empty directory with `BPLOT_INSTALL_DIR` set there. Check `bplot --version`
+   and run the chart example from the README.
+
+### When a hosted runner is unavailable
+
+Inspect the job annotations and logs. A job that never acquired a runner has no test result. Retry failed jobs
+on the same commit once capacity returns. Keep the tag fixed. Separate infrastructure failures from compiler,
+test and packaging failures.
+
+For a manually approved recovery, retain the workflow run URL, commit and original downloads bundle. Compare
+`SOURCE_COMMIT.txt` and the run's head SHA against `git rev-parse 'TAG^{}'`. Run `sha256sum -c SHA256SUMS.txt`
+or `shasum -a 256 -c SHA256SUMS.txt` inside the bundle. Verify every target has successful build and test
+evidence. Run `sh tools/test_install.sh /path/to/downloads` on any target missing an installer check.
+Keep the results with the release record. Never mix downloads from different commits. Check for an existing
+release and an active publisher before using the verified bundle. Verify all public asset digests afterward.

@@ -10,6 +10,7 @@ priv struct Covering {
 }
 
 /// A note's words on the page.
+@derive(Copy)
 priv struct Note {
     layer: u64
     panel: u64
@@ -160,7 +161,7 @@ priv fn covering_notes(spec: Spec, b: Bound, f: Frame, notes: Vec<Note>, shapes:
 /// What to change so that the note covers nothing: its side, or else its place.
 priv fn better_spot(layer: Layer, b: Bound, f: Frame, n: Note, taken: Taken) -> str {
     let instead = "make the plot bigger with `size`, or say it in `labels.subtitle`"
-    let place = (constant_place(layer.set.x.clone(), b.x, b.columns), constant_place(layer.set.y.clone(), b.y, b.columns))
+    let place = (constant_place(layer.set.x, b.x, b.columns), constant_place(layer.set.y, b.y, b.columns))
     let p = n.box
     let room = f.panels[n.panel]
     let (x, y) = f.at(n.panel, place.0, place.1)

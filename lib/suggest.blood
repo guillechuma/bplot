@@ -1,0 +1,263 @@
+/// Chart recommendations from the observed columns. No file or terminal access.
+namespace bplot
+
+pub struct Selection {
+    pub x: str
+    pub y: Option<str> = .None
+    pub group: Option<str> = .None
+    pub x_type: Option<Meaning> = .None
+    pub y_type: Option<Meaning> = .None
+    pub x_levels: Vec<str> = []
+}
+
+@derive(Copy, std.Json)
+pub struct Evidence {
+    pub complete: u64 = 0
+    @std.Json(omit_empty) pub distinct_pairs: Option<u64> = .None
+    @std.Json(omit_empty) pub hidden_fraction: Option<f64> = .None
+}
+
+@derive(std.Json)
+pub struct Choice {
+    pub id: str
+    pub reason_code: str
+    pub evidence: Evidence = Evidence {}
+    pub reason: str
+    pub spec: Spec
+    pub warnings: Vec<Problem> = []
+    pub notes: Vec<Problem> = []
+}
+
+@derive(std.Json)
+pub struct Suggestions {
+    pub ok: bool = true
+    pub version: u64 = 1
+    pub rows: u64
+    pub complete: u64
+    pub x: Profile
+    @std.Json(omit_empty) pub y: Option<Profile>
+    @std.Json(omit_empty) pub group: Option<Profile>
+    pub recommended: Choice
+    pub alternatives: Vec<Choice>
+}
+
+priv fn selected(t: Table, mut spec: Spec, name: str, meaning: Option<Meaning>, flag: str, levels: Vec<str> = []) -> Column fails { Problems } {
+    let index = t.find(name) ?? fail one(Problem { code: "unknown_column", at: flag.clone(), message: "no column named $name", suggest: closest(name, t.names) })
+    let field = Field.new(meaning)
+    if !levels.is_empty() {
+        if meaning is .Some(m) && !(m is .Ordered) { fail one(Problem { code: "invalid_selection", at: "--x-levels", message: "x levels require ordered x" }) }
+        field.meaning = .Some(.Ordered)
+        field.levels = levels.clone()
+    }
+    if field.meaning is .Some(.Ordered) && field.levels.is_empty() {
+        fail one(Problem { code: "invalid_selection", at: flag.clone(), message: "ordered labels need an explicit order", suggest: "use --x-levels low,medium,high on the x axis" })
+    }
+    if field.meaning is .Some(_) { spec.fields.insert(name.clone(), field.clone()) }
+    t.column(index, field)
+}
+
+priv fn choice(base: Spec, id: str, code: str, reason: str, geoms: Vec<Geom>) -> Choice {
+    let spec = base.clone()
+    spec.layers = [Layer.new(g) for g in geoms]
+    Choice { id: id.clone(), reason_code: code.clone(), reason: reason.clone(), spec: move spec }
+}
+
+priv fn distribution(base: Spec, x: Profile) -> Vec<Choice> {
+    if x.meaning.is_names() || x.meaning is .Rank || x.distinct <= 1 || x.meaning is .Count && x.distinct <= 12 {
+        let bars = choice(base, "frequency", "value_counts", "Count observations at each of the ${x.distinct} distinct values.", [.Bar])
+        if x.distinct > 8 && x.meaning.is_names() {
+            bars.spec.aes.y = base.aes.x.clone()
+            bars.spec.aes.x = .None
+        }
+        return [move bars]
+    }
+    let out = [choice(base, "histogram", "numeric_distribution", "Bin the values to show their distribution.", [.Histogram])]
+    if x.role == .Quantitative && x.distinct >= 10 {
+        out.push(choice(base, "density", "smooth_distribution", "Compare the smoothed shape without bin boundaries.", [.Density]))
+    }
+    out
+}
+
+/// A smooth density needs observed spread in every group, even when the pooled values vary.
+priv fn all_vary(names: Column, values: Column, rows: [u64]) -> bool {
+    let first: Map<u64, f64> = Map.new()
+    let varied: Set<u64> = Set.new()
+    for r in rows {
+        let key = names.values[r].to_u64()
+        if first.lookup(key) is .Some(v) {
+            if values.values[r] != v { varied.insert(key) }
+        } else { first.insert(key, values.values[r]) }
+    }
+    varied.len() == first.len()
+}
+
+priv fn groups(base: Spec, names: Profile, labels: Column, values: Column, rows: [u64]) -> Vec<Choice> {
+    let dots = choice(base, "jitter", "individual_observations", "Spread observations within each category so repeated values remain visible.", [.Point])
+    dots.spec.layers[0].position = .Some(.Jitter)
+    if names.max_frequency == 1 {
+        return [choice(base, "points", "one_per_group", "Each category has a single observation.", [.Point]), choice(base, "bars", "compare_magnitudes", "Compare magnitudes if zero is meaningful.", [.Bar])]
+    }
+    if names.min_frequency < 3 { return [move dots] }
+    let boxes = choice(base, "box_points", "group_quartiles", "Show quartiles and individual observations. Group sizes range from ${names.min_frequency} to ${names.max_frequency}.", [.Box, .Point])
+    boxes.spec.layers[1].position = .Some(.Jitter)
+    if names.min_frequency >= 20 && all_vary(labels, values, rows) {
+        return [move boxes, choice(base, "violin_box", "within_group_variation", "Show the smoothed shape with quartiles. Violin area does not encode sample size.", [.Density, .Box])]
+    }
+    [move boxes, move dots]
+}
+
+priv fn pair_options(base: Spec, x: Profile, y: Profile, xc: Column, yc: Column, rows: [u64]) -> Vec<Choice> {
+    let points = choice(base, "scatter", "paired_values", "Show each observed pair without assuming a trend.", [.Point])
+    if base.aes.group is .Some(_) {
+        return [choice(base, "trajectories", "known_subjects", "Connect observations only within each supplied subject ID.", [.Line, .Point])]
+    }
+    if x.meaning.is_names() && y.meaning.is_names() {
+        let tiles = choice(base, "count_heatmap", "category_counts", "Count observations for each combination of categories.", [.Tile])
+        let why = if x.max_frequency >= 3 * x.min_frequency {
+            "Group sizes range from ${x.min_frequency} to ${x.max_frequency}. Compare shares within each group."
+        } else { "Compare the composition of each group as percentages." }
+        let shares = choice(base, "proportions", "within_group_shares", why, [.Bar])
+        shares.spec.aes.color = base.aes.y.clone()
+        shares.spec.aes.y = .None
+        shares.spec.layers[0].position = .Some(.Fill)
+        return [move tiles, move shares]
+    }
+    if x.role == .Temporal && y.meaning.is_names() || y.role == .Temporal && x.meaning.is_names() {
+        return [choice(base, "count_heatmap", "time_counts", "Count observations by time and category.", [.Tile])]
+    }
+    if x.role == .Temporal && y.role == .Quantitative {
+        if x.max_frequency == 1 {
+            let why = if x.irregular { "Time gaps vary. Keep their actual spacing and mark observed times." } else { "One observation per time. Show change over time." }
+            return [choice(base, "time_series", "unique_times", why, [.Line, .Point]), move points]
+        }
+        points.reason_code = "repeated_times"
+        points.reason = "Several observations share a time. Supply --group for known subjects."
+    }
+    if x.meaning.is_names() {
+        if x.distinct > 8 && !x.meaning.is_ordered() {
+            let horizontal = base.clone()
+            horizontal.aes.x = base.aes.y.clone()
+            horizontal.aes.y = base.aes.x.clone()
+            return groups(horizontal, x, xc, yc, rows)
+        }
+        return groups(base, x, xc, yc, rows)
+    }
+    if y.meaning.is_names() { return groups(base, y, yc, xc, rows) }
+    if x.role == .Ordinal || y.role == .Ordinal { points.reason_code = "rank_order"; points.reason = "Show observations in rank order." }
+    let tiles = choice(base, "count_tiles", "dense_pairs", "Count observations in cells to reveal overlap.", [.Tile])
+    let n = rows.len()
+    let pairs = if x.max_frequency > 1 && y.max_frequency > 1 && n >= 10 { pair_count(xc, yc, rows) } else { n }
+    if pairs * 5 <= n * 4 {
+        tiles.reason_code = "repeated_pairs"
+        tiles.evidence.distinct_pairs = .Some(pairs)
+        tiles.reason = "At least 20% of observations repeat an existing pair. Count them in cells."
+        return [move tiles, move points]
+    }
+    if n >= 2000 {
+        tiles.reason = "With $n pairs, use cell counts to show local density."
+        return [move tiles, move points]
+    }
+    [move points]
+}
+
+/// Use joint frequencies, since ties in either margin alone need not hide points.
+priv fn pair_count(x: Column, y: Column, rows: [u64]) -> u64 {
+    let seen: Set<(u64, u64)> = Set.new()
+    for r in rows { seen.insert((place_key(x.values[r]), place_key(y.values[r]))) }
+    seen.len()
+}
+
+/// Pass the result of the query, if any. Only the data reference and query are copied into new specs.
+pub fn suggest(table: Table, source: Spec, s: Selection, warnings: Vec<Problem> = []) -> Suggestions fails { Problems } {
+    if s.y == .Some(s.x.clone()) || s.group == .Some(s.x.clone()) || s.group is .Some(_) && s.group == s.y || s.y is .None && (s.y_type is .Some(_) || s.group is .Some(_)) {
+        fail one(Problem { code: "invalid_selection", at: "--y", message: "choose distinct columns and supply --y with --group or --y-type" })
+    }
+    let base = Spec.new("")
+    base.data = source.data.clone()
+    base.query = source.query.clone()
+    let x = selected(table, mut base, s.x, s.x_type, "--x", s.x_levels)?
+    let y: Option<Column> = if s.y is .Some(name) { .Some(selected(table, mut base, name, s.y_type, "--y")?) } else { .None }
+    let group: Option<Column> = if s.group is .Some(name) { .Some(selected(table, mut base, name, .Some(.Id), "--group")?) } else { .None }
+    base.aes = Aes { x: .Some(s.x.clone()), y: s.y.clone(), group: s.group.clone() }
+    let rows: Vec<u64> = []
+    for r in 0..table.rows {
+        if x.values[r].is_nan() { continue }
+        if y is .Some(c) { if c.values[r].is_nan() { continue } }
+        // Missing group labels would be connected as one subject by the line renderer.
+        if group is .Some(c) && c.values[r].is_nan() {
+            fail one(Problem {
+                code: "missing_group", at: "--group", message: "an observation has no subject ID in ${c.name}"
+                suggest: "supply the missing IDs, filter those rows with --query, or omit --group"
+            })
+        }
+        rows.push(r)
+    }
+    let n = rows.len()
+    if n == 0 { fail one(Problem { code: "no_complete_rows", at: "data", message: "no usable observations across the selected columns", suggest: "check missing values and column meanings with bplot describe" }) }
+    let xp = x.profile(rows)
+    let yp: Option<Profile> = .None
+    let gp: Option<Profile> = .None
+    if group is .Some(c) {
+        let p = c.profile(rows)
+        if p.max_frequency < 2 || pair_count(x, c, rows) != n || !(xp.role == .Temporal || xp.role == .Ordinal || xp.role == .Quantitative) {
+            fail one(Problem { code: "ambiguous_group", at: "--group", message: "connections need repeated subjects with unique ordered x values per subject", suggest: "omit --group to show observations separately" })
+        }
+        gp = .Some(move p)
+    }
+    let options = if y is .Some(c) {
+        let p = c.profile(rows)
+        if s.group is .Some(_) && p.role != .Quantitative {
+            fail one(Problem { code: "ambiguous_group", at: "--y", message: "subject trajectories need a quantitative response" })
+        }
+        yp = .Some(p.clone())
+        pair_options(base, xp, p, x, c, rows)
+    } else { distribution(base, xp) }
+    if options[0].id == "scatter" && yp is .Some(p) {
+        let log_y = p.positive_tail
+        if xp.positive_tail || log_y {
+            let log = choice(base, "log_scatter", "positive_tail", "A strictly positive measurement has a long upper tail. Compare ratios on a log scale.", [.Point])
+            if xp.positive_tail { log.spec.scales.x.kind = .Some(.Log) }
+            if log_y { log.spec.scales.y.kind = .Some(.Log) }
+            options.push(move log)
+        }
+    }
+    let valid: Vec<Choice> = []
+    let errors: Vec<Problem> = []
+    let best: u64 = 0
+    let index: u64 = 0
+    while index < options.len() {
+        let item = options[index].clone()
+        index += 1
+        try {
+            let parsed = Spec.parse(std.json.encode(item.spec))?
+            let (plot, hidden) = render_ready(ready(parsed, table, [])?, .None, false)?
+            // A color channel can retain missing values as a separate category, changing the denominator.
+            if plot.report.rows.drawn != n {
+                fail one(Problem {
+                    code: "row_mismatch", at: "data", message: "${item.id} draws ${plot.report.rows.drawn} rows for $n complete observations"
+                    suggest: "check column meanings and filter missing values with --query"
+                })
+            }
+            let checked_item = move item
+            checked_item.evidence.complete = n
+            checked_item.warnings = warnings.clone()
+            for w in plot.report.warnings { checked_item.warnings.push(w.clone()) }
+            checked_item.notes = plot.report.notes.clone()
+            // The renderer measures actual occlusion, including points at nearby but distinct positions.
+            if checked_item.id == "scatter" && index == 1 {
+                for warning in checked_item.warnings {
+                    if warning.code == "overplotting" {
+                        let tiles = choice(base, "count_tiles", "overplotting", "${warning.message}. Count observations in cells.", [.Tile])
+                        tiles.evidence.hidden_fraction = .Some(hidden)
+                        options.push(move tiles)
+                        break
+                    }
+                }
+            }
+            if checked_item.id == "count_tiles" { best = valid.len() }
+            valid.push(move checked_item)
+        } catch { Problems { list } => { if errors.is_empty() { errors = list.clone() } } }
+    }
+    if valid.is_empty() { fail Problems { list: move errors } }
+    Suggestions { rows: table.rows, complete: n, x: move xp, y: move yp, group: move gp, recommended: valid[best].clone(), alternatives: [valid[i].clone() for i in 0..valid.len() if i != best] }
+}

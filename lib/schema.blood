@@ -197,8 +197,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
 
 /// JSON Schema for a spec, which is one plot or a figure of several.
 pub fn schema() -> str {
-    let parts = ["${std.json.encode(name)}:${object_schema(name, "")}" for name in PARTS]
-    let body = "{\"$$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"title\":\"bplot spec\",\"if\":{\"required\":[\"plots\"]},\"then\":${schema_of("figure")},\"else\":${schema_of("spec")},\"$$defs\":{${std.text.join(parts, ",")}}}"
+    let body = "{\"$$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"title\":\"bplot spec\",\"if\":{\"required\":[\"plots\"]},\"then\":${schema_of("figure")},\"else\":${schema_of("spec")},\"$$defs\":{${spec_definitions()}}}"
     let value = std.json.Value.parse(body) ?? return body
     std.json.encode_pretty(value)
 }
@@ -240,3 +239,73 @@ priv fn key_schema(k: Key) -> str {
         .TextList => "{\"type\":\"array\",\"items\":{\"type\":\"string\"},$about}"
     }
 }
+
+
+priv fn spec_definitions() -> str {
+    let parts = ["${std.json.encode(name)}:${object_schema(name, "")}" for name in PARTS]
+    std.text.join(parts, ",")
+}
+
+/// A complete, offline schema for both outcomes of suggest --json.
+/// The chart definitions are the same ones used by schema().
+pub fn suggestion_schema() -> str {
+    let body = SUGGEST_SCHEMA.replace("SPEC_DEFINITIONS", spec_definitions())
+        .replace("ROLE_NAMES", std.json.encode(spec_names<Role>()))
+        .replace("MEANING_NAMES", std.json.encode(spec_names<Meaning>()))
+    let value = std.json.Value.parse(body) ?? return body
+    std.json.encode_pretty(value)
+}
+
+priv const SUGGEST_SCHEMA: str = r##"{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bplot suggest v1",
+  "oneOf": [{"$ref":"#/$defs/success"}, {"$ref":"#/$defs/failure"}],
+  "$defs": {
+    SPEC_DEFINITIONS,
+    "count": {"type":"integer","minimum":0},
+    "problem": {
+      "type":"object", "required":["code","message"],
+      "properties":{
+        "code":{"type":"string"}, "message":{"type":"string"},
+        "at":{"type":"string"}, "suggest":{"type":"string"}
+      }
+    },
+    "failure": {
+      "type":"object", "required":["ok","errors"],
+      "properties":{"ok":{"const":false},"errors":{"type":"array","minItems":1,"items":{"$ref":"#/$defs/problem"}}}
+    },
+    "profile": {
+      "type":"object",
+      "required":["name","meaning","role","guessed","missing","unreadable","distinct","min_frequency","max_frequency","positive_tail","irregular"],
+      "properties":{
+        "name":{"type":"string"}, "meaning":{"enum":MEANING_NAMES}, "role":{"enum":ROLE_NAMES},
+        "guessed":{"type":"boolean"}, "missing":{"$ref":"#/$defs/count"}, "unreadable":{"$ref":"#/$defs/count"},
+        "distinct":{"$ref":"#/$defs/count"}, "min_frequency":{"$ref":"#/$defs/count"}, "max_frequency":{"$ref":"#/$defs/count"},
+        "frequencies":{"type":"object","additionalProperties":{"$ref":"#/$defs/count"}},
+        "positive_tail":{"type":"boolean"}, "irregular":{"type":"boolean"}
+      }
+    },
+    "choice": {
+      "type":"object", "required":["id","reason","reason_code","evidence","spec","warnings","notes"],
+      "properties":{
+        "id":{"type":"string","minLength":1}, "reason":{"type":"string"}, "reason_code":{"type":"string","minLength":1},
+        "evidence":{"type":"object","required":["complete"],"properties":{
+          "complete":{"type":"integer","minimum":1}, "distinct_pairs":{"$ref":"#/$defs/count"},
+          "hidden_fraction":{"type":"number","minimum":0,"maximum":1}
+        }},
+        "spec":{"$ref":"#/$defs/spec"},
+        "warnings":{"type":"array","items":{"$ref":"#/$defs/problem"}},
+        "notes":{"type":"array","items":{"$ref":"#/$defs/problem"}}
+      }
+    },
+    "success": {
+      "type":"object","required":["ok","version","rows","complete","x","recommended","alternatives"],
+      "properties":{
+        "ok":{"const":true},"version":{"const":1},"rows":{"$ref":"#/$defs/count"},
+        "complete":{"type":"integer","minimum":1},"x":{"$ref":"#/$defs/profile"},
+        "y":{"$ref":"#/$defs/profile"},"group":{"$ref":"#/$defs/profile"},
+        "recommended":{"$ref":"#/$defs/choice"},"alternatives":{"type":"array","items":{"$ref":"#/$defs/choice"}}
+      }
+    }
+  }
+}"##

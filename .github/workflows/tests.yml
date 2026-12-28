@@ -26,3 +26,5 @@ jobs:
       - uses: ./.github/actions/blood
       - run: blood pkg fetch
       - run: blood test
+      - run: blood check
+      - run: blood lint

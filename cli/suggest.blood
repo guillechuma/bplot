@@ -13,253 +13,26 @@ pub struct SuggestArgs {
     @cli.Command(value_name: "SQL", help: "SELECT from data before profiling") pub query: Option<str>
     @cli.Command(help: "Print the recommendation and alternatives as JSON") pub json: bool
     @cli.Command(help: "Print only the recommended spec for check or draw") pub spec: bool
-    @cli.Command(value_name: "PATH", help: "Save the recommended spec relative to its new folder") pub save_spec: Option<str>
-}
-
-@derive(std.Json)
-struct Choice {
-    id: str
-    reason: str
-    spec: bplot.Spec
-    warnings: Vec<bplot.Problem> = []
-    notes: Vec<bplot.Problem> = []
-}
-
-@derive(std.Json)
-struct Suggestions {
-    ok: bool = true
-    version: u64 = 1
-    rows: u64
-    complete: u64
-    x: bplot.Profile
-    @std.Json(omit_empty) y: Option<bplot.Profile>
-    @std.Json(omit_empty) group: Option<bplot.Profile>
-    recommended: Choice
-    alternatives: Vec<Choice>
-}
-
-priv fn selected(t: bplot.Table, mut spec: bplot.Spec, name: str, meaning: Option<bplot.Meaning>, flag: str, levels: Option<str> = .None) -> bplot.Column fails { bplot.Problems } {
-    let index = t.find(name) ?? fail only(bplot.Problem { code: "unknown_column", at: flag.clone(), message: "no column named $name", suggest: bplot.closest(name, t.names) })
-    let field = bplot.Field.new(meaning)
-    if levels is .Some(labels) {
-        if meaning is .Some(m) && !(m is .Ordered) { fail only(bplot.Problem { code: "invalid_selection", at: "--x-levels", message: "x levels require ordered x" }) }
-        field.meaning = .Some(.Ordered)
-        field.levels = [label.trim().clone() for label in labels.split(",")]
-    }
-    if field.meaning is .Some(.Ordered) && field.levels.is_empty() {
-        fail only(bplot.Problem { code: "invalid_selection", at: flag.clone(), message: "ordered labels need an explicit order", suggest: "use --x-levels low,medium,high on the x axis" })
-    }
-    if field.meaning is .Some(_) { spec.fields.insert(name.clone(), field.clone()) }
-    t.column(index, field)
-}
-
-priv fn choice(base: bplot.Spec, id: str, reason: str, geoms: Vec<bplot.Geom>) -> Choice {
-    let spec = base.clone()
-    spec.layers = [bplot.Layer.new(g) for g in geoms]
-    Choice { id: id.clone(), reason: reason.clone(), spec: move spec }
-}
-
-priv fn distribution(base: bplot.Spec, x: bplot.Profile) -> Vec<Choice> {
-    if x.meaning.is_names() || x.meaning is .Rank || x.distinct <= 1 || x.meaning is .Count && x.distinct <= 12 {
-        let bars = choice(base, "frequency", "Count observations at each of the ${x.distinct} distinct values.", [.Bar])
-        if x.distinct > 8 && x.meaning.is_names() {
-            bars.spec.aes.y = base.aes.x.clone()
-            bars.spec.aes.x = .None
-        }
-        return [move bars]
-    }
-    let out = [choice(base, "histogram", "Bin the values to show their distribution.", [.Histogram])]
-    if x.role == "quantitative" && x.distinct >= 10 {
-        out.push(choice(base, "density", "Compare the smoothed shape without bin boundaries.", [.Density]))
-    }
-    out
-}
-
-/// A smooth density needs observed spread in every group, even when the pooled values vary.
-priv fn all_vary(names: bplot.Column, values: bplot.Column, rows: [u64]) -> bool {
-    let first: Map<u64, f64> = Map.new()
-    let varied: Set<u64> = Set.new()
-    for r in rows {
-        let key = names.values[r].to_u64()
-        if first.lookup(key) is .Some(v) {
-            if values.values[r] != v { varied.insert(key) }
-        } else { first.insert(key, values.values[r]) }
-    }
-    varied.len() == first.len()
-}
-
-priv fn groups(base: bplot.Spec, names: bplot.Profile, labels: bplot.Column, values: bplot.Column, rows: [u64]) -> Vec<Choice> {
-    let dots = choice(base, "jitter", "Spread observations within each category so repeated values remain visible.", [.Point])
-    dots.spec.layers[0].position = .Some(.Jitter)
-    if names.max_frequency == 1 {
-        return [choice(base, "points", "Each category has a single observation.", [.Point]), choice(base, "bars", "Compare magnitudes if zero is meaningful.", [.Bar])]
-    }
-    if names.min_frequency < 3 { return [move dots] }
-    let boxes = choice(base, "box_points", "Show quartiles and individual observations. Group sizes range from ${names.min_frequency} to ${names.max_frequency}.", [.Box, .Point])
-    boxes.spec.layers[1].position = .Some(.Jitter)
-    if names.min_frequency >= 20 && all_vary(labels, values, rows) {
-        return [move boxes, choice(base, "violin_box", "Show the smoothed shape with quartiles. Violin area does not encode sample size.", [.Density, .Box])]
-    }
-    [move boxes, move dots]
-}
-
-priv fn pair_options(base: bplot.Spec, x: bplot.Profile, y: bplot.Profile, xc: bplot.Column, yc: bplot.Column, rows: [u64]) -> Vec<Choice> {
-    let points = choice(base, "scatter", "Show each observed pair without assuming a trend.", [.Point])
-    if base.aes.group is .Some(_) {
-        return [choice(base, "trajectories", "Connect observations only within each supplied subject ID.", [.Line, .Point])]
-    }
-    if x.meaning.is_names() && y.meaning.is_names() {
-        let tiles = choice(base, "count_heatmap", "Count observations for each combination of categories.", [.Tile])
-        let why = if x.max_frequency >= 3 * x.min_frequency {
-            "Group sizes range from ${x.min_frequency} to ${x.max_frequency}. Compare shares within each group."
-        } else { "Compare the composition of each group as percentages." }
-        let shares = choice(base, "proportions", why, [.Bar])
-        shares.spec.aes.color = base.aes.y.clone()
-        shares.spec.aes.y = .None
-        shares.spec.layers[0].position = .Some(.Fill)
-        return [move tiles, move shares]
-    }
-    if x.role == "temporal" && y.meaning.is_names() || y.role == "temporal" && x.meaning.is_names() {
-        return [choice(base, "count_heatmap", "Count observations by time and category.", [.Tile])]
-    }
-    if x.role == "temporal" && y.role == "quantitative" {
-        if x.max_frequency == 1 {
-            let why = if x.irregular { "Time gaps vary. Keep their actual spacing and mark observed times." } else { "One observation per time. Show change over time." }
-            return [choice(base, "time_series", why, [.Line, .Point]), move points]
-        }
-        points.reason = "Several observations share a time. Supply --group for known subjects."
-    }
-    if x.meaning.is_names() {
-        if x.distinct > 8 && !x.meaning.is_ordered() {
-            let horizontal = base.clone()
-            horizontal.aes.x = base.aes.y.clone()
-            horizontal.aes.y = base.aes.x.clone()
-            return groups(horizontal, x, xc, yc, rows)
-        }
-        return groups(base, x, xc, yc, rows)
-    }
-    if y.meaning.is_names() { return groups(base, y, yc, xc, rows) }
-    if x.role == "ordinal" || y.role == "ordinal" { points.reason = "Show observations in rank order." }
-    let tiles = choice(base, "count_tiles", "Count observations in cells to reveal overlap.", [.Tile])
-    let n = rows.len()
-    if x.max_frequency > 1 && y.max_frequency > 1 && n >= 10 && pair_count(xc, yc, rows) * 5 <= n * 4 {
-        tiles.reason = "At least 20% of observations repeat an existing pair. Count them in cells."
-        return [move tiles, move points]
-    }
-    if n >= 2000 {
-        tiles.reason = "With $n pairs, use cell counts to show local density."
-        return [move tiles, move points]
-    }
-    [move points]
-}
-
-/// Use joint frequencies, since ties in either margin alone need not hide points.
-priv fn pair_count(x: bplot.Column, y: bplot.Column, rows: [u64]) -> u64 {
-    let seen: Set<str> = Set.new()
-    for r in rows { seen.insert("${x.values[r].to_bits()}/${y.values[r].to_bits()}") }
-    seen.len()
-}
-
-priv fn recommend(s: SuggestArgs, mut base: bplot.Spec, data: Loaded) -> Suggestions fails { bplot.Problems } {
-    let x = selected(data.table, mut base, s.x, s.x_type, "--x", s.x_levels)?
-    let y: Option<bplot.Column> = if s.y is .Some(name) { .Some(selected(data.table, mut base, name, s.y_type, "--y")?) } else { .None }
-    let group: Option<bplot.Column> = if s.group is .Some(name) { .Some(selected(data.table, mut base, name, .Some(.Id), "--group")?) } else { .None }
-    base.aes = bplot.Aes { x: .Some(s.x.clone()), y: s.y.clone(), group: s.group.clone() }
-    let rows: Vec<u64> = []
-    for r in 0..data.table.rows {
-        if x.values[r].is_nan() { continue }
-        if y is .Some(c) { if c.values[r].is_nan() { continue } }
-        // Missing group labels would be connected as one subject by the line renderer.
-        if group is .Some(c) && c.values[r].is_nan() {
-            fail only(bplot.Problem {
-                code: "missing_group", at: "--group", message: "an observation has no subject ID in ${c.name}"
-                suggest: "supply the missing IDs, filter those rows with --query, or omit --group"
-            })
-        }
-        rows.push(r)
-    }
-    let n = rows.len()
-    if n == 0 { fail only(bplot.Problem { code: "no_complete_rows", at: "data", message: "no usable observations across the selected columns", suggest: "check missing values and column meanings with bplot describe" }) }
-    let xp = x.profile(rows)
-    let yp: Option<bplot.Profile> = .None
-    let gp: Option<bplot.Profile> = .None
-    if group is .Some(c) {
-        let p = c.profile(rows)
-        if p.max_frequency < 2 || pair_count(x, c, rows) != n || !(xp.role == "temporal" || xp.role == "ordinal" || xp.role == "quantitative") {
-            fail only(bplot.Problem { code: "ambiguous_group", at: "--group", message: "connections need repeated subjects with unique ordered x values per subject", suggest: "omit --group to show observations separately" })
-        }
-        gp = .Some(move p)
-    }
-    let options = if y is .Some(c) {
-        let p = c.profile(rows)
-        if s.group is .Some(_) && p.role != "quantitative" {
-            fail only(bplot.Problem { code: "ambiguous_group", at: "--y", message: "subject trajectories need a quantitative response" })
-        }
-        yp = .Some(p.clone())
-        pair_options(base, xp, p, x, c, rows)
-    } else { distribution(base, xp) }
-    if options[0].id == "scatter" && yp is .Some(p) {
-        let log_y = p.positive_tail
-        if xp.positive_tail || log_y {
-            let log = choice(base, "log_scatter", "A strictly positive measurement has a long upper tail. Compare ratios on a log scale.", [.Point])
-            if xp.positive_tail { log.spec.scales.x.kind = .Some(.Log) }
-            if log_y { log.spec.scales.y.kind = .Some(.Log) }
-            options.push(move log)
-        }
-    }
-    let valid: Vec<Choice> = []
-    let errors: Vec<bplot.Problem> = []
-    let best: u64 = 0
-    let index: u64 = 0
-    while index < options.len() {
-        let item = options[index].clone()
-        index += 1
-        try {
-            let parsed = bplot.Spec.parse(std.json.encode(item.spec))?
-            let plot = bplot.draw(parsed, data.table.clone())?
-            // A color channel can retain missing values as a separate category, changing the denominator.
-            if plot.report.rows.drawn != n {
-                fail only(bplot.Problem {
-                    code: "row_mismatch", at: "data", message: "${item.id} draws ${plot.report.rows.drawn} rows for $n complete observations"
-                    suggest: "check column meanings and filter missing values with --query"
-                })
-            }
-            let checked_item = move item
-            checked_item.warnings = data.warnings.clone()
-            for w in plot.report.warnings { checked_item.warnings.push(w.clone()) }
-            checked_item.notes = plot.report.notes.clone()
-            // The renderer measures actual occlusion, including points at nearby but distinct positions.
-            if checked_item.id == "scatter" && index == 1 {
-                for warning in checked_item.warnings {
-                    if warning.code == "overplotting" {
-                        options.push(choice(base, "count_tiles", "${warning.message}. Count observations in cells.", [.Tile]))
-                        break
-                    }
-                }
-            }
-            if checked_item.id == "count_tiles" { best = valid.len() }
-            valid.push(move checked_item)
-        } catch { bplot.Problems { list } => { if errors.is_empty() { errors = list.clone() } } }
-    }
-    if valid.is_empty() { fail bplot.Problems { list: move errors } }
-    Suggestions { rows: data.table.rows, complete: n, x: move xp, y: move yp, group: move gp, recommended: valid[best].clone(), alternatives: [valid[i].clone() for i in 0..valid.len() if i != best] }
+    @cli.Command(value_name: "PATH", help: "Save a .json spec relative to its new folder, without --spec") pub save_spec: Option<str>
 }
 
 priv fn suggest(s: SuggestArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     if s.file == "-" { fail only(bplot.Problem { code: "needs_file", at: "data", message: "a reusable spec needs a data file", suggest: "save standard input to a file first" }) }
-    if s.y == .Some(s.x.clone()) || s.group == .Some(s.x.clone()) || s.group is .Some(_) && s.group == s.y || s.y is .None && (s.y_type is .Some(_) || s.group is .Some(_)) {
-        fail only(bplot.Problem { code: "invalid_selection", at: "--y", message: "choose distinct columns and supply --y with --group or --y-type" })
-    }
+    validate_save(s.save_spec, s.spec)?
     let base = bplot.Spec.new(s.file)
     if s.query is .Some(sql) { base.query = checked(sql)? }
     let data = load_data(base, "", mut Shelf { keeps: false, paths: [], tables: [] })?
-    let result = recommend(s, mut base, data)?
+    let request = bplot.Selection {
+        x: s.x.clone(), y: s.y.clone(), group: s.group.clone(), x_type: s.x_type, y_type: s.y_type
+        x_levels: if s.x_levels is .Some(labels) { [label.trim().clone() for label in labels.split(",")] } else { [] }
+    }
+    let result = bplot.suggest(data.table, base, request, data.warnings)?
     let best = result.recommended.clone()
     if s.save_spec is .Some(path) { save(path, std.bytes.of_str(portable_spec(best.spec, "", path)?), "--save-spec")? }
     if s.spec { return tidy(std.json.encode_pretty(best.spec)) }
     if json { return std.json.encode(result) }
-    let text = "${result.complete} of ${result.rows} rows    ${result.x.name} (${result.x.role})"
-    if result.y is .Some(p) { text.push(" × ${p.name} (${p.role})") }
+    let text = "${result.complete} of ${result.rows} rows    ${result.x.name} (${result.x.role.name()})"
+    if result.y is .Some(p) { text.push(" × ${p.name} (${p.role.name()})") }
     text.push("\n${best.id}    ${best.reason}")
     for w in best.warnings { text.push("\n${problem_text("warning", w)}") }
     for a in result.alternatives { text.push("\nAlternative    ${a.id}    ${a.reason}") }

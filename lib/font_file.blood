@@ -10,6 +10,7 @@ pub fn width_of(glyph: u64, weight: Weight) -> u64 { match weight { .Regular => 
 pub const ASCENT: i32 = 1020
 pub const DESCENT: i32 = -300
 
+@derive(Copy)
 priv struct Corner { x: i32, y: i32, on: bool }
 
 /// A font with a stand-in for unknown characters and then `glyphs`, in that order.

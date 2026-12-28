@@ -152,7 +152,7 @@ priv fn ready_parts(asked: Spec, move inputs: Vec<Input>) -> Vec<Ready> fails { 
         for name in asked.fields.keys() { if table.find(name) is .None && asked.plots[i].fields.lookup(name) is .None { spec.fields.remove(name) } }
         // Its colors and shapes can be about names that only some plots have, too.
         let shared = Shared { color: asked.plots[i].scales.color == plain_colors(), shape: asked.plots[i].scales.shape.values.is_empty() }
-        try { parts.push(ready(spec, move table, facts, shared)?) } catch { Problems { list } => for p in list { problems.push(Problem { at: asked.place_in(i, p.at), ..p.clone() }) } }
+        try { parts.push(ready(spec, table, facts, shared)?) } catch { Problems { list } => for p in list { problems.push(Problem { at: asked.place_in(i, p.at), ..p.clone() }) } }
         i += 1
     }
     if problems.len() == 0 {

@@ -116,3 +116,14 @@ test "repeated observations at the same time can be counted in tiles" {
         assert out.contains(r#""recommended":{"id":"count_tiles""#) && out.contains("scatter")
     }
 }
+
+test "suggest and draw use the same save rules" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        for command in ["suggest","draw"] {
+            assert refusal([command.clone(), "d.csv", "--x", "height", "--save-spec", "out.chart"])?.contains("bad_save_spec")
+            assert refusal([command.clone(), "d.csv", "--x", "height", "--save-spec", "out.json", "--spec"])?.contains("bad_save_spec")
+        }
+        assert !std.sys.Fs.exists("out.chart")? && !std.sys.Fs.exists("out.json")?
+    }
+}

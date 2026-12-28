@@ -118,7 +118,6 @@ test "shapes that repeat because of the names in other plots are a warning" {
 
 test "a name has the same color in every plot" {
     let p = figure_of([BIRD_DOTS, BIRD_DOTS], "", [BIRDS, "kind,wing,mass\nowl,1,2\nkiwi,2,3\nauk,3,4\n"])?
-    let colors: Map<str, u32> = Map.new()
     let dots: Vec<u32> = []
     for s in p.scene.shapes { if s is .Circle { fill, .. } { dots.push(fill >> 8) } }
     // Six birds, three birds, and four names in the legend.
