@@ -1,0 +1,56 @@
+/// Statistics for chart selection, restricted to the same usable rows on every axis.
+namespace bplot
+
+@derive(std.Json)
+pub struct Profile {
+    pub name: str
+    pub meaning: Meaning
+    pub guessed: bool
+    pub role: str
+    pub missing: u64
+    pub unreadable: u64
+    pub distinct: u64
+    pub min_frequency: u64
+    pub max_frequency: u64
+    @std.Json(omit_empty) pub frequencies: Map<str, u64>
+    pub positive_tail: bool
+    pub irregular: bool
+}
+
+/// Frequencies and spacing describe complete cases. Missing and unreadable describe the whole column.
+pub fn Column.profile(c: Column, rows: [u64]) -> Profile {
+    let v = [c.values[r] for r in rows]
+    std.slice.sort_f64(mut v)
+    let m = c.meaning
+    let role = if m.is_time() || m is .Year { "temporal" } else if m.is_ordered() || m is .Rank { "ordinal" } else if m is .Id { "identifier" } else if m.is_names() { "categorical" } else { "quantitative" }
+    let frequencies: Map<str, u64> = Map.new()
+    let least = v.len()
+    let most: u64 = 0
+    let distinct: u64 = 0
+    let i: u64 = 0
+    let gap = 0.0
+    let irregular = false
+    while i < v.len() {
+        let start = i
+        while i < v.len() && v[i] == v[start] { i += 1 }
+        if m.is_names() && !(m is .Id) && c.levels.len() <= 30 {
+            frequencies.insert(c.levels[v[start].to_u64()].clone(), i - start)
+        }
+        least = std.num.min(least, i - start)
+        most = std.num.max(most, i - start)
+        if start > 0 && role == "temporal" {
+            let step = v[start] - v[start - 1]
+            if distinct > 1 && step != gap { irregular = true }
+            gap = step
+        }
+        distinct += 1
+    }
+    // Require a long upper tail on a strictly positive measurement scale.
+    let tail = false
+    if role == "quantitative" && v.len() >= 20 && distinct >= 5 && v[0] > 0.0 {
+        let middle = quantile(v, 0.5)
+        let high = quantile(v, 0.95)
+        tail = high >= 10.0 * middle && high - middle > 3.0 * (middle - quantile(v, 0.05))
+    }
+    Profile { name: c.name.clone(), meaning: m, guessed: c.guessed, role, missing: c.missing, unreadable: c.unreadable, distinct, min_frequency: least, max_frequency: most, frequencies: move frequencies, positive_tail: tail, irregular }
+}

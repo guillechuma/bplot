@@ -10,6 +10,7 @@ Agents: run `bplot guide quick` first.
 
 Examples (from the repository root):
   bplot describe examples/penguins.csv
+  bplot suggest examples/penguins.csv --x species --y body_mass_g
   bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species -o penguins.png
   bplot draw examples/penguins.csv --geom bar --x island --color species -o islands.png
   bplot draw examples/sales.csv --query "SELECT * FROM data WHERE quarter = 'Q4'" --geom bar --x product --y revenue -o sales.png
@@ -27,6 +28,8 @@ pub enum Bplot {
         @cli.Command(value_name: "N", help: "Also show the first N rows", default: "0") rows: u64
         @cli.Command(help: "Print JSON") json: bool
     }
+    /// Recommend checked chart specs for one or two columns.
+    Suggest(SuggestArgs)
     /// Check a spec against its data without drawing it.
     Check {
         @cli.Command(positional: true, value_name: "SPEC", help: "JSON spec, or - for standard input") spec: str
@@ -97,6 +100,7 @@ bplot draws good-looking plots from a CSV, TSV, JSON, Parquet or Arrow file, as 
   bplot guide              full guide
   bplot guide themes       backgrounds and color palettes, and what each is for
   bplot guide recipes      complete specs to copy: bars, lines, heatmaps, error bars, schedules and more
+  bplot suggest FILE       recommend a chart for --x and optional --y
   bplot describe FILE      a file's columns, what they mean, and their values
   bplot draw FILE ...      draw a plot from a JSON spec, or from a data file and flags
   bplot show FILE ...      show a plot in the terminal, with the same flags
@@ -110,13 +114,14 @@ All flags: bplot draw --help
 
 """
 
-priv const COMMANDS: [str; 8] = ["describe", "check", "draw", "show", "view", "edit", "guide", "schema"]
+priv const COMMANDS: [str; 9] = ["describe", "suggest", "check", "draw", "show", "view", "edit", "guide", "schema"]
 
 /// Runs one command. Returns the exit code.
 pub fn run(args: Bplot, terminal: Terminal = Terminal {}) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
     // A plot made of characters stays one when it is piped.
     let shown = if args is .Show(s) { s.style is .Some(_) } else { false }
     let json = !std.sys.Stdio.is_tty(1) && !shown || match args {
+        .Suggest(s) => s.json
         .Describe { json, .. } => json
         .Check { json, .. } => json
         .View { json, .. } => json
@@ -138,6 +143,7 @@ pub fn run(args: Bplot, terminal: Terminal = Terminal {}) -> u8 needs { std.sys.
 
 priv fn execute(args: Bplot, json: bool, terminal: Terminal) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { bplot.Problems } {
     match args {
+        .Suggest(s) => suggest(s, json)?
         .Describe { file, query, rows, .. } => {
             let (spec, base) = if file != "-" && is_spec(file) { load_spec(file)? } else { (bplot.Spec.new(file), "") }
             if query is .Some(sql) { spec.query = checked(sql)? }

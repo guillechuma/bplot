@@ -65,6 +65,17 @@ bplot draw examples/penguins.csv --x flipper_length_mm --y body_mass_g --color s
 Each dot in `penguins.png` is a penguin. For your own data, use a CSV, TSV, JSON, Parquet or Arrow (Feather)
 file, and start with `bplot describe FILE` to see its columns.
 
+To compare body mass across species, ask for a chart and save the suggested spec.
+
+```sh
+bplot suggest examples/penguins.csv --x species --y body_mass_g --save-spec mass.json
+bplot draw mass.json -o mass.png
+```
+
+Of 344 penguins, 342 have a recorded body mass. The suggested boxplot overlays individual observations
+so you can see both the quartiles and the samples behind them. Use `--json` for the column profiles,
+reasons, warnings and alternative specs, or `--spec` to pipe the top choice into `bplot check -`.
+
 To look at a chart without leaving the terminal, also over SSH, use `show` with the same flags:
 
 ```sh

@@ -1,0 +1,70 @@
+namespace bplot_cli
+
+test "recommendations count complete cases and save relative paths" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.create_dir("plots")?
+        std.sys.Fs.write("d.csv", std.bytes.of_str("kind,value\na,1\na,2\na,3\nb,2\nb,3\nb,6\nb,\n"))?
+        let (status, out) = bplot_with(["suggest", "d.csv", "--x", "kind", "--y", "value", "--json", "--save-spec", "plots/chart.json"])?
+        assert status == 0 && out.contains(r#""complete":6"#) && out.contains(r#""id":"box_points""#)
+        assert out.contains(r#""min_frequency":3"#) && out.contains("dropped_rows")
+        assert bplot_with(["check", "plots/chart.json"])?.0 == 0
+        assert bplot_with(["draw", "plots/chart.json", "-o", "chart.svg"])?.0 == 0
+    }
+}
+
+test "distributions, sparse categories and ordered labels" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
+        assert bplot_with(["suggest", "d.csv", "--x", "kind"])?.1.contains("frequency")
+        assert bplot_with(["suggest", "d.csv", "--x", "height"])?.1.contains("histogram")
+        assert bplot_with(["suggest", "d.csv", "--x", "height", "--y", "mass"])?.1.contains("scatter")
+        let (_, spec) = bplot_with(["suggest", "d.csv", "--x", "kind", "--x-levels", "b,a", "--y", "height", "--spec"])?
+        assert spec.contains("ordered") && spec.contains("jitter")
+        std.sys.Fs.write("s.json", std.bytes.of_str(spec))?
+        assert bplot_with(["check", "s.json"])?.0 == 0
+        assert bplot_with(["suggest", "d.csv", "--x", "kind", "--y", "mass", "--y-type", "category"])?.1.contains("count_heatmap")
+    }
+}
+
+test "time series require unambiguous connections" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str("day,person,value\n2024-01-01,a,2\n2024-01-02,a,3\n2024-01-08,a,4\n2024-01-08,b,1\n2024-01-09,b,3\n"))?
+        let (_, out) = bplot_with(["suggest", "d.csv", "--x", "day", "--y", "value", "--query", "SELECT * FROM data WHERE person = 'a'"])?
+        assert out.contains("time_series") && out.contains(r#""irregular":true"#)
+        assert bplot_with(["suggest", "d.csv", "--x", "day", "--y", "value"])?.1.contains("scatter")
+        assert bplot_with(["suggest", "d.csv", "--x", "day", "--y", "value", "--group", "person"])?.1.contains("trajectories")
+        assert refusal(["suggest", "d.csv", "--x", "person", "--y", "value", "--group", "day"])?.contains("ambiguous_group")
+    }
+}
+
+test "suggest reports recoverable selection errors" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str("kind,value\na,\n,1\n"))?
+        assert refusal(["suggest", "d.csv", "--x", "kind", "--y", "value"])?.contains("no_complete_rows")
+        assert refusal(["suggest", "d.csv", "--x", "kind", "--y", "kind"])?.contains("invalid_selection")
+        assert refusal(["suggest", "d.csv", "--x", "valeu"])?.contains("unknown_column")
+        assert refusal(["suggest", "-", "--x", "kind"])?.contains("needs_file")
+    }
+}
+
+test "repeated pairs and positive long tails" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        let data = "a,b,c\n"
+        for i in 1..31 { data.push("$i,${if i > 26 { 1000 } else { i }},${i % 3}\n") }
+        std.sys.Fs.write("d.csv", std.bytes.of_str(data))?
+        assert bplot_with(["suggest", "d.csv", "--x", "a", "--y", "b"])?.1.contains("log_scatter")
+        assert !bplot_with(["suggest", "d.csv", "--x", "a", "--y", "b", "--query", "SELECT a, b - 1 AS b FROM data"])?.1.contains("log_scatter")
+        assert bplot_with(["suggest", "d.csv", "--x", "c", "--y", "b", "--query", "SELECT c, c + 1 AS b FROM data"])?.1.contains("count_tiles")
+    }
+}
+
+
+test "nearby distinct pairs can overlap on the actual page" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        let data = "a,b\n100000,100000\n"
+        for i in 1..15 { data.push("$i,$i\n") }
+        std.sys.Fs.write("d.csv", std.bytes.of_str(data))?
+        let (_, out) = bplot_with(["suggest", "d.csv", "--x", "a", "--y", "b"])?
+        assert out.contains(r#""recommended":{"id":"count_tiles""#) && out.contains("overplotting")
+    }
+}
