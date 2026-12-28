@@ -118,7 +118,11 @@ priv fn on_values(steps: Vec<f64>, step: f64, kind: ScaleKind, c: Column, rows: 
 
 /// The two ends of the tile whose middle is at `x`.
 fn ends_at(cut: Option<Cut>, x: f64) -> (f64, f64) {
-    let c = cut ?? return (x - 0.5, x + 0.5)
+    // `??` would copy the cut, with the step of every row, for each tile.
+    match cut { .Some(c) => c.ends(x), .None => (x - 0.5, x + 0.5) }
+}
+
+priv fn Cut.ends(c: Cut, x: f64) -> (f64, f64) {
     // The places are in order, so halving finds the one at `x`.
     let (from, to): (u64, u64) = (0, c.places.len() - 1)
     while from < to {
