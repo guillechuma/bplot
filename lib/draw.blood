@@ -26,7 +26,8 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 hidden = below
                 cut = outside
             }
-            .Line => cut = draw_lines(art.palette, art.marks[i], f, layer, constant, mut spots, mut shapes)
+            .Step => {}
+            .Line => cut = draw_lines(b.layers[i].special is .Some(.Step), art.palette, art.marks[i], f, layer, constant, mut spots, mut shapes)
             .Bar | .Histogram => {
                 cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut spots, mut shapes)
                 if last_bar == .Some(i) { draw_zero(f, bars_up, bars_flat, mut shapes) }
@@ -162,7 +163,7 @@ priv fn spread(mut centers: Vec<(f64, f64)>, f: Frame) {
 // ---- Lines
 
 /// Draws one line for each panel and split. Returns how many points fall outside the panel.
-priv fn draw_lines(palette: Palette, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut spots: Vec<Spot>, mut shapes: Vec<Shape>) -> u64 {
+priv fn draw_lines(step: bool, palette: Palette, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut spots: Vec<Spot>, mut shapes: Vec<Shape>) -> u64 {
     let width = layer.set.size ?? 2.0
     let opacity = layer.set.opacity ?? 1.0
     let cut: u64 = 0
@@ -180,6 +181,7 @@ priv fn draw_lines(palette: Palette, m: Marks, f: Frame, layer: Layer, constant:
                 run = []
             } else {
                 let at = f.at(panel, m.x[end], m.y[end])
+                if step && !run.is_empty() { run.push((at.0, run[run.len() - 1].1)) }
                 run.push(at)
                 if !f.holds(m, end) { cut += 1 } else if f.hover { spots.push(spot_at(end, at, width * 1.25)) }
             }

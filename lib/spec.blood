@@ -4,6 +4,7 @@ namespace bplot
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
 pub enum Geom {
+    Step
     Point
     Line
     /// From zero to a value. Counts rows when only `x` or only `y` is given.
@@ -286,6 +287,7 @@ pub fn Spec.files(spec: Spec) -> Vec<(str, str)> {
 /// The channels a geom can show.
 pub fn Geom.channels(g: Geom) -> Vec<str> {
     match g {
+        .Step => ["x", "y", "color", "group"]
         .Point => ["x", "y", "color", "size", "shape"]
         .Line | .Trend => ["x", "y", "color", "group"]
         .Bar | .Histogram | .Dash | .Box | .Density | .Bracket => ["x", "y", "color"]
@@ -298,6 +300,7 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
 
 pub fn Geom.settings(g: Geom) -> Vec<str> {
     match g {
+        .Step => ["color", "size", "opacity", "dashed"]
         .Point => ["color", "size", "shape", "opacity"]
         .Dash | .Range => ["color", "size", "opacity"]
         .Line | .Trend => ["color", "size", "opacity", "dashed"]
@@ -312,6 +315,7 @@ pub fn Geom.settings(g: Geom) -> Vec<str> {
 
 pub fn Geom.stats(g: Geom) -> Vec<Stat> {
     match g {
+        .Step => [.Identity, .Mean, .Median, .Sum]
         .Point | .Line | .Text | .Tile | .Dash => [.Identity, .Count, .Sum, .Mean, .Median]
         .Bar | .Histogram => [.Identity, .Count, .Sum, .Mean, .Median, .Bin]
         .Rule | .Band => [.Identity]
@@ -325,6 +329,7 @@ pub fn Geom.stats(g: Geom) -> Vec<Stat> {
 
 pub fn Geom.positions(g: Geom) -> Vec<Position> {
     match g {
+        .Step => [.Identity]
         .Point => [.Identity, .Jitter, .Dodge]
         .Line | .Rule | .Tile | .Band | .Density | .Trend | .Bracket => [.Identity]
         .Box => [.Dodge]
@@ -473,7 +478,7 @@ priv fn instead_of(geom: str) -> str {
         "span" | "hspan" | "vspan" | "region" => "band"
         "hist" => "histogram"
         "kde" | "ridge" => "density"
-        "area" | "path" | "step" => "line"
+        "area" | "path" => "line"
         "smooth" | "loess" | "lowess" => "`trend` with `\"stat\": \"smooth\"`"
         "regression" | "lm" | "fit" => "trend"
         "heatmap" | "rect" | "cell" | "raster" | "bin2d" | "hex" | "hexbin" | "density2d" => "tile"

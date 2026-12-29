@@ -1,0 +1,11 @@
+namespace bplot
+
+test "staircase follows x order and holds each value until the next point" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"step"}]}"#, "x,y\n2,3\n1,2\n3,1\n")?
+    assert p.resolved.layers[0].geom is .Step
+    let found = false
+    for s in p.scene.shapes {
+        if s is .Path { points, .. } && points.len() == 5 && points[0].1 == points[1].1 && points[1].0 == points[2].0 { found = true }
+    }
+    assert found
+}

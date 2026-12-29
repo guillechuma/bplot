@@ -3,6 +3,7 @@ namespace bplot
 
 /// The columns one layer uses, as positions in [[Bound.columns]].
 struct Uses {
+    special: Option<Geom> = .None
     weight: Option<u64> = .None
     subject: Option<u64> = .None
     x: Option<u64> = .None

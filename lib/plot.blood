@@ -53,7 +53,17 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
     spec.labels = labels
     let read = table.rows
     let read_as = table.notes.clone()
+    // Special geometries reuse the channels and scale planning of a primitive.
+    for i in 0..spec.layers.len() {
+        match asked.layers[i].geom {
+            .Step => spec.layers[i].geom = .Line
+            _ => {}
+        }
+    }
     let b = bind(mut spec, table, shared)?
+    for i in 0..spec.layers.len() {
+        if spec.layers[i].geom != asked.layers[i].geom { b.layers[i].special = .Some(asked.layers[i].geom) }
+    }
     check_constants(spec, b)?
     let usable: Vec<UsableRows> = [usable_rows(b, i, spec.layers[i], read) for i in 0..spec.layers.len()]
     for i in 0..usable.len() {
@@ -132,6 +142,10 @@ priv fn finished(move r: Ready, placed: Placed) -> (Report, Spec) {
     // A line-end label inherits the line's stat for drawing. Explicit stat or position
     // would instead request one label per observation when the spec is read again.
     for i in 0..r.b.layers.len() {
+        if r.b.layers[i].special is .Some(g) {
+            spec.layers[i].geom = g
+            report.layers[i].geom = g
+        }
         if r.b.layers[i].ends {
             spec.layers[i].stat = .None
             spec.layers[i].position = .None
@@ -519,6 +533,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 let on_bar = for j in 0..i { if spec.layers[j].geom is .Bar | .Box { break true } } else { false }
                 if on_bar && spec.layers[i].set.color is .None { spec.layers[i].set.color = .Some("ink") }
             }
+            .Step => {}
             .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box | .Bracket => {}
             .Density => {
                 let on_bars = for l in spec.layers { if l.stat is .Some(.Bin) { break true } } else { false }
@@ -563,6 +578,7 @@ priv fn over_fills(layers: [Layer], i: u64) -> bool {
     let words = layers[i].geom is .Text && layers[i].set.side is .None && layers[i].set.x is .None
     for j in 0..i {
         match layers[j].geom {
+            .Step => {}
             .Tile => return true
             .Bar | .Histogram | .Box | .Density | .Band => if !words { return true }
             .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range | .Bracket => {}

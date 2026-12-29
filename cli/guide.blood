@@ -240,6 +240,7 @@ priv const STATS: str = """
   of the points, and the report lists five places on it.
   On a log axis the line is straight on the page. For one trend over all colors, give
   it a constant color: `{"geom": "trend", "set": {"color": "ink"}}`.
+- **Step lines** use `"geom":"step"` to hold each value until the next x.
 - **Paired tests** use `"paired_by":"subject_id"` on a bracket. Each subject must occur once per group. The paired t-test uses within-subject differences.
 - **Effects** follow pair order. Welch reports `mean_difference` (first minus second), Mann–Whitney reports `rank_biserial` from −1 to 1.
 - **Missing data** on a layer accepts `"missing":"error"` to refuse incomplete rows or `"drop"` to remove them. Identity lines default to `"gap"` for missing y.
