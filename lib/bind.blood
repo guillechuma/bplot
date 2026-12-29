@@ -3,6 +3,7 @@ namespace bplot
 
 /// The columns one layer uses, as positions in [[Bound.columns]].
 struct Uses {
+    weight: Option<u64> = .None
     subject: Option<u64> = .None
     x: Option<u64> = .None
     y: Option<u64> = .None
@@ -156,6 +157,14 @@ priv fn bind(mut spec: Spec, table: Table, shared: Shared = Shared {}) -> Bound 
     }
     for i in 0..layers.len() {
         let l = spec.layers[i]
+        if layers[i].weight is .Some(w) {
+            if !(l.stat is .Some(.Mean) | .Some(.Sum) | .Some(.Median)) || l.bootstrap is .Some(_) || layers[i].tile {
+                k.add(Problem { code: "not_for_stat", at: "layers[$i].weight", message: "weights require sum, median, mean or a mean range without bootstrap" })
+            }
+            if !k.columns[w].meaning.is_numeric() || (for v in k.columns[w].values { if v < 0.0 { break true } } else { false }) {
+                k.add(Problem { code: "invalid_weight", at: "layers[$i].weight", message: "weights must be nonnegative numbers" })
+            }
+        }
         if (l.bootstrap is .Some(_) || (l.confidence is .Some(_) && !(l.geom is .Trend))) && !(l.geom is .Range && l.stat is .Some(.Mean)) {
             k.add(Problem { code: "not_for_stat", at: "layers[$i]", message: "resampling and range confidence require a calculated mean range" })
         }
@@ -333,6 +342,7 @@ priv fn is_set(layer: Layer, channel: str) -> bool {
 priv fn Binder.uses(mut k: Binder, table: Table, i: u64) -> Uses {
     let layer = k.spec.layers[i].clone()
     let out = Uses {}
+    if layer.weight is .Some(name) { out.weight = k.column(table, name, "layers[$i].weight") }
     for channel in layer.geom.channels() {
         let own: Option<str> = if layer.aes is .Some(a) { a.channel(channel) } else { .None }
         let at = if own is .Some(_) { "layers[$i].aes.$channel" } else { "aes.$channel" }

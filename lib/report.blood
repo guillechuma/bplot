@@ -85,7 +85,7 @@ pub struct Spread {
 /// Method used for a group's 95% confidence interval.
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(rename_all: "snake_case")
-pub enum IntervalMethod { Wilson, StudentT, Bootstrap }
+pub enum IntervalMethod { WeightedT, Wilson, StudentT, Bootstrap }
 
 /// A sample mean and its 95% confidence interval.
 @derive(Eq, Show, std.Json)
@@ -160,6 +160,7 @@ pub struct Fit {
 
 @derive(Eq, Show, std.Json)
 pub struct LayerReport {
+    @std.Json(omit_empty) pub weight: Option<str> = .None
     @std.Json(omit_empty) pub confidence: Option<f64> = .None
     pub geom: Geom
     pub stat: Stat

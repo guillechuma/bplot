@@ -1,0 +1,44 @@
+namespace bplot
+
+priv fn weighted_summary(stat: Stat, xs: [f64], weights: [f64]) -> f64 {
+    let total = sum_of(weights)
+    if stat is .Median {
+        let order: Vec<u64> = [i for i in 0..xs.len()]
+        order.sort_by({ (i: u64, j: u64) -> std.Ordering => xs[i].cmp(xs[j]) })
+        let running: f64 = 0.0
+        for k in 0..order.len() {
+            running += weights[order[k]]
+            if running == total / 2.0 && k + 1 < order.len() { return (xs[order[k]] + xs[order[k + 1]]) / 2.0 }
+            if running >= total / 2.0 { return xs[order[k]] }
+        }
+    }
+    sum_of([xs[i] * (if stat is .Sum { weights[i] } else { weights[i] / total }) for i in 0..xs.len()])
+}
+
+/// Reliability weights. Kish effective size and unbiased weighted variance.
+priv fn weighted_range(xs: [f64], weights: [f64], level: f64) -> (f64, f64, f64, Option<IntervalMethod>) {
+    let mean = weighted_summary(.Mean, xs, weights)
+    let total = sum_of(weights)
+    let p: Vec<f64> = [w / total for w in weights]
+    let ss = sum_of([w * w for w in p])
+    if ss >= 1.0 { return (mean, std.f64.NAN, std.f64.NAN, .None) }
+    let variance = sum_of([p[i] * (xs[i] - mean) * (xs[i] - mean) for i in 0..xs.len()]) / (1.0 - ss)
+    let df = 1.0 / ss - 1.0
+    let off = student_quantile(df, level) * (variance * ss).sqrt()
+    if !off.is_finite() || off > LARGEST { return (mean, std.f64.NAN, std.f64.NAN, .None) }
+    (mean, mean - off, mean + off, .Some(.WeightedT))
+}
+
+priv fn student_quantile(df: f64, level: f64) -> f64 {
+    let hi: f64 = 1.0
+    while t_both_sides(hi, df) > 1.0 - level {
+        hi *= 2.0
+        if hi > LARGEST { return std.f64.NAN }
+    }
+    let lo: f64 = 0.0
+    for _ in 0..60 {
+        let mid = (lo + hi) / 2.0
+        if t_both_sides(mid, df) > 1.0 - level { lo = mid } else { hi = mid }
+    }
+    (lo + hi) / 2.0
+}

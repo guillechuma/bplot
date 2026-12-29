@@ -142,6 +142,7 @@ pub struct Settings {
 
 @derive(Eq, Show, std.Json)
 pub struct Layer {
+    @std.Json(omit_empty) pub weight: Option<str> = .None
     @std.Json(omit_empty) pub bootstrap: Option<u64> = .None
     @std.Json(omit_empty) pub paired_by: Option<str> = .None
     @std.Json(omit_empty) pub confidence: Option<f64> = .None
@@ -829,6 +830,7 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         // Without a known geom, what goes with it can't be checked.
         let geom = r.choice<Geom>(item, at, "geom") ?? continue
         let layer = Layer.new(geom)
+        layer.weight = r.text(item, at, "weight")
         layer.bootstrap = r.whole(item, at, "bootstrap", 100000)
         if layer.bootstrap is .Some(n) && n < 100 { r.problems.push(Problem { code: "out_of_range", at: "$at.bootstrap", message: "use at least 100 resamples" }) }
         layer.paired_by = r.text(item, at, "paired_by")

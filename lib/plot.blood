@@ -201,6 +201,10 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
     let line = layer.geom is .Line || u.ends
     for row in 0..rows {
         let (why, column) = ("", "")
+        if u.weight is .Some(w) {
+            let v = b.columns[w].values[row]
+            if v.is_nan() || v == 0.0 { why = if v.is_nan() { "missing weight" } else { "zero weight" }; column = b.columns[w].name.clone() }
+        }
         if b.grid.of(row) == b.grid.count { why = "missing"; column = b.grid.by.clone() }
         if why == "" { if u.x is .Some(c) { why = reject(b.columns[c], b.x, row, line || (computed && u.flat && !u.tile)); column = b.columns[c].name.clone() } }
         if why == "" { if u.y is .Some(c) { why = reject(b.columns[c], b.y, row, line || (computed && !u.flat && !u.tile)); column = b.columns[c].name.clone() } }
@@ -782,7 +786,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         let percent = short((spec.layers[i].confidence ?? 0.95) * 100.0)
         let shares = for r in ranges { if r.method is .Some(.Wilson) { break true } } else { false }
         let means = for r in ranges { if r.method is .Some(.StudentT) { break true } } else { false }
-        let method = if spec.layers[i].bootstrap is .Some(n) { "percentile bootstrap, $n resamples" } else if shares && means { "Wilson for groups containing only 0 and 1, Student's t for the others" } else if shares { "Wilson's method for a share" } else { "Student's t for a mean" }
+        let method = if u.weight is .Some(_) { "weighted t approximation with effective sample size" } else if spec.layers[i].bootstrap is .Some(n) { "percentile bootstrap, $n resamples" } else if shares && means { "Wilson for groups containing only 0 and 1, Student's t for the others" } else if shares { "Wilson's method for a share" } else { "Student's t for a mean" }
         let caption = std.text.ascii_lower_str(spec.labels.caption)
         notes.push(Problem {
             code: "range_of_mean", at: "layers[$i]", message: "$percent% confidence intervals ($method) describe uncertainty in the estimate."
@@ -934,7 +938,7 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> 
     let layer = spec.layers[i].clone()
     let u = b.layers[i]
     let stat = layer.stat ?? .Identity
-    let out = LayerReport { confidence: if layer.geom is .Trend || (layer.geom is .Range && stat is .Mean) { .Some(layer.confidence ?? 0.95) } else { .None }, geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.geom is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [], comparisons: [] }
+    let out = LayerReport { weight: layer.weight.clone(), confidence: if layer.geom is .Trend || (layer.geom is .Range && stat is .Mean) { .Some(layer.confidence ?? 0.95) } else { .None }, geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.geom is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [], comparisons: [] }
     if layer.geom is .Bracket {
         out.comparisons = m.compared[0..std.num.min(m.compared.len(), MOST_VALUES)].to_vec()
         if m.compared.len() > MOST_VALUES { out.more = .Some(m.compared.len() - MOST_VALUES) }

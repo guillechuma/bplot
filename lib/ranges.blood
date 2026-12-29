@@ -56,7 +56,7 @@ priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Ma
                 suggest: "split them with `aes.color`, or leave out `low` and `high` to work out the range of the mean"
             }] }
         }
-        let (mean, low, high, method): (f64, f64, f64, Option<IntervalMethod>) = if layer.bootstrap is .Some(n) && c.values.len() >= 2 {
+        let (mean, low, high, method): (f64, f64, f64, Option<IntervalMethod>) = if !c.weights.is_empty() { weighted_range(c.values, c.weights, layer.confidence ?? 0.95) } else if layer.bootstrap is .Some(n) && c.values.len() >= 2 {
             if n * c.values.len() > 100000000 { fail one(Problem { code: "out_of_range", at: "layers[$i].bootstrap", message: "reduce the resamples to at most 100 million draws per group" }) }
             bootstrap_mean(c.values, layer.confidence ?? 0.95, n)
         } else if worked { mean_range(c.values, layer.confidence ?? 0.95) } else {

@@ -126,6 +126,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("confidence", .Number { lo: 0.001, hi: 0.9999 }, "Two-sided confidence level for mean ranges and trends, default 0.95")
             key("paired_by", .Column, "Subject identifier for a paired t-test on a bracket")
             key("bootstrap", .Whole { lo: 1, hi: 100000 }, "Number of deterministic percentile bootstrap resamples for a mean range (at least 100)")
+            key("weight", .Column, "Nonnegative weights for a sum, mean, median or mean range")
             key("bandwidth", .Number { lo: 0.0, hi: std.f64.INFINITY }, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail")
             key("pairs", .Pairs, "Which groups each `bracket` compares: `[[\"Control\", \"Drug A\"], [\"Control\", \"Drug B\"]]`. All pairs if left out, for up to 4 groups")
         ]

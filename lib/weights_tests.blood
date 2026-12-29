@@ -1,0 +1,12 @@
+namespace bplot
+
+test "weighted means medians sums and intervals respect relative weights" {
+    assert weighted_summary(.Mean, [1.0, 5.0], [1.0, 3.0]) == 4.0
+    assert weighted_summary(.Sum, [1.0, 5.0], [1.0, 3.0]) == 16.0
+    assert weighted_summary(.Median, [5.0, 1.0], [3.0, 1.0]) == 5.0
+    let spec = r#"{"data":"d","aes":{"x":"g","y":"v"},"layers":[{"geom":"range","weight":"w"}]}"#
+    let p = plot_of(spec, "g,v,w\nA,1,1\nA,5,3\nA,8,0\nB,1,2\nB,4,2\n")?
+    assert p.report.layers[0].ranges[0].mean == 4.0
+    let why = try { let _ = plot_of(spec, "g,v,w\nA,2,-1\nA,5,2\n")?; "" } catch { Problems { list } => list[0].code.clone() }
+    assert why == "invalid_weight"
+}
