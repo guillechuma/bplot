@@ -272,7 +272,7 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
         // An empty label is how a layer leaves out words on purpose. Bars still have to know the row.
         if why == "" { if u.label is .Some(c) { if b.columns[c].values[row].is_nan() && !computed { continue } } }
         // A missing y leaves a gap in a line, so the line has to know about it.
-        if why == "" || (line && !(layer.missing is .Some(.Drop)) && layer.stat is .Some(.Identity) && b.grid.of(row) < b.grid.count && !b.columns[u.x ?? 0].values[row].is_nan() && why.starts_with("missing")) { drawn.push(row) }
+        if why == "" || (line && !(u.special is .Some(.Ecdf)) && !(layer.missing is .Some(.Drop)) && layer.stat is .Some(.Identity) && b.grid.of(row) < b.grid.count && !b.columns[u.x ?? 0].values[row].is_nan() && why.starts_with("missing")) { drawn.push(row) }
         if why == "" { continue }
         let at: u64 = 0
         while at < out.len() && (out[at].why != why || out[at].column != column) { at += 1 }
@@ -365,7 +365,7 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
     let cut = if is_x { b.cut_x.clone() } else { b.cut_y.clone() }
     if cut is .Some(_) {
         for i in 0..marks.len() {
-            if !b.layers[i].tile { continue }
+            if !b.layers[i].tile || b.layers[i].special is .Some(.Contour) { continue }
             for v in if is_x { marks[i].x.clone() } else { marks[i].y.clone() } { let (a, z) = ends_at(cut, v); first = first.min(a); last = last.max(z) }
         }
     }
@@ -562,12 +562,8 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 let on_bar = for j in 0..i { if spec.layers[j].geom is .Bar | .Box { break true } } else { false }
                 if on_bar && spec.layers[i].set.color is .None { spec.layers[i].set.color = .Some("ink") }
             }
-            .Step => {}
-            .Ecdf => {}
-            .Qq => {}
-            .Ridgeline => {}
-            .Hexbin => {}
-            .Contour => {}
+            // Already lowered to a primitive in ready().
+            .Step | .Ecdf | .Qq | .Ridgeline | .Hexbin | .Contour => {}
             .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box | .Bracket => {}
             .Density => {
                 let on_bars = for l in spec.layers { if l.stat is .Some(.Bin) { break true } } else { false }
@@ -613,12 +609,8 @@ priv fn over_fills(layers: [Layer], i: u64) -> bool {
     let words = layers[i].geom is .Text && layers[i].set.side is .None && layers[i].set.x is .None
     for j in 0..i {
         match layers[j].geom {
-            .Step => {}
-            .Ecdf => {}
-            .Qq => {}
-            .Ridgeline => {}
-            .Hexbin => {}
-            .Contour => {}
+            // Already lowered to a primitive in ready().
+            .Step | .Ecdf | .Qq | .Ridgeline | .Hexbin | .Contour => {}
             .Tile => return true
             .Bar | .Histogram | .Box | .Density | .Band => if !words { return true }
             .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range | .Bracket => {}

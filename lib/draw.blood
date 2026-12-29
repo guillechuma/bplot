@@ -26,12 +26,8 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 hidden = below
                 cut = outside
             }
-            .Step => {}
-            .Ecdf => {}
-            .Qq => {}
-            .Ridgeline => {}
-            .Hexbin => {}
-            .Contour => {}
+            // Already lowered to a primitive in ready().
+            .Step | .Ecdf | .Qq | .Ridgeline | .Hexbin | .Contour => {}
             .Line => cut = draw_lines(b.layers[i].special, art.palette, art.marks[i], f, layer, constant, mut spots, mut shapes)
             .Bar | .Histogram => {
                 cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut spots, mut shapes)
@@ -189,7 +185,7 @@ priv fn draw_lines(special: Option<Geom>, palette: Palette, m: Marks, f: Frame, 
             } else {
                 let at = f.at(panel, m.x[end], m.y[end])
                 if special is .Some(.Ecdf) && run.is_empty() {
-                    let start = f.at(panel, f.xs[panel].lo, 0.0)
+                    let start = f.at(panel, f.xs[panel].lo.min(m.x[end]), 0.0)
                     run.push(start)
                 }
                 if special is .Some(.Step) | .Some(.Ecdf) && !run.is_empty() { run.push((at.0, run[run.len() - 1].1)) }
@@ -198,7 +194,7 @@ priv fn draw_lines(special: Option<Geom>, palette: Palette, m: Marks, f: Frame, 
             }
             end += 1
         }
-        if special is .Some(.Ecdf) && !run.is_empty() { run.push(f.at(panel, f.xs[panel].hi, 1.0)) }
+        if special is .Some(.Ecdf) && !run.is_empty() { run.push(f.at(panel, f.xs[panel].hi.max(m.x[end - 1]), 1.0)) }
         draw_run(run, f.panels[panel], width, color, dashed, mut shapes)
         i = end
     }

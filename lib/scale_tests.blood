@@ -124,3 +124,8 @@ test "symlog has an invertible linear core and symmetric decades" {
     let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point"}],"scales":{"y":{"type":"symlog"}}}"#, "x,y\n1,-100\n2,0\n3,100\n")?
     assert p.report.rows.drawn == 3 && p.report.scales[1].kind is .Symlog
 }
+
+test "symlog color is rejected because only position axes transform signed data" {
+    let bad = problems_of(r#"{"data":"d","aes":{"x":"age","y":"height_cm","color":"score"},"layers":[{"geom":"point"}],"scales":{"color":{"type":"symlog"}}}"#)
+    assert bad[0].starts_with("wrong_scale scales.color.type")
+}

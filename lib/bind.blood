@@ -730,7 +730,7 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
     }
     if !names { fits_numbers(scale, "`$name`", mut k) }
     if names && (scale.kind is .Some(_) || scale.domain is .Some(_)) { k.add(Problem { code: "wrong_scale", at: "scales.color", message: "`$name` holds names, so its colors have no `type` or `domain`", suggest: "use `values`" }) }
-    if scale.kind is .Some(.Time) | .Some(.Category) { k.add(Problem { code: "wrong_scale", at: "scales.color.type", message: "this can be `linear` or `log`" }) }
+    if scale.kind is .Some(.Time) | .Some(.Category) | .Some(.Symlog) { k.add(Problem { code: "wrong_scale", at: "scales.color.type", message: "this can be `linear` or `log`" }) }
 }
 
 /// Leaves out what the figure says about names that this plot doesn't have.
