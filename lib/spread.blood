@@ -196,9 +196,10 @@ priv fn density_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
             let at = c.low[0]
             let half: Vec<f64> = [VIOLIN * h / tallest for h in c.high]
             if u.special is .Some(.Ridgeline) {
-                let base = at - 0.4
+                let direction = if b.y.reversed { 1.0f64 } else { -1.0f64 }
+                let base = at - direction * 0.4
                 c.low = Vec.filled<f64>(half.len(), base)
-                c.high = [base + 0.8 * h / VIOLIN for h in half]
+                c.high = [base + direction * 0.8 * h / VIOLIN for h in half]
                 c.line = c.high.clone()
             } else {
                 c.low = [at - h for h in half]

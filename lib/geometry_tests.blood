@@ -31,7 +31,13 @@ test "ridgelines use a flat baseline and a shared density scale" {
     let s = Spec.parse(r#"{"data":"d","aes":{"x":"x","y":"g"},"layers":[{"geom":"ridgeline","bandwidth":1}]}"#)?
     let r = ready(s, t, [])?
     assert r.art.marks[0].curves.len() == 2
-    for c in r.art.marks[0].curves { assert is_constant(c.low) && !is_constant(c.high) && c.high == c.line }
+    for c in r.art.marks[0].curves {
+        assert is_constant(c.low) && !is_constant(c.high) && c.high == c.line
+        assert extent(c.high).0 < c.low[0] && extent(c.high).1 <= c.low[0]
+    }
+    s.scales.y.reverse = .Some(true)
+    let flipped = ready(s, t, [])?
+    for c in flipped.art.marks[0].curves { assert extent(c.high).1 > c.low[0] }
 }
 
 test "panel aspect preserves canvas size and fits either dimension" {
