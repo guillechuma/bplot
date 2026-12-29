@@ -156,6 +156,7 @@ pub struct Fit {
 
 @derive(Eq, Show, std.Json)
 pub struct LayerReport {
+    @std.Json(omit_empty) pub confidence: Option<f64> = .None
     pub geom: Geom
     pub stat: Stat
     /// Points, bars or words drawn, or places joined by lines.

@@ -157,7 +157,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     if layer.geom is .Bracket { return bracket_marks(b, spec, u, rows, i)? }
     if stat is .Density { return density_marks(b, spec, u, rows, i)? }
     if stat is .Linear | .Smooth {
-        let m = trend_marks(b, stat, u, rows, i)?
+        let m = trend_marks(b, layer.confidence ?? 0.95, stat, u, rows, i)?
         if !u.ends { return m }
         for c in m.curves {
             m.x.push(c.place_origin + c.place[c.place.len() - 1])

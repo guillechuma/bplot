@@ -141,6 +141,7 @@ pub struct Settings {
 
 @derive(Eq, Show, std.Json)
 pub struct Layer {
+    @std.Json(omit_empty) pub confidence: Option<f64> = .None
     pub geom: Geom
     @std.Json(omit_empty) pub aes: Option<Aes> = .None
     pub set: Settings
@@ -825,6 +826,8 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         // Without a known geom, what goes with it can't be checked.
         let geom = r.choice<Geom>(item, at, "geom") ?? continue
         let layer = Layer.new(geom)
+        layer.confidence = r.number(item, at, "confidence", 0.001, 0.9999)
+        if layer.confidence is .Some(_) && !(geom is .Range | .Trend) { r.problems.push(Problem { code: "not_for_geom", at: "$at.confidence", message: "confidence requires a mean range or trend" }) }
         if item.get("aes") is .Some(aes) {
             layer.aes = .Some(r.aes(aes, "$at.aes"))
             r.fits(aes, "$at.aes", geom, geom.channels())

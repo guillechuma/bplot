@@ -123,6 +123,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("position", .Names { names: spec_names<Position>() }, "What to do with marks in the same place")
             key("bins", .Whole { lo: 1, hi: 500 }, "How many equal bins, for a histogram. A value on an edge is in the bin that starts there. For a `tile`, the most bins along each axis of numbers or dates")
             key("bin_width", .Number { lo: 0.0, hi: std.f64.INFINITY }, "Width of each bin instead, in the column's units: days for dates, seconds for durations")
+            key("confidence", .Number { lo: 0.001, hi: 0.9999 }, "Two-sided confidence level for mean ranges and trends, default 0.95")
             key("bandwidth", .Number { lo: 0.0, hi: std.f64.INFINITY }, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail")
             key("pairs", .Pairs, "Which groups each `bracket` compares: `[[\"Control\", \"Drug A\"], [\"Control\", \"Drug B\"]]`. All pairs if left out, for up to 4 groups")
         ]

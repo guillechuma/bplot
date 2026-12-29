@@ -157,7 +157,7 @@ priv const EXACT: u64 = 2000
 
 /// How far a smooth trend can be from the true one with 95% confidence, at each of its places. None when
 /// there are too few points to tell.
-priv fn smooth_band(xs: [f64], ys: [f64], places: [f64], reach: [f64], line: [Smooth]) -> Option<Vec<f64>> {
+priv fn smooth_band(xs: [f64], ys: [f64], places: [f64], reach: [f64], line: [Smooth], level: f64) -> Option<Vec<f64>> {
     let n = xs.len()
     let (fitted, own, squares): (Vec<f64>, Vec<f64>, Vec<f64>) = ([s.y for s in line], [s.own for s in line], [s.squares for s in line])
     let (left, traces): (f64, f64) = (0.0, 0.0)
@@ -177,11 +177,11 @@ priv fn smooth_band(xs: [f64], ys: [f64], places: [f64], reach: [f64], line: [Sm
     let free = n.to_f64() - traces
     if free < 1.0 { return .None }
     let error = (left / free).sqrt()
-    let t = t_95(free.floor().to_u64())
+    let t = critical_value(free.floor().to_u64(), level)
     .Some([t * error * s.squares.max(0.0).sqrt() for s in line])
 }
 
-priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {
+priv fn trend_marks(b: Bound, level: f64, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {
     let (kx, ky) = (b.x.kind, b.y.kind)
     let zero = Vec.filled<f64>(rows.len(), 0.0)
     let (across, up) = (gather(b, u, rows, zero, u.x, false), gather(b, u, rows, zero, u.y, false))
@@ -208,7 +208,7 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
             continue
         }
         let curve = Curve { panel: c.panel, split: c.split, color: c.color, place: [], low: [], high: [], line: [] }
-        let t = t_95(n - 2)
+        let t = critical_value(n - 2, level)
         let near = std.num.max((SPAN * n.to_f64()).floor().to_u64(), std.num.min(n, 4))
         // A perfect fit needs only its ends. Rounding intermediate heights can turn it into stairs.
         let places: Vec<f64> = if !(stat is .Smooth) && fit.error == 0.0 { [xs[0], xs[n - 1]] } else {
@@ -219,7 +219,7 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
             let line: Vec<Smooth> = [smooth_at(xs, ys, places[s], reach[s]) for s in 0..TREND_STEPS]
             curve.place = [kx.uneven(x) for x in places]
             curve.line = [ky.uneven(s.y) for s in line]
-            if smooth_band(xs, ys, places, reach, line) is .Some(off) {
+            if smooth_band(xs, ys, places, reach, line, level) is .Some(off) {
                 curve.low = [ky.uneven(line[s].y - off[s]) for s in 0..TREND_STEPS]
                 curve.high = [ky.uneven(line[s].y + off[s]) for s in 0..TREND_STEPS]
             } else { m.bare.push(if color != "" { color.clone() } else { panel_name(b.grid, c.panel) }) }
@@ -263,4 +263,16 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
         fail Problems { list: [Problem { code: "too_few_rows", at: "layers[$i]", message: "a trend needs at least ${if stat is .Smooth { "four different places" } else { "three rows and two different places" }} on x", suggest: "use `line` instead" }] }
     }
     m
+}
+
+/// Invert the two-sided tail. Zero degrees of freedom selects the normal law.
+priv fn critical_value(free: u64, level: f64) -> f64 {
+    if level == 0.95 { return if free == 0 { Z_95 } else { t_95(free) } }
+    let (lo, hi) = (0.0f64, 10000.0f64)
+    for _ in 0..60 {
+        let mid = (lo + hi) / 2.0
+        let tail = if free == 0 { std.f64.erfc(mid / 2.0f64.sqrt()) } else { t_both_sides(mid, free.to_f64()) }
+        if tail > 1.0 - level { lo = mid } else { hi = mid }
+    }
+    (lo + hi) / 2.0
 }

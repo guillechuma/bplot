@@ -240,6 +240,7 @@ priv const STATS: str = """
   of the points, and the report lists five places on it.
   On a log axis the line is straight on the page. For one trend over all colors, give
   it a constant color: `{"geom": "trend", "set": {"color": "ink"}}`.
+- **Confidence** on a mean range or trend defaults to 0.95. Set `"confidence":0.9` on the layer for two-sided 90% intervals.
 - **Ranges** without `low` and `high` show a 95% confidence interval for the mean. For a
   group containing only zeros and ones they estimate the share. Each entry in `ranges` records its
   `method`, either `wilson` for a share or `student_t` for a mean. They say how sure the mean is, not how spread the rows are, so say

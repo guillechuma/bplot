@@ -779,13 +779,14 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         if !(spec.layers[i].geom is .Range) || !(spec.layers[i].stat is .Some(.Mean)) { continue }
         let u = b.layers[i]
         let ranges = art.marks[i].means
+        let percent = short((spec.layers[i].confidence ?? 0.95) * 100.0)
         let shares = for r in ranges { if r.method is .Some(.Wilson) { break true } } else { false }
         let means = for r in ranges { if r.method is .Some(.StudentT) { break true } } else { false }
         let method = if shares && means { "Wilson for groups containing only 0 and 1, Student's t for the others" } else if shares { "Wilson's method for a share" } else { "Student's t for a mean" }
         let caption = std.text.ascii_lower_str(spec.labels.caption)
         notes.push(Problem {
-            code: "range_of_mean", at: "layers[$i]", message: "95% confidence intervals ($method) describe uncertainty in the estimate."
-            suggest: if caption.contains("confidence interval") || caption.contains("95% ci") { "" } else { "identify the ${if is_shaded(b, spec, u) { "shaded areas" } else { "lines" }} as 95% confidence intervals in the caption" }
+            code: "range_of_mean", at: "layers[$i]", message: "$percent% confidence intervals ($method) describe uncertainty in the estimate."
+            suggest: if caption.contains("confidence interval") || caption.contains("$percent% ci") { "" } else { "identify the ${if is_shaded(b, spec, u) { "shaded areas" } else { "lines" }} as $percent% confidence intervals in the caption" }
         })
     }
     for i in 0..spec.layers.len() {
@@ -932,7 +933,7 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> 
     let layer = spec.layers[i].clone()
     let u = b.layers[i]
     let stat = layer.stat ?? .Identity
-    let out = LayerReport { geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.geom is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [], comparisons: [] }
+    let out = LayerReport { confidence: if layer.geom is .Trend || (layer.geom is .Range && stat is .Mean) { .Some(layer.confidence ?? 0.95) } else { .None }, geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.geom is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [], comparisons: [] }
     if layer.geom is .Bracket {
         out.comparisons = m.compared[0..std.num.min(m.compared.len(), MOST_VALUES)].to_vec()
         if m.compared.len() > MOST_VALUES { out.more = .Some(m.compared.len() - MOST_VALUES) }
