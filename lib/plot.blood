@@ -570,6 +570,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
 priv fn bin_label(w: Bins, kind: ScaleKind, c: Column) -> str {
     match kind {
         .Time => if w.width < DAY { "${duration_label(w.width)} wide" } else { "${value_label(w.width / DAY, .Number)} days wide" }
+        .Symlog => "${value_label(w.width, .Number)} wide in symlog coordinates"
         .Log => "ending at ${value_label(std.f64.pow(10.0, w.width), .Number)} times its start"
         .Linear | .Category => if c.meaning is .Duration { "${duration_label(w.width)} wide" } else { "${value_label(w.width, .Number)} wide" }
     }

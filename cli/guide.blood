@@ -243,6 +243,7 @@ priv const STATS: str = """
 - **Empirical cumulative distributions** use `"geom":"ecdf"` with x. Ties share the fraction at or below x per panel and group.
 - **Normal QQ plots** use `"geom":"qq"` with y. The horizontal axis uses standard normal quantiles at (rank − 0.5) / n.
 - **Ridgelines** use `"geom":"ridgeline"` with numeric x and categorical y. Each density has a flat baseline and shares the same height scale.
+- **Symlog** axes use `"type":"symlog"`. Values from −1 to 1 stay linear, then each decade adds one unit of distance. Fits use transformed coordinates.
 - **Step lines** use `"geom":"step"` to hold each value until the next x.
 - **Paired tests** use `"paired_by":"subject_id"` on a bracket. Each subject must occur once per group. The paired t-test uses within-subject differences.
 - **Effects** follow pair order. Welch reports `mean_difference` (first minus second), Mann–Whitney reports `rank_biserial` from −1 to 1.

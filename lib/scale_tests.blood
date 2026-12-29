@@ -116,3 +116,11 @@ test "single values are rounded sensibly" {
     assert between(0.0, 4_000_000.0, .Linear, .Number) == "0 1M 2M 3M 4M"
     assert between(0.0, 1_250_000.0, .Linear, .Number) == "0 250,000 500,000 750,000 1,000,000 1,250,000"
 }
+
+test "symlog has an invertible linear core and symmetric decades" {
+    let k = ScaleKind.Symlog
+    assert k.even(-100.0) == -3.0 && k.even(0.1) == 0.1
+    for v in [-10000.0f64, -1.0, 0.0, 0.1, 1.0, 2000.0] { assert (k.uneven(k.even(v)) - v).abs() < 0.000001 }
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point"}],"scales":{"y":{"type":"symlog"}}}"#, "x,y\n1,-100\n2,0\n3,100\n")?
+    assert p.report.rows.drawn == 3 && p.report.scales[1].kind is .Symlog
+}

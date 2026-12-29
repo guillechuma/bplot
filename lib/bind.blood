@@ -814,7 +814,7 @@ priv fn Binder.side(mut k: Binder, layers: Vec<Uses>, spec: Spec, is_x: bool) ->
     }
     let holds = holds?
     let kind: ScaleKind = axis.kind ?? match holds { .Names => .Category, .Numbers => .Linear, .Times => .Time }
-    let fits = match kind { .Linear | .Log => holds is .Numbers, .Time => holds is .Times, .Category => holds is .Names }
+    let fits = match kind { .Linear | .Log | .Symlog => holds is .Numbers, .Time => holds is .Times, .Category => holds is .Names }
     if !fits { k.add(Problem { code: "wrong_scale", at: "$at.type", message: "$first holds ${holds.name()}", suggest: if kind is .Category { "set its `fields` entry to `category`" } else { "leave out `type`" } }) }
     if kind is .Log && (bars || heights) {
         let some = for l in spec.layers { if l.geom is .Bar { break true } } else { false }
