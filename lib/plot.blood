@@ -56,6 +56,7 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
     // Special geometries reuse the channels and scale planning of a primitive.
     for i in 0..spec.layers.len() {
         match asked.layers[i].geom {
+            .Ridgeline => spec.layers[i].geom = .Density
             .Qq => {
                 let aes = spec.layers[i].aes.clone() ?? Aes {}
                 let sample = aes.y.clone() ?? spec.aes.y.clone() ?? fail one(Problem { code: "missing_key", at: "aes.y", message: "qq needs a sample column" })
@@ -554,6 +555,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
             .Step => {}
             .Ecdf => {}
             .Qq => {}
+            .Ridgeline => {}
             .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box | .Bracket => {}
             .Density => {
                 let on_bars = for l in spec.layers { if l.stat is .Some(.Bin) { break true } } else { false }
@@ -601,6 +603,7 @@ priv fn over_fills(layers: [Layer], i: u64) -> bool {
             .Step => {}
             .Ecdf => {}
             .Qq => {}
+            .Ridgeline => {}
             .Tile => return true
             .Bar | .Histogram | .Box | .Density | .Band => if !words { return true }
             .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range | .Bracket => {}

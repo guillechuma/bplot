@@ -4,6 +4,7 @@ namespace bplot
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
 pub enum Geom {
+    Ridgeline
     Qq
     Ecdf
     Step
@@ -289,6 +290,7 @@ pub fn Spec.files(spec: Spec) -> Vec<(str, str)> {
 /// The channels a geom can show.
 pub fn Geom.channels(g: Geom) -> Vec<str> {
     match g {
+        .Ridgeline => ["x", "y", "color"]
         .Qq => ["y", "color"]
         .Ecdf => ["x", "color", "group"]
         .Step => ["x", "y", "color", "group"]
@@ -304,6 +306,7 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
 
 pub fn Geom.settings(g: Geom) -> Vec<str> {
     match g {
+        .Ridgeline => ["color", "opacity"]
         .Qq => ["color", "size", "opacity", "shape"]
         .Ecdf => ["color", "size", "opacity", "dashed"]
         .Step => ["color", "size", "opacity", "dashed"]
@@ -321,6 +324,7 @@ pub fn Geom.settings(g: Geom) -> Vec<str> {
 
 pub fn Geom.stats(g: Geom) -> Vec<Stat> {
     match g {
+        .Ridgeline => [.Density]
         .Qq => [.Identity]
         .Ecdf => [.Identity]
         .Step => [.Identity, .Mean, .Median, .Sum]
@@ -337,6 +341,7 @@ pub fn Geom.stats(g: Geom) -> Vec<Stat> {
 
 pub fn Geom.positions(g: Geom) -> Vec<Position> {
     match g {
+        .Ridgeline => [.Identity]
         .Qq => [.Identity]
         .Ecdf => [.Identity]
         .Step => [.Identity]
@@ -879,7 +884,7 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         layer.bin_width = r.width(item, at, "bin_width")
         layer.bandwidth = r.width(item, at, "bandwidth")
         if layer.bandwidth is .Some(_) {
-            if !(geom is .Density) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bandwidth", message: "`bandwidth` is for `density`" }) }
+            if !(geom is .Density | .Ridgeline) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bandwidth", message: "`bandwidth` is for `density`" }) }
         }
         if item.get("pairs") is .Some(list) {
             layer.pairs = r.pairs(list, "$at.pairs")

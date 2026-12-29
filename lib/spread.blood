@@ -150,6 +150,9 @@ priv const VIOLIN: f64 = 0.4
 priv fn density_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {
     let layer = spec.layers[i].clone()
     let named = u.x is .Some(_) && u.y is .Some(_)
+    if u.special is .Some(.Ridgeline) && (!named || !u.flat) {
+        fail one(Problem { code: "wrong_meaning", at: "layers[$i]", message: "ridgelines require numeric x and categorical y" })
+    }
     // Without names, the only column runs along the curve.
     let (number, names): (u64, Option<u64>) = if named { if u.flat { (u.x ?? 0, u.y) } else { (u.y ?? 0, u.x) } } else { (u.x ?? u.y ?? 0, .None) }
     let kind = if u.x == .Some(number) { b.x.kind } else { b.y.kind }
@@ -192,8 +195,15 @@ priv fn density_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
         for c in mut m.curves {
             let at = c.low[0]
             let half: Vec<f64> = [VIOLIN * h / tallest for h in c.high]
-            c.low = [at - h for h in half]
-            c.high = [at + h for h in half]
+            if u.special is .Some(.Ridgeline) {
+                let base = at - 0.4
+                c.low = Vec.filled<f64>(half.len(), base)
+                c.high = [base + 0.8 * h / VIOLIN for h in half]
+                c.line = c.high.clone()
+            } else {
+                c.low = [at - h for h in half]
+                c.high = [at + h for h in half]
+            }
         }
     }
     m
