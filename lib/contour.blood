@@ -41,6 +41,7 @@ priv fn draw_contours(b: Bound, palette: Palette, m: Marks, f: Frame, layer: Lay
     let kind = palette.kind()
     let lo = kind.even(palette.lo)
     let step = (kind.even(palette.hi) - lo) / bands.to_f64()
+    let faces: Vec<Shape> = []
     for key in keys {
         let col = key % nx
         let row = (key / nx) % ny
@@ -52,17 +53,29 @@ priv fn draw_contours(b: Bound, palette: Palette, m: Marks, f: Frame, layer: Lay
         let e = grid.lookup(key + nx + 1) ?? continue
         let g = grid.lookup(key + nx) ?? continue
         let center = Vertex { x: (a.x + e.x) / 2.0, y: (a.y + e.y) / 2.0, z: (a.z + d.z + e.z + g.z) / 4.0 }
+        // Individually antialiased triangles can expose the paper along
+        // shared edges. Paint a backing only for complete opaque cells,
+        // before any of the interpolated band faces.
+        if (layer.filled ?? false) && opacity == 1.0 {
+            let band = ((kind.even(center.z) - lo) / step).floor().max(0.0).min(bands.to_f64() - 1.0)
+            let color = palette.of(kind.uneven(lo + step * (band + 0.5)))
+            shapes.push(.Rect { x: a.x.min(e.x) - 0.25, y: a.y.min(e.y) - 0.25, w: (a.x - e.x).abs() + 0.5, h: (a.y - e.y).abs() + 0.5, fill: color })
+        }
         for (u, v) in [(a, d), (d, e), (e, g), (g, a)] {
             let tri: Vec<Vertex> = [u, v, center]
+            let min_z = u.z.min(v.z).min(center.z)
+            let max_z = u.z.max(v.z).max(center.z)
             for k in 0..bands {
                 let z = kind.uneven(lo + step * k.to_f64())
                 if layer.filled ?? false {
+                    if k > 0 && max_z < z { break }
+                    if k + 1 < bands && min_z >= kind.uneven(lo + step * (k + 1).to_f64()) { continue }
                     let poly = if k == 0 { tri.clone() } else { clipped_band(tri, z, true) }
                     if k + 1 < bands { poly = clipped_band(poly, kind.uneven(lo + step * (k + 1).to_f64()), false) }
                     if poly.len() < 3 { continue }
                     let color = palette.of(kind.uneven(lo + step * (k.to_f64() + 0.5)))
-                    shapes.push(.Area { points: [(p.x, p.y) for p in poly], fill: faded(color, opacity) })
-                } else if k > 0 {
+                    faces.push(.Area { points: [(p.x, p.y) for p in poly], fill: faded(color, opacity) })
+                } else if k > 0 && z > min_z && z <= max_z {
                     let pts: Vec<(f64, f64)> = []
                     for j in 0..3 {
                         let p = tri[j]
@@ -76,4 +89,5 @@ priv fn draw_contours(b: Bound, palette: Palette, m: Marks, f: Frame, layer: Lay
             }
         }
     }
+    for face in move faces { shapes.push(move face) }
 }

@@ -72,5 +72,7 @@ test "contours interpolate a plane and support filled bands" {
         if s is .Path { points, width, .. } && width == 1.5 && points.len() == 2 && points[0].0 == points[1].0 { segments += 1 }
     }
     assert segments >= 2
+    let transparent = plot_of(spec.replace("false", "true").replace(r#""bands":2"#, r#""bands":2,"set":{"opacity":0.5}"#), rows)?
+    assert filled.scene.shapes.len() == transparent.scene.shapes.len() + 1
     assert (for s in filled.scene.shapes { if s is .Area { .. } { break true } } else { false })
 }
