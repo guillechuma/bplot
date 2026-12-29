@@ -242,6 +242,7 @@ priv const STATS: str = """
   it a constant color: `{"geom": "trend", "set": {"color": "ink"}}`.
 - **Paired tests** use `"paired_by":"subject_id"` on a bracket. Each subject must occur once per group. The paired t-test uses within-subject differences.
 - **Effects** follow pair order. Welch reports `mean_difference` (first minus second), Mann–Whitney reports `rank_biserial` from −1 to 1.
+- **Missing data** on a layer accepts `"missing":"error"` to refuse incomplete rows or `"drop"` to remove them. Identity lines default to `"gap"` for missing y.
 - **Weights** use `"weight":"w"` on sum, mean, median and mean range layers. Negative weights fail, missing and zero weights drop. Ranges approximate a t interval using reliability weights and Kish effective sample size.
 - **Bootstrap** mean ranges with `"bootstrap":2000`. Independent draws with replacement, fixed seed 1729, percentile endpoints. Use 100–100000 resamples and at most 100 million draws per group.
 - **Confidence** on a mean range or trend defaults to 0.95. Set `"confidence":0.9` on the layer for two-sided 90% intervals.

@@ -651,3 +651,13 @@ test "free panels are refused where they would change nothing" {
     assert codes("$of\"free_x\"}") == "wrong_facet" && codes("$of\"free_y\"}") == "" && codes("$of\"free\"}") == "" && codes("$of\"loose\"}") == "unknown_name"
     assert codes("$of\"free_y\"},\"scales\":{\"y\":{\"domain\":[-5,20]}}") == "wrong_facet"
 }
+
+test "incomplete rows can be dropped, refused or kept as gaps" {
+    let data = "x,y\n1,2\n2,\n3,4\n"
+    let s = r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"line","missing":"gap"}]}"#
+    let gap = plot_of(s, data)?
+    let drop = plot_of(s.replace("gap", "drop"), data)?
+    assert gap.scene.shapes.len() != drop.scene.shapes.len()
+    let why = try { let _ = plot_of(s.replace("gap", "error"), data)?; "" } catch { Problems { list } => list[0].code.clone() }
+    assert why == "missing_data"
+}

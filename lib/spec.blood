@@ -142,6 +142,7 @@ pub struct Settings {
 
 @derive(Eq, Show, std.Json)
 pub struct Layer {
+    @std.Json(omit_empty) pub missing: Option<MissingPolicy> = .None
     @std.Json(omit_empty) pub weight: Option<str> = .None
     @std.Json(omit_empty) pub bootstrap: Option<u64> = .None
     @std.Json(omit_empty) pub paired_by: Option<str> = .None
@@ -830,6 +831,7 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         // Without a known geom, what goes with it can't be checked.
         let geom = r.choice<Geom>(item, at, "geom") ?? continue
         let layer = Layer.new(geom)
+        layer.missing = r.choice<MissingPolicy>(item, at, "missing")
         layer.weight = r.text(item, at, "weight")
         layer.bootstrap = r.whole(item, at, "bootstrap", 100000)
         if layer.bootstrap is .Some(n) && n < 100 { r.problems.push(Problem { code: "out_of_range", at: "$at.bootstrap", message: "use at least 100 resamples" }) }
@@ -1185,3 +1187,7 @@ fn with_height(spec: Spec, h: f64) -> std.json.Value {
     for text in [across.clone(), length_like(across, mm)] { items.push(.Str { value: text.clone() }) }
     .List { items: move items }
 }
+
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum MissingPolicy { Drop, Error, Gap }

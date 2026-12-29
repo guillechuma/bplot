@@ -57,6 +57,14 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
     check_constants(spec, b)?
     let usable: Vec<UsableRows> = [usable_rows(b, i, spec.layers[i], read) for i in 0..spec.layers.len()]
     for i in 0..usable.len() {
+        if spec.layers[i].missing is .Some(.Gap) && !(spec.layers[i].geom is .Line && spec.layers[i].stat is .Some(.Identity)) {
+            fail one(Problem { code: "not_for_geom", at: "layers[$i].missing", message: "gap requires an identity line" })
+        }
+        if spec.layers[i].missing is .Some(.Error) {
+            for d in usable[i].dropped {
+                if d.why.starts_with("missing") { fail one(Problem { code: "missing_data", at: "layers[$i].missing", message: "${d.count} missing or unreadable values in `${d.column}`" }) }
+            }
+        }
         if usable[i].drawn.len() > 0 || usable[i].dropped.len() == 0 { continue }
         fail Problems { list: [Problem {
             code: "nothing_to_draw", at: "layers[$i]", message: "none of the $read rows can be drawn: ${reasons(usable[i].dropped)}"
@@ -213,10 +221,15 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
         if why == "" { if u.color is .Some(c) { if !b.columns[c].meaning.is_names() && b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
         // A color without a name is gray, and has an entry in the legend. A shape has nothing like it.
         if why == "" { if u.shape is .Some(c) { if u.shape != u.color && b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
+        if why == "" && layer.missing is .Some(.Drop) | .Some(.Error) {
+            for item in [u.group, u.color, u.label] {
+                if item is .Some(j) && b.columns[j].values[row].is_nan() { why = "missing"; column = b.columns[j].name.clone(); break }
+            }
+        }
         // An empty label is how a layer leaves out words on purpose. Bars still have to know the row.
         if why == "" { if u.label is .Some(c) { if b.columns[c].values[row].is_nan() && !computed { continue } } }
         // A missing y leaves a gap in a line, so the line has to know about it.
-        if why == "" || (line && layer.stat is .Some(.Identity) && b.grid.of(row) < b.grid.count && !b.columns[u.x ?? 0].values[row].is_nan() && why.starts_with("missing")) { drawn.push(row) }
+        if why == "" || (line && !(layer.missing is .Some(.Drop)) && layer.stat is .Some(.Identity) && b.grid.of(row) < b.grid.count && !b.columns[u.x ?? 0].values[row].is_nan() && why.starts_with("missing")) { drawn.push(row) }
         if why == "" { continue }
         let at: u64 = 0
         while at < out.len() && (out[at].why != why || out[at].column != column) { at += 1 }
