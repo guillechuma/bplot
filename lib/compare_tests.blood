@@ -140,3 +140,10 @@ test "brackets that can't work say why" {
     let tight = trial("$box,{\"geom\":\"bracket\"}", ",\"scales\":{\"y\":{\"domain\":[0,28]}}")?
     assert [w.clone() for w in tight.report.warnings if w.code == "hidden_brackets"].len() == 1 && drawn_brackets(tight).len() < 3
 }
+
+test "effects follow requested comparison direction and method" {
+    let a = trial(r#"{"geom":"box"},{"geom":"bracket","pairs":[["high","none"]]}"#)?
+    let b = trial(r#"{"geom":"box"},{"geom":"bracket","stat":"mann_whitney","pairs":[["none","high"]]}"#)?
+    assert is_close(a.report.layers[1].comparisons[0].mean_difference ?? 0.0, 20.06)
+    assert b.report.layers[1].comparisons[0].rank_biserial == .Some(-1.0)
+}

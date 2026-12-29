@@ -279,6 +279,9 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
                     let outcome = if layer.stat is .Some(.MannWhitney) { mann_whitney(x, y) } else { welch(x, y) }
                     if outcome is .Some(o) {
                         found.middles = [o.middles.0, o.middles.1]
+                        if layer.stat is .Some(.MannWhitney) {
+                            found.rank_biserial = .Some(2.0 * o.statistic / (x.len().to_f64() * y.len().to_f64()) - 1.0)
+                        } else { found.mean_difference = .Some(o.middles.0 - o.middles.1) }
                         found.statistic = .Some(o.statistic)
                         found.df = o.df
                         found.alone = .Some(o.p)

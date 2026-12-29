@@ -104,6 +104,9 @@ pub struct MeanRange {
 /// Two groups that a bracket compares.
 @derive(Eq, Show, std.Json)
 pub struct Comparison {
+    /// Signed A minus B effects. Rank biserial gives half credit for ties.
+    @std.Json(omit_empty) pub mean_difference: Option<f64> = .None
+    @std.Json(omit_empty) pub rank_biserial: Option<f64> = .None
     @std.Json(omit_empty) pub panel: str = ""
     /// The name where two colors are compared.
     @std.Json(omit_empty) pub at: str = ""
