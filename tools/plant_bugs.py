@@ -1,0 +1,107 @@
+"""Plant one bug at a time in a copy of the repository, and check that a test of the library fails for each.
+
+A bug that no test notices is a hole in the tests. So is a bug whose line is gone: move it to where the rule lives
+now. The gallery's pictures don't count, because tools/update_examples.sh would draw them again with the bug.
+Run from anywhere: python3 tools/plant_bugs.py [-k PART_OF_A_NAME] [--jobs N]
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# What goes wrong, the file, whose tests should notice first, the code as it is, and the code with the bug.
+# The code has to be there exactly once.
+BUGS = [
+    # Nothing silent
+    ("dropped rows aren't counted", "lib/plot.blood", "plot", "        out[at].count += 1\n", ""),
+    ("dropped rows give no warning", "lib/plot.blood", "plot", "    if rows.dropped.len() > 0 {\n        let why", "    if false {\n        let why"),
+    ("unknown keys are ignored", "lib/spec.blood", "plot", "        if !known.contains(key) {\n            r.problems.push(Problem { code: \"unknown_key\"", "        if false {\n            r.problems.push(Problem { code: \"unknown_key\""),
+    ("lost letters give no warning", "lib/table.blood", "table", "    if table.not_utf8() is .Some(p) { table.notes.push(p) }\n", ""),
+    # Refuse rather than fake
+    ("several rows for one bar are drawn over each other", "lib/marks.blood", "plot", "            if c.values.len() > 1 {\n                let name", "            if false {\n                let name"),
+    ("shares of negative values are drawn", "lib/marks.blood", "plot", "if position is .Fill && m.value[k] < 0.0 {", "if false {"),
+    # Bars and tiles
+    ("bars don't start at zero", "lib/marks.blood", "plot", "        m.from.push(0.0)\n        m.to.push(m.value[k])", "        m.from.push(m.value[k] / 2.0)\n        m.to.push(m.value[k])"),
+    ("stacked parts overlap", "lib/marks.blood", "plot", "                up += v\n                m.to[k] = up", "                m.to[k] = up + v"),
+    # Statistics
+    ("the interval of a mean has a degree of freedom too many", "lib/ranges.blood", "ranges", "t_95(values.len() - 1)", "t_95(values.len())"),
+    ("the interval of a share is off center", "lib/ranges.blood", "ranges", "(mean + zz / (2.0 * n))", "(mean + zz / n)"),
+    ("quartiles are between other values", "lib/spread.blood", "spread", "let at = p * (sorted.len() - 1).to_f64()", "let at = p * sorted.len().to_f64()"),
+    ("whiskers reach too far", "lib/spread.blood", "spread", "let reach = 1.5 * (q3 - q1)", "let reach = 2.0 * (q3 - q1)"),
+    ("densities are too smooth", "lib/spread.blood", "spread", "0.9 * width * std.f64.pow(n, -0.2)", "1.06 * width * std.f64.pow(n, -0.2)"),
+    ("p-values aren't corrected for the number of comparisons", "lib/compare.blood", "compare", "(ps[order[k]] * (ps.len() - k).to_f64())", "(ps[order[k]])"),
+    ("ties don't count in Mann-Whitney", "lib/compare.blood", "compare", "        ties += same * same * same - same\n", ""),
+    ("rounding a p-value moves it across 0.05", "lib/compare.blood", "compare", "    while p < 0.05 && (std", "    while false && (std"),
+    # Rounding, which went wrong several times
+    ("a large offset hides the difference of two means", "lib/compare.blood", "regression", "let origin = if hi - lo < lo.abs().min(hi.abs()) { lo } else { 0.0 }", "let origin: f64 = 0.0"),
+    ("fits lose small residuals", "lib/trend.blood", "trend", "        let residual = (ys[i] - y) - slope * (xs[i] - x)\n        left += residual * residual\n    }", "    }\n    left = (syy - slope * sxy).max(0.0)"),
+    ("a flat line has an r2", "lib/trend.blood", "trend", "if syy > 0.0 { .Some((1.0 - left / syy).max(0.0)) } else { .None }", "if syy > 0.0 { .Some((1.0 - left / syy).max(0.0)) } else { .Some(0.0) }"),
+]
+
+IGNORED = shutil.ignore_patterns(".git", ".blood", "target", "gallery", "__pycache__")
+
+
+def tests(folder, jobs, *flags):
+    """Runs the tests of a copy. Returns how many ran, which failed, and all output."""
+    result = subprocess.run(["blood", "test", *flags], cwd=folder, capture_output=True, text=True,
+                            env={**os.environ, "BLOOD_JOBS": str(jobs)}, timeout=900)
+    output = result.stdout + result.stderr
+    # Code that doesn't compile fails without this line, which is no proof that a test noticed anything.
+    counts = re.search(r"picked=(\d+) .*?failed=(\d+)", output)
+    if not counts:
+        return 0, 0, output
+    return int(counts[1]), int(counts[2]), output
+
+
+def plant(bug, jobs):
+    name, file, near, code, broken = bug
+    text = (ROOT / file).read_text()
+    if text.count(code) != 1:
+        return name, "STALE", f"the code to break is {text.count(code)} times in {file}"
+    with tempfile.TemporaryDirectory(prefix="bplot-bug-") as folder:
+        copy = Path(folder) / "bplot"
+        shutil.copytree(ROOT, copy, ignore=IGNORED)
+        (copy / file).write_text(text.replace(code, broken))
+        # One file of tests is quick and mostly notices. Only all of the library's can say that none does.
+        for target in [f"lib/{near}_tests.blood", "lib"]:
+            picked, failed, output = tests(copy, jobs, "--fail-fast", target)
+            if picked == 0 or failed:
+                break
+    if picked == 0:
+        return name, "BROKEN", "no test ran:\n" + output[-1500:]
+    if failed == 0:
+        return name, "MISSED", f"all {picked} tests of the library pass with this bug in {file}"
+    return name, "caught", "" if target != "lib" else f"But not by lib/{near}_tests.blood, which makes this slower"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("-k", default="", metavar="TEXT", help="only bugs with this in their name")
+    parser.add_argument("--jobs", type=int, default=4, help="how many bugs to try at the same time")
+    args = parser.parse_args()
+    bugs = [bug for bug in BUGS if args.k in bug[0]]
+    if not bugs:
+        parser.error(f"no bug has `{args.k}` in its name")
+    workers = max(1, (os.cpu_count() or 2) // (args.jobs + 1))
+    # Tests that fail anyway would catch every bug.
+    picked, failed, output = tests(ROOT, workers, "lib")
+    if picked == 0 or failed:
+        sys.exit("the tests have to pass before planting bugs:\n" + output[-3000:])
+    bad = 0
+    with ThreadPoolExecutor(args.jobs) as pool:
+        for name, verdict, why in pool.map(lambda bug: plant(bug, workers), bugs):
+            bad += verdict != "caught"
+            print(f"{verdict}: {name}" + (f". {why}" if why else ""), flush=True)
+    print(f"{len(bugs) - bad} of {len(bugs)} planted bugs caught")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

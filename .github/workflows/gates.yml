@@ -1,0 +1,48 @@
+name: gates
+
+# Two things that passing tests don't show: that the tests notice bugs, and that bplot didn't get slower.
+on:
+  push:
+    paths: ["lib/**", "cli/**", "tools/plant_bugs.py", "tools/bench.py", "**/package.blood", "package.lock", "workspace.blood", ".github/workflows/gates.yml", ".github/actions/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  planted-bugs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: blood pkg fetch
+      - run: python3 tools/plant_bugs.py --jobs 2
+  speed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/blood
+      - run: sudo apt-get update && sudo apt-get install -y lld
+      # Both programs are built here, because times of different machines can't be compared.
+      - name: Build this commit and the one before the push
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A new branch, a forced push and a run by hand have no commit before them that is still here.
+          git cat-file -e "$BEFORE^{commit}" 2> /dev/null || BEFORE=$(git rev-parse HEAD^)
+          git worktree add --detach "$RUNNER_TEMP/before" "$BEFORE"
+          for folder in "$RUNNER_TEMP/before" .; do
+            (cd "$folder" && blood pkg fetch && blood build --release --lto thin bplot_cli.main -o target/bplot)
+          done
+      - run: python3 tools/bench.py "$RUNNER_TEMP/before/target/bplot" target/bplot

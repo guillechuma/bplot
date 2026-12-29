@@ -22,6 +22,14 @@ test "bad files say what is wrong" {
     assert code_of("a,b\n\"1,2\n") == "unreadable_data"
 }
 
+test "letters that are lost are reported with their columns" {
+    // "año,n" and "é,1" as Excel's plain CSV writes them, in Windows-1252.
+    let bytes: Vec<u8> = [0x61, 0xF1, 0x6F, 0x2C, 0x6E, 0x0A, 0xE9, 0x2C, 0x31, 0x0A]
+    let notes = Table.parse(move bytes)?.notes
+    assert notes.len() == 1 && notes[0].code == "not_utf8" && notes[0].suggest.contains("iconv")
+    assert table_of("año,n\né,1\n")?.notes.len() == 0
+}
+
 priv fn column_of(name: str, cells: Vec<str>) -> Column fails { Problem } {
     table_of("$name,x\n${std.text.join(["$c,0" for c in cells], "\n")}\n")?.column(0, Field.new(.None))
 }

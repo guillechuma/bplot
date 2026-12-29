@@ -24,6 +24,12 @@ test "a box reports its quarters, whiskers and outliers" {
     assert all == 7
 }
 
+test "whiskers reach the last value within 1.5 box lengths" {
+    // The quarters are 2.25 and 4.75 whatever the highest value is, so the reach ends at exactly 8.5.
+    let ends = [plot_of(r#"{"data":"d","aes":{"x":"k","y":"v"},"layers":[{"geom":"box"}]}"#, "k,v\na,1\na,2\na,3\na,4\na,5\na,$top\n")?.report.layers[0].spreads[0].high for top in ["8.4", "8.5", "8.6"]]
+    assert ends == [8.4, 8.5, 5.0]
+}
+
 test "text after boxes names the medians without starting at zero" {
     let p = spread_plot(r#""aes":{"x":"who","y":"v"},"layers":[{"geom":"box"},{"geom":"text"}]"#)?
     let words: Vec<str> = []
@@ -72,6 +78,12 @@ test "a density has an area of 1 and matches its definition" (seed: u64, mut ran
     assert from_zero[0] >= 0.0
     let area = (sum_of(folded) - (folded[0] + folded[folded.len() - 1]) / 2.0) * (from_zero[1] - from_zero[0])
     assert (area - 1.0).abs() < 0.02
+}
+
+// R gives these numbers: bw.nrd0(c(1, 2, 3, 4, 5)) and bw.nrd0(c(0, 0, 0, 0, 10)).
+test "the bandwidth is the one of R" {
+    assert (bandwidth_for([1.0, 2.0, 3.0, 4.0, 5.0]) - 0.9735846228506357).abs() < 1.0e-12
+    assert (bandwidth_for([0.0, 0.0, 0.0, 0.0, 10.0]) - 2.917181874046973).abs() < 1.0e-12
 }
 
 test "a curve over a histogram has the height of its bars" {
