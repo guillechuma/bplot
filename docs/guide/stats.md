@@ -25,14 +25,28 @@
   without it Silverman's rule decides, as in R. The ends reach a little past the smallest and largest value. Without a
   histogram, every curve or violin has the same area, so its size doesn't say how many rows a group has.
 - **Trends** are fitted separately for each color. The report's `fits` has the slope, `slope_range`
-  (95% confidence), `intercept` and `r2`. When all the y values are the same, `r2` is undefined and left out.
+  (95% confidence by default), `intercept` and `r2`. When all the y values are the same, `r2` is undefined and left out.
   A smooth trend is loess, fitted around each place to the nearest 75%
   of the points, and the report lists five places on it.
   On a log axis the line is straight on the page. For one trend over all colors, give
   it a constant color: `{"geom": "trend", "set": {"color": "ink"}}`.
-- **Ranges** without `low` and `high` show a 95% confidence interval for the mean. For a
+- **Empirical cumulative distributions** use `"geom":"ecdf"` with x. Ties share the fraction at or below x per panel and group.
+- **Normal QQ plots** use `"geom":"qq"` with y. The horizontal axis uses standard normal quantiles at (rank − 0.5) / n.
+- **Ridgelines** use `"geom":"ridgeline"` with numeric x and categorical y. Each density has a flat baseline and shares the same height scale.
+- **Panel aspect** is width divided by height. Set `"aspect":1` on a plot for square panels. The page size stays fixed.
+- **Symlog** axes use `"type":"symlog"`. Values from −1 to 1 stay linear, then each decade adds one unit of distance. Fits use transformed coordinates.
+- **Hexagonal bins** use `"geom":"hexbin"` on numeric x and y. Choose grid resolution with `bins`. Cells count rows or summarize a color column with mean, median or sum.
+- **Contours** use `"geom":"contour"` with x and y grid coordinates and numeric color for height. Set `bands` (default 8) and `"filled":true` for shaded bands. Missing grid corners leave holes.
+- **Step lines** use `"geom":"step"` to hold each value until the next x.
+- **Paired tests** use `"paired_by":"subject_id"` on a bracket. Each subject must occur once per group. The paired t-test uses within-subject differences.
+- **Effects** follow pair order. Welch reports `mean_difference` (first minus second), Mann–Whitney reports `rank_biserial` from −1 to 1.
+- **Missing data** on a layer accepts `"missing":"error"` to refuse incomplete rows or `"drop"` to remove them. Identity lines default to `"gap"` for missing y.
+- **Weights** use `"weight":"w"` on sum, mean, median and mean range layers. Negative weights fail, missing and zero weights drop. Ranges approximate a t interval using reliability weights and Kish effective sample size.
+- **Bootstrap** mean ranges with `"bootstrap":2000`. Independent draws with replacement, fixed seed 1729, percentile endpoints. Use 100–100000 resamples and at most 100 million draws per group.
+- **Confidence** on a mean range or trend defaults to 0.95. Set `"confidence":0.9` on the layer for two-sided 90% intervals.
+- **Ranges** without `low` and `high` default to a 95% confidence interval for the mean. For a
   group containing only zeros and ones they estimate the share. Each entry in `ranges` records its
-  `method`, either `wilson` for a share or `student_t` for a mean. They say how sure the mean is, not how spread the rows are, so say
+  `method`, one of `wilson`, `student_t`, `bootstrap` or `weighted_t`. They say how sure the mean is, not how spread the rows are, so say
   what they are in a caption. The report's `ranges` has the numbers. With `color`, ranges and the points or bars
   they belong to go side by side.
 - **Brackets** compare the rows of two groups with Welch's t-test, or `"stat": "mann_whitney"` for values with
@@ -40,9 +54,9 @@
   colors go side by side, they are compared at each name. The p-values are corrected with Holm's method for every
   comparison in the layer, so ask only for those you need. Say the test in a caption. The report's `comparisons`
   has the numbers, with `alone` for p before the correction. `"set": {"stars": true}` shows stars instead.
-  Rows have to be separate subjects. The warning `paired_rows` says when a column such as `patient` has the same
-  values in both groups. It can't see columns that `query` leaves out. For repeated measurements or any other
-  test, supply your own result through `set.label` with `pairs`, in one layer for each result.
+  Welch and Mann–Whitney assume independent groups. For repeated measurements, use `paired_by`
+  with one row per subject per group. The `paired_rows` warning helps detect unintentional pairing
+  in columns retained by the query. To show a result computed elsewhere, use `set.label` with `pairs`.
 - **Durations** such as `5:30` or `1:06:28` are read as they are, and `set`, `domain` and `ticks` take them too.
   For seconds, for example from a `query`, use `"fields": {"time": "duration"}`. `bin_width` and the
   numbers in the report are in seconds.

@@ -13,6 +13,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - **`layers`**: What to draw, bottom first
 - `fields`: What columns mean, when the guess is wrong. A meaning, or an object
 - `scales`: Changes to the axes, colors and shapes
+- `aspect`: Panel width divided by panel height
 - `facet`: Repeat the plot for each value of a column
 - `labels`: Titles. Axis titles come from column names if left out
 - `legend`: Where the legend goes. One of `right`, `bottom`, `top`, `none`
@@ -43,6 +44,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - **`layers`**: What to draw, bottom first
 - `fields`: What columns mean, on top of the figure's
 - `scales`: Changes to the axes, colors and shapes
+- `aspect`: Panel width divided by panel height
 - `facet`: Repeat the plot for each value of a column
 - `labels`: The plot's own titles
 - `legend`: A legend for this plot alone, or `none`. One of `right`, `bottom`, `top`, `none`
@@ -72,13 +74,20 @@ Keys in **bold** are required. Anything not listed here is an error.
 
 ## Each of `layers`
 
-- **`geom`**: The kind of mark. One of `point`, `line`, `bar`, `histogram`, `rule`, `text`, `tile`, `bracket`, `dash`, `band`, `box`, `density`, `trend`, `range`
+- **`geom`**: The kind of mark. One of `contour`, `hexbin`, `ridgeline`, `qq`, `ecdf`, `step`, `point`, `line`, `bar`, `histogram`, `rule`, `text`, `tile`, `bracket`, `dash`, `band`, `box`, `density`, `trend`, `range`
 - `aes`: Columns for this layer only, on top of the plot's `aes`
 - `set`: Constants for this layer
-- `stat`: What to work out before drawing. One of `identity`, `count`, `sum`, `mean`, `median`, `bin`, `quartiles`, `density`, `linear`, `smooth`, `welch`, `mann_whitney`
+- `stat`: What to work out before drawing. One of `identity`, `count`, `sum`, `mean`, `median`, `bin`, `quartiles`, `density`, `linear`, `smooth`, `welch`, `mann_whitney`, `paired_t`
 - `position`: What to do with marks in the same place. One of `identity`, `jitter`, `stack`, `dodge`, `fill`
 - `bins`: How many equal bins, for a histogram. A value on an edge is in the bin that starts there. For a `tile`, the most bins along each axis of numbers or dates
 - `bin_width`: Width of each bin instead, in the column's units: days for dates, seconds for durations
+- `confidence`: Two-sided confidence level for mean ranges and trends, default 0.95
+- `paired_by`: Subject identifier for a paired t-test on a bracket
+- `bootstrap`: Number of deterministic percentile bootstrap resamples for a mean range (at least 100)
+- `weight`: Nonnegative weights for a sum, mean, median or mean range
+- `missing`: Use drop to remove incomplete rows, error to refuse them or gap for breaks in lines. One of `drop`, `error`, `gap`
+- `bands`: Number of color bands divided by contour lines, from 2 to 100
+- `filled`: Fill the bands between contour levels
 - `bandwidth`: How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail
 - `pairs`: Which groups each `bracket` compares: `[["Control", "Drug A"], ["Control", "Drug B"]]`. All pairs if left out, for up to 4 groups
 
@@ -113,11 +122,12 @@ Keys in **bold** are required. Anything not listed here is an error.
 
 ## `scales.x` and `scales.y`
 
-- `type`: Follows from the column if left out. The usual reason to set it is `log`. One of `linear`, `log`, `time`, `category`
+- `type`: Follows from the column if left out. The usual reason to set it is `log`. One of `linear`, `symlog`, `log`, `time`, `category`
 - `domain`: The two ends, smaller first. Dates are text: `["2024-01-01", "2024-12-31"]`
 - `reverse`: Swap the two ends
 - `sort`: Order names by their value on the other axis: what a layer shows for each, such as the total of a bar or the median of a `box`. One of `ascending`, `descending`
 - `ticks`: Where the labels go, such as `[0, 2, 4, 8]` or `["2024-01-01", "2024-07-01"]`. Round numbers if left out, and none with `[]`
+- `secondary_unit`: Equivalent top or right axis in another unit
 - `signs`: `false` hides minus and plus signs, for plots with two sides such as a population pyramid
 
 ## `scales.color`
@@ -176,6 +186,12 @@ Keys in **bold** are required. Anything not listed here is an error.
 | `density` | `x`, `y`, `color` | `color`, `opacity` | `density` | `identity` |
 | `trend` | `x`, `y`, `color`, `group` | `color`, `size`, `opacity`, `dashed` | `linear`, `smooth` | `identity` |
 | `range` | `x`, `y`, `color`, `low`, `high` | `color`, `size`, `opacity` | `identity`, `mean` | `identity`, `dodge` |
-| `bracket` | `x`, `y`, `color` | `color`, `size`, `opacity`, `label`, `stars` | `welch`, `mann_whitney`, `identity` | `identity` |
+| `bracket` | `x`, `y`, `color` | `color`, `size`, `opacity`, `label`, `stars` | `welch`, `mann_whitney`, `paired_t`, `identity` | `identity` |
+| `step` | `x`, `y`, `color`, `group` | `color`, `size`, `opacity`, `dashed` | `identity`, `mean`, `median`, `sum` | `identity` |
+| `ecdf` | `x`, `color`, `group` | `color`, `size`, `opacity`, `dashed` | `identity` | `identity` |
+| `qq` | `y`, `color` | `color`, `size`, `opacity`, `shape` | `identity` | `identity` |
+| `ridgeline` | `x`, `y`, `color` | `color`, `opacity` | `density` | `identity` |
+| `hexbin` | `x`, `y`, `color` | `opacity` | `count`, `mean`, `median`, `sum` | `identity` |
+| `contour` | `x`, `y`, `color` | `opacity` | `identity` | `identity` |
 
 `histogram` takes the same `aes`, `set` and `position` as `bar`, plus `bins` or `bin_width`.

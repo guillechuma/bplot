@@ -4,8 +4,14 @@
 
 | To show | Use |
 |---|---|
+| Changes that hold until the next observation | `step` with x and y |
+| Cumulative probability | `ecdf` with x and optional color |
+| Normal quantiles against observations | `qq` with y |
+| Densities stacked by category | `ridgeline` with numeric x and categorical y |
+| Dense clouds of points | `hexbin` with x, y and optional numeric color |
+| Interpolated levels on a grid | `contour` with x, y and numeric color. Set `filled` for bands |
 | How two numbers relate | `point` |
-| The trend in points | `trend` after `point`. It is straight, or bends with `"stat": "smooth"`. Both have a 95% band |
+| The trend in points | `trend` after `point`. It is straight, or bends with `"stat": "smooth"`. Both default to a 95% band |
 | Change over time or in order | `line` |
 | The name of each line at its end, instead of a legend | `text` after `line`, with nothing else. With a `stat`, it writes values instead |
 | An amount for each name | `bar`, with long names on `y` |

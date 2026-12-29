@@ -8,6 +8,7 @@ The guide is part of the program, so `bplot guide` always matches the version yo
 |---|---|---|
 | [Start here](guide/quick.md) | From a data file to a plot, and writing a spec by hand | `bplot guide quick` |
 | [Charts](guide/charts.md) | Which geometry shows what | `bplot guide charts` |
+| [Units](guide/units.md) | Measurements, conversions and secondary axes | `bplot guide units` |
 | [Stats](guide/stats.md) | Sums, means, trends, intervals and p-values | `bplot guide stats` |
 | [Style](guide/style.md) | Labels, scales, order, shapes, number formats and paper sizes | `bplot guide style` |
 | [Themes](guide/themes.md) | Backgrounds, color palettes and theme files | `bplot guide themes` |

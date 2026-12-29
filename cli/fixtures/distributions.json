@@ -1,0 +1,10 @@
+{
+  "data":"../../examples/coffee.csv",
+  "plots":[
+    {"aes":{"x":"cupping_score","color":"process"},"layers":[{"geom":"ecdf"}]},
+    {"aes":{"y":"cupping_score"},"layers":[{"geom":"qq"}]},
+    {"aes":{"x":"cupping_score","y":"process","color":"process"},"layers":[{"geom":"ridgeline"}],"legend":"none"},
+    {"aes":{"x":"altitude_m","y":"cupping_score"},"layers":[{"geom":"hexbin","bins":9}],"scales":{"x":{"secondary_unit":"km"}}}
+  ],
+  "layout":["ab","cd"],"size":[850,620]
+}

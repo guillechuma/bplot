@@ -26,3 +26,16 @@ Use `bplot guide units` for supported symbols. Check inferred units with
 `describe`, declare the source in `fields.<column>.unit` and request conversion
 in `display_unit`. For example, `--y-unit ms --y-display-unit s` converts
 milliseconds to seconds. Set limits and reference marks in the display unit.
+
+## Choosing a scientific chart
+
+- Use `ecdf` with x for cumulative probabilities, `qq` with y for normal quantiles,
+  `ridgeline` for numeric x by category y and `step` for values held between observations.
+- Use `hexbin` for dense point clouds. Use `contour` with x, y and numeric color
+  for a sampled grid. Set `filled` to shade bands.
+- Use `paired_by` with a subject ID for repeated measurements. Check the returned
+  differences, degrees of freedom and adjusted p-values. State the method in the caption.
+- A mean range accepts `confidence` and either `bootstrap` or `weight`. Use
+  `missing: "error"` on a layer when missing values must stop the analysis.
+- For signed orders of magnitude choose `symlog`. Use `secondary_unit` on a scale
+  for an equivalent measurement. Plot-level `aspect` is panel width divided by height.

@@ -29,6 +29,10 @@ for recipe in cli("guide", "recipes", "--json"):
     charts.validate(json.loads(Path(file).read_text()))
     charts.validate(cli("check", file, "--resolved"))
 
+for path in ["cli/fixtures/distributions.json"]:
+    charts.validate(json.loads(Path(path).read_text()))
+    charts.validate(cli("check", path, "--resolved"))
+
 selections = 0
 choices = 0
 
