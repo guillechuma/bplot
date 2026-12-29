@@ -241,6 +241,8 @@ pub struct Description {
     pub columns: Vec<ColumnReport>
     /// How numbers or dates were read, when they are written in more than one way.
     @std.Json(omit_empty) pub notes: Vec<Problem>
+    /// Caveats from the query that produced these rows.
+    @std.Json(omit_empty) pub warnings: Vec<Problem> = []
     /// The first rows, when asked for.
     @std.Json(omit_empty) pub first: Vec<Map<str, Option<str>>>
 }

@@ -65,12 +65,13 @@ pub fn Spec.place_in(figure: Spec, i: u64, at: str) -> str {
 
 /// Draws a figure. `inputs` has what each of its `plots` is drawn from, and `facts` the answers to its own.
 /// With `room`, a figure that is larger is laid out again to fit in it. With `hover`, the scene has [[Scene.hints]].
-pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = [], room: Option<Room> = .None, hover: bool = false) -> Plot fails { Problems } {
+/// When several plots use exactly the same input, `by_plot` maps each plot to an index in `inputs`.
+pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = [], room: Option<Room> = .None, hover: bool = false, by_plot: Vec<u64> = []) -> Plot fails { Problems } {
     let figure = asked.clone()
     let (labels, about_facts) = filled(asked, facts)?
     figure.labels = labels
     if figure.legend is .None { figure.legend = .Some(if is_narrow(asked) { .Bottom } else { .Right }) }
-    let parts = ready_parts(figure, move inputs)?
+    let parts = ready_parts(figure, move inputs, by_plot)?
     share_colors(mut parts)
     share_shapes(mut parts)
     let common = common_legend(asked, parts)
@@ -131,29 +132,28 @@ pub fn draw_figure(asked: Spec, move inputs: Vec<Input>, facts: Vec<Fact> = [], 
 }
 
 /// Every plot with its marks and axes. Fails with the problems of all plots together.
-priv fn ready_parts(asked: Spec, move inputs: Vec<Input>) -> Vec<Ready> fails { Problems } {
+priv fn ready_parts(asked: Spec, move inputs: Vec<Input>, by_plot: Vec<u64> = []) -> Vec<Ready> fails { Problems } {
     let problems: Vec<Problem> = []
     if asked.theme_file() is .Some(file) { problems.push(Problem { code: "theme_not_read", at: "theme", message: "the theme file `$file` wasn't read" }) }
-    if inputs.len() != asked.plots.len() { problems.push(Problem { code: "inputs_missing", at: "plots", message: "there are ${asked.plots.len()} plots and ${inputs.len()} tables for them" }) }
+    let index = if by_plot.is_empty() { [i for i in 0..inputs.len()] } else { by_plot.clone() }
+    if index.len() != asked.plots.len() || (for j in index { if j >= inputs.len() { break true } } else { false }) { problems.push(Problem { code: "inputs_missing", at: "plots", message: "there are ${asked.plots.len()} plots and ${inputs.len()} tables for them" }) }
     if problems.len() > 0 { fail Problems { list: problems } }
     // A figure's `fields` can be about columns that only some plots have.
     for name in asked.fields.keys() {
-        if for input in inputs { if input.table.find(name) is .Some(_) { break false } } else { true } {
+        if for j in index { if inputs[j].table.find(name) is .Some(_) { break false } } else { true } {
             let all: Vec<str> = []
-            for input in inputs { for n in input.table.names { if !all.contains(n) { all.push(n.clone()) } } }
+            for j in index { for n in inputs[j].table.names { if !all.contains(n) { all.push(n.clone()) } } }
             problems.push(Problem { code: "unknown_column", at: "fields.$name", message: "no plot has a column `$name`. The columns are ${listed(all)}", suggest: closest(name, all) })
         }
     }
     let parts: Vec<Ready> = []
-    let i: u64 = 0
-    for input in move inputs {
-        let Input { table, facts } = move input
+    for i in 0..index.len() {
+        let j = index[i]
         let spec = asked.part(i)
-        for name in asked.fields.keys() { if table.find(name) is .None && asked.plots[i].fields.lookup(name) is .None { spec.fields.remove(name) } }
+        for name in asked.fields.keys() { if inputs[j].table.find(name) is .None && asked.plots[i].fields.lookup(name) is .None { spec.fields.remove(name) } }
         // Its colors and shapes can be about names that only some plots have, too.
         let shared = Shared { color: asked.plots[i].scales.color == plain_colors(), shape: asked.plots[i].scales.shape.values.is_empty() }
-        try { parts.push(ready(spec, table, facts, shared)?) } catch { Problems { list } => for p in list { problems.push(Problem { at: asked.place_in(i, p.at), ..p.clone() }) } }
-        i += 1
+        try { parts.push(ready(spec, inputs[j].table, inputs[j].facts, shared)?) } catch { Problems { list } => for p in list { problems.push(Problem { at: asked.place_in(i, p.at), ..p.clone() }) } }
     }
     if problems.len() == 0 {
         let (color, shape) = (asked.scales.color.clone(), asked.scales.shape.clone())

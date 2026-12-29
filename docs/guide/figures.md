@@ -26,7 +26,8 @@ A spec with `plots` is a figure. Each plot has its own `aes` and `layers`, and w
   A plot with its own `legend` keeps it.
 - `theme` and `size` are for the whole figure, and `labels` beside `plots` can have a `title`, `subtitle` and
   `caption`. A paper usually wants no title there. The height follows from the plots if `size` is only a width.
-- In the report, `plots` has the numbers of each plot. `notes` and `warnings` are together at the end, with places
+- The figure's `rows` sums observations across panels. Three panels showing the same 342 rows count as 1,026.
+  Use `plots` for the individual counts. `notes` and `warnings` are together at the end, with places
   such as `plots[1].layers[0]`. Use the same places to change a plot:
   `bplot edit figure.json 'plots[1].labels.title=Mass by species' -w`.
 

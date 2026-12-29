@@ -42,6 +42,7 @@ jobs:
       - uses: ./.github/actions/blood
       - run: blood pkg fetch
       - run: tools/release.sh
+      - run: python3 tools/test_contract.py
       - if: github.ref_type == 'tag'
         run: |
           version="$(target/bplot --version)"

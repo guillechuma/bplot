@@ -3,6 +3,7 @@ name: tests
 # The tests also redraw every example and compare it with examples/, so this doesn't build the program.
 # builds.yml does that, when a change can break it.
 on:
+  pull_request:
   push:
     paths-ignore: ["**.md", "docs/**", "skills/**", "view/**"]
   workflow_dispatch:

@@ -29,9 +29,9 @@ priv fn quantile(sorted: [f64], p: f64) -> f64 {
 
 priv fn spread_of(b: Bound, u: Uses, c: Cell, at: str, sorted: Vec<f64>, low: f64, high: f64, outliers: Option<u64>) -> Spread {
     Spread {
-        panel: panel_name(b.grid, c.panel), at: at.clone(), color: color_name(b, u, c.color), rows: sorted.len(), low: significant(low)
-        q1: significant(quantile(sorted, 0.25)), median: significant(quantile(sorted, 0.5)), q3: significant(quantile(sorted, 0.75)), high: significant(high), outliers
-        all: if (outliers ?? 0) > 0 { .Some([significant(sorted[0]), significant(sorted[sorted.len() - 1])]) } else { .None }
+        panel: panel_name(b.grid, c.panel), at: at.clone(), color: color_name(b, u, c.color), rows: sorted.len(), low
+        q1: quantile(sorted, 0.25), median: quantile(sorted, 0.5), q3: quantile(sorted, 0.75), high, outliers
+        all: if (outliers ?? 0) > 0 { .Some([sorted[0], sorted[sorted.len() - 1]]) } else { .None }
     }
 }
 

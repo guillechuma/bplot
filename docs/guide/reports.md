@@ -9,12 +9,15 @@ to get the report with the image. Piping either command also selects JSON.
    and body mass. Look at `rows.dropped` for the columns and reasons before describing the sample.
 2. Check `guesses` and `scales`. If a numeric code became a measurement, set its type in `fields`,
    for example `"fields": {"store": "category"}`. Use `bplot check plot.json --resolved` to inspect defaults.
+   Both `check --resolved` and `draw --spec` print paths for the current directory. Use `--save-spec`
+   to write paths relative to another folder. Text attached to line ends keeps its implicit settings.
 3. Check `layers` for the statistics used. A bar summing many rows is one mark, not one row.
    `values` and `ranges` have the numbers behind bars, lines, tiles, means and up to 30 points, so quote those
    instead of reading them off the image. More points than that are summed up in `clouds`, one for each color, shape
    and panel: the lowest, median and highest `x` and `y`, and the correlation `r`. Beside names, `spreads` has their
    quartiles per panel, color and shape instead. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
-   `comparisons` has the computed p-values behind brackets. Only display labels are rounded.
+   `comparisons` has the computed p-values behind brackets. JSON statistics keep the computed
+   precision, so values may have more digits than in earlier reports. Display labels still round.
    `rows` is how many rows a mean or median stands for.
    `same_values_as` is the position in `layers` of the layer that lists the same numbers.
 4. Review `warnings` for potential problems and `notes` for context. Each has a stable `code`, a message,

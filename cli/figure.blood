@@ -5,22 +5,29 @@ namespace bplot_cli
 priv fn figure_from(spec: bplot.Spec, base: str, room: Option<bplot.Room>, hover: bool) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let shelf = Shelf { keeps: true, paths: [], tables: [] }
     let inputs: Vec<bplot.Input> = []
+    let by_plot: Vec<u64> = []
     let tables: Vec<Map<str, u64>> = []
     let warnings: Vec<bplot.Problem> = []
     let problems: Vec<bplot.Problem> = []
     for i in 0..spec.plots.len() {
         let part = spec.part(i)
-        // A query that several plots share runs once.
-        let same: Option<u64> = for j in 0..inputs.len() { if part.facts.is_empty() && spec.part(j).data == part.data && spec.part(j).query == part.query { break .Some(j) } } else { .None }
-        if same is .Some(j) && problems.len() == 0 {
-            inputs.push(bplot.Input { table: inputs[j].table.clone() })
-            tables.push(tables[j].clone())
-            continue
+        // Reuse the query result without copying its table or inheriting another panel's facts.
+        if problems.is_empty() && part.facts.is_empty() {
+            let same: Option<u64> = for j in 0..i {
+                let previous = spec.part(j)
+                if previous.facts.is_empty() && previous.data == part.data && previous.query == part.query { break .Some(j) }
+            } else { .None }
+            if same is .Some(j) {
+                by_plot.push(by_plot[j])
+                tables.push(tables[j].clone())
+                continue
+            }
         }
         try {
             let data = load_data(part, base, mut shelf)?
             for w in data.warnings { warnings.push(loaded_problem(spec, i, w)) }
             tables.push(data.rows.clone())
+            by_plot.push(inputs.len())
             inputs.push(bplot.Input { table: data.table, facts: data.facts })
         } catch { bplot.Problems { list } => for p in list {
             let placed = loaded_problem(spec, i, p)
@@ -36,7 +43,7 @@ priv fn figure_from(spec: bplot.Spec, base: str, room: Option<bplot.Room>, hover
         } catch { bplot.Problems { list } => for p in list { if !problems.contains(p) { problems.push(p.clone()) } } }
     }
     if problems.len() > 0 { fail bplot.Problems { list: problems } }
-    let plot = bplot.draw_figure(themed(spec, base)?, move inputs, facts, room, hover)?
+    let plot = bplot.draw_figure(themed(spec, base)?, move inputs, facts, room, hover, by_plot)?
     for i in 0..tables.len() { plot.report.plots[i].tables = tables[i].clone() }
     for w in warnings { if !plot.report.warnings.contains(w) { plot.report.warnings.push(w.clone()) } }
     move plot

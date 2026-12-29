@@ -64,8 +64,8 @@ fn PlotArgs.only_for_data(p: PlotArgs) fails { bplot.Problems } {
 }
 
 /// The problems of a plot from flags, with the names of the flags instead of places in a spec that nobody wrote.
-fn PlotArgs.in_flags(p: PlotArgs, list: Vec<bplot.Problem>) -> bplot.Problems needs { std.sys.Fs } {
-    if is_spec(p.file) { return bplot.Problems { list: list.clone() } }
+fn PlotArgs.in_flags(p: PlotArgs, list: Vec<bplot.Problem>, from_spec: bool) -> bplot.Problems {
+    if from_spec { return bplot.Problems { list: list.clone() } }
     let out: Vec<bplot.Problem> = []
     for problem in list {
         let said = problem.clone()

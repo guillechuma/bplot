@@ -24,6 +24,11 @@ schema = cli("schema", "--suggest")
 Draft202012Validator.check_schema(schema)
 responses = Draft202012Validator(schema)
 charts = Draft202012Validator(cli("schema"))
+for recipe in cli("guide", "recipes", "--json"):
+    file = f"examples/{recipe['name']}.json"
+    charts.validate(json.loads(Path(file).read_text()))
+    charts.validate(cli("check", file, "--resolved"))
+
 selections = 0
 choices = 0
 

@@ -178,7 +178,7 @@ test "very small and very large numbers have labels that differ" {
     assert between(1.0e18, 3.0e18, .Linear, .Number) == "1.0×10¹⁸ 1.5×10¹⁸ 2.0×10¹⁸ 2.5×10¹⁸ 3.0×10¹⁸"
     assert between(0.000000000001, 0.00000000001, .Log, .Number) == "10⁻¹² 2×10⁻¹² 5×10⁻¹² 10⁻¹¹"
     assert value_label(0.0000000000123456, .Number) == "1.23×10⁻¹¹" && value_label(-4.0e20, .Delta) == "−4×10²⁰" && value_label(9.999e-9, .Number) == "1×10⁻⁸"
-    assert significant(1.23456789e-30) == 1.23457e-30 && rounded(5.0e-324, 3) == 5.0e-324 && rounded(-2.5e99, 2) == -2.5e99
+    assert rounded(1.23456789e-30, 6) == 1.23457e-30 && rounded(5.0e-324, 3) == 5.0e-324 && rounded(-2.5e99, 2) == -2.5e99
 }
 
 test "dates from the first year to the last one have ticks" {

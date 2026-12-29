@@ -1,10 +1,10 @@
 name: builds
 
-# Slower and rarely broken by a change to the charts: the optimized program with the examples in its help, and
-# the viewer. Start it by hand before a release: gh workflow run builds
+# Run the optimized CLI contracts and the separate viewer build on pull requests.
 on:
+  pull_request:
   push:
-    paths: ["lib/suggest.blood", "lib/schema.blood", "lib/profile.blood", "cli/suggest.blood", "cli/main.blood", "view/**", "tools/**", "**/package.blood", "package.lock", ".github/**"]
+    paths: ["lib/**", "cli/**", "view/**", "examples/**", "docs/guide/**", "skills/**", "tools/**", "workspace.blood", "package.lock", ".github/**"]
   workflow_dispatch:
 
 permissions:
@@ -28,6 +28,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y lld
       - run: blood build --release --lto thin bplot_cli.main -o target/bplot
       - run: python3 tools/test_help.py
+      - run: python3 tools/test_contract.py
+      - run: python3 tools/test_html.py
       - name: Validate recommendation responses and render all choices
         run: |
           python3 -m pip install --target "$RUNNER_TEMP/validator" jsonschema==4.25.1

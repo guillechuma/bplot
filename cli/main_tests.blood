@@ -503,3 +503,13 @@ test "numeric SQL warnings cover every affected column and respect individual ca
         }
     }
 }
+
+test "describe explains mixed SQL results on the terminal and in JSON" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("mixed.csv", std.bytes.of_str("v\n9\n10\n<5\n"))?
+        let (_, text) = bplot_with(["describe", "mixed.csv", "--query", "SELECT avg(v) AS average FROM data"])?
+        let d = std.json.decode<bplot.Description>(text)?
+        assert d.warnings.len() == 1 && d.warnings[0].code == "text_in_numbers"
+        assert describe_text(d).contains("counts words as 0")
+    }
+}

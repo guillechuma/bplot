@@ -4,7 +4,7 @@ namespace bplot
 pub struct Plot {
     pub scene: Scene
     pub report: Report
-    /// The spec with every default filled in.
+    /// The reusable spec with defaults, preserving implicit line-end labels.
     pub resolved: Spec
 }
 
@@ -121,6 +121,14 @@ priv fn finished(move r: Ready, placed: Placed) -> (Report, Spec) {
     let report = report_on(r.asked, r.spec, r.b, r.art, placed, r.usable, r.read, r.read_as)
     for w in r.about_facts { report.warnings.push(w.clone()) }
     let spec = r.spec.clone()
+    // A line-end label inherits the line's stat for drawing. Explicit stat or position
+    // would instead request one label per observation when the spec is read again.
+    for i in 0..r.b.layers.len() {
+        if r.b.layers[i].ends {
+            spec.layers[i].stat = .None
+            spec.layers[i].position = .None
+        }
+    }
     if r.facts.len() > 0 {
         report.labels = .Some(Said { title: spec.labels.title.clone(), subtitle: spec.labels.subtitle.clone(), caption: spec.labels.caption.clone() })
         report.facts = r.facts.clone()
@@ -951,7 +959,7 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> 
             for c in m.curves[0..std.num.min(m.curves.len(), MOST_VALUES / SMOOTH_VALUES)] {
                 for k in 0..SMOOTH_VALUES {
                     let at = k * (c.place.len() - 1) / (SMOOTH_VALUES - 1)
-                    out.values.push(Worked { panel: panel_name(b.grid, c.panel), at: label_of(b.columns[u.x ?? 0], c.place[at]), color: color_name(b, u, c.color), group: group_name(b, u, c.split), value: significant(c.line[at]) })
+                    out.values.push(Worked { panel: panel_name(b.grid, c.panel), at: label_of(b.columns[u.x ?? 0], c.place[at]), color: color_name(b, u, c.color), group: group_name(b, u, c.split), value: c.line[at] })
                 }
             }
         }
@@ -975,7 +983,7 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> 
     for k in some {
         let at = place_name(b, u, m, k)
         let color = if u.color is .Some(_) { color_name(b, u, m.color[k]) } else { "" }
-        out.values.push(Worked { panel: panel_name(b.grid, m.panel_of(k)), at: at.clone(), color: if color == at { "" } else { color }, group: if k < m.split.len() { group_name(b, u, m.split[k]) } else { "" }, shape: if u.shape is .Some(s) && u.shape != u.color { label_of(b.columns[s], m.shape[k]) } else { "" }, value: significant(if shares { m.to[k] - m.from[k] } else { values[k] }), rows: if stat is .Mean | .Median && m.count.len() == values.len() { .Some(m.count[k]) } else { .None } })
+        out.values.push(Worked { panel: panel_name(b.grid, m.panel_of(k)), at: at.clone(), color: if color == at { "" } else { color }, group: if k < m.split.len() { group_name(b, u, m.split[k]) } else { "" }, shape: if u.shape is .Some(s) && u.shape != u.color { label_of(b.columns[s], m.shape[k]) } else { "" }, value: if shares { m.to[k] - m.from[k] } else { values[k] }, rows: if stat is .Mean | .Median && m.count.len() == values.len() { .Some(m.count[k]) } else { .None } })
     }
     out.listed = listed
     let all = [k for k in 0..values.len() if !values[k].is_nan() && !(values[k] == 0.0 && stat is .Bin)].len()
@@ -1010,14 +1018,6 @@ priv fn panel_name(g: Grid, i: u64) -> str {
     if g.side.len() == 0 { return g.top[i % g.top.len()].clone() }
     let row = g.side[i / g.across].clone()
     if g.top.len() == 0 { row } else { "$row, ${g.top[i % g.across]}" }
-}
-
-/// Six digits, which keeps reports short and free of rounding noise.
-priv fn significant(x: f64) -> f64 {
-    if x == 0.0 || x == x.floor() { return x }
-    let digits = 5.0 - x.abs().log10().floor()
-    if digits > 17.0 { return rounded(x, 6) }
-    std.num.parse_f64(std.text.fmt_f64_fixed(x, digits.max(0.0).to_u64())) ?? x
 }
 
 /// Whether points have shapes, which nobody can tell apart when they are small.

@@ -278,9 +278,9 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
                     let (x, y) = (cells[p].values.clone(), cells[q].values.clone())
                     let outcome = if layer.stat is .Some(.MannWhitney) { mann_whitney(x, y) } else { welch(x, y) }
                     if outcome is .Some(o) {
-                        found.middles = [significant(o.middles.0), significant(o.middles.1)]
-                        found.statistic = .Some(significant(o.statistic))
-                        found.df = if o.df is .Some(df) { .Some(significant(df)) } else { .None }
+                        found.middles = [o.middles.0, o.middles.1]
+                        found.statistic = .Some(o.statistic)
+                        found.df = o.df
                         found.alone = .Some(o.p)
                     } else {
                         m.skipped.push(found.groups())

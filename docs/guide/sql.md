@@ -17,7 +17,7 @@ the table `data`. To use several, name them:
 - Empty cells and words such as `NA` are `NULL`. Dates are text, so `strftime('%Y-%m', day)` works.
   Compare them with text that is written the same way: `2024-03-01 14:00` and `2024-03-01T14:00` differ.
 - A column with a few words among its numbers, such as `<5`, is text in SQL, so `max` and `ORDER BY` put 9 above 10.
-  The report warns with `text_in_numbers`. Leave those rows out with `WHERE`, and use `CAST(x AS REAL)`.
+  Both `describe` and the chart report warn with `text_in_numbers`. Leave those rows out with `WHERE`, and use `CAST(x AS REAL)`.
 - Dividing whole numbers drops the rest: `7/2` is 3. Write `7.0/2` or `1.0 * a / b`.
 - To turn columns into rows, stack them: `SELECT gene, 'before' AS stage, before AS level FROM data
   UNION ALL SELECT gene, 'after', after FROM data`.

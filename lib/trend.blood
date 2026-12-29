@@ -244,20 +244,11 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
             let steep = if time { DAY } else { 1.0 }
             let off = t * fit.error / fit.spread.sqrt()
             let (lo, slope, hi) = ((fit.slope - off) * steep, fit.slope * steep, (fit.slope + off) * steep)
-            // Numbers like 0.1 aren't exact, so points on a line still miss it by their last digits.
-            let ((x_lo, x_hi), (y_lo, y_hi)) = (extent(xs), extent(ys))
-            let rounding = 8.0 * std.f64.EPSILON * (y0.abs() + y_lo.abs().max(y_hi.abs()) + fit.slope.abs() * (x0.abs() + x_lo.abs().max(x_hi.abs())))
-            // Keep extra digits if rounding moves the slope or either end by over 1% of the half-width.
-            let (low, middle, high) = (significant(lo), significant(slope), significant(hi))
-            let narrow = fit.error > rounding && (low - lo).abs().max((high - hi).abs()).max((middle - slope).abs()) > 0.01 * off * steep
             m.fits.push(Fit {
-                slope_range: if narrow { [lo, hi] } else { [low, high] }
-                panel: panel_name(b.grid, c.panel), color, group: group_name(b, u, c.split), rows: n, slope: if narrow { slope } else { middle }, slope_unit: unit
-                intercept: if time { .None } else { .Some(significant((y0 - fit.slope * x0) + (fit.y - fit.slope * fit.x))) }
-                r2: if fit.r2 is .Some(r) {
-                    let short = significant(r)
-                    .Some(if short == 1.0 && fit.error > rounding { r } else { short })
-                } else { .None }
+                slope_range: [lo, hi]
+                panel: panel_name(b.grid, c.panel), color, group: group_name(b, u, c.split), rows: n, slope, slope_unit: unit
+                intercept: if time { .None } else { .Some((y0 - fit.slope * x0) + (fit.y - fit.slope * fit.x)) }
+                r2: fit.r2
             })
         }
         m.curves.push(move curve)

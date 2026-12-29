@@ -32,7 +32,7 @@ priv fn list_points(spec: Spec, b: Bound, i: u64, rows: Vec<u64>, mut out: Layer
         out.values.push(Worked {
             panel: panel_name(b.grid, b.grid.of(r)), at: at.clone(), name: if names is .Some(c) { label_words(b.columns[c], r) } else { "" }
             color: if color == at { "" } else { color }, shape: shape_name(b, u, r)
-            size: if u.size is .Some(c) { .Some(significant(b.columns[c].values[r])) } else { .None }, value: significant(b.columns[measure].values[r])
+            size: if u.size is .Some(c) { .Some(b.columns[c].values[r]) } else { .None }, value: b.columns[measure].values[r]
         })
     }
 }
@@ -96,7 +96,7 @@ priv fn clouds_of_points(b: Bound, u: Uses, rows: Vec<u64>, x: u64, y: u64, mut 
 priv fn ends_and_middle(c: Column, values: Vec<f64>) -> Vec<std.json.Value> {
     let sorted = values.clone()
     std.slice.sort_f64(mut sorted)
-    let three: Vec<f64> = [if c.meaning.is_time() { v } else { significant(v) } for v in [sorted[0], quantile(sorted, 0.5), sorted[sorted.len() - 1]]]
+    let three: Vec<f64> = [sorted[0], quantile(sorted, 0.5), sorted[sorted.len() - 1]]
     [ends_of(c.meaning, v, v)[0].clone() for v in three]
 }
 
@@ -116,7 +116,7 @@ priv fn together(move xs: Vec<f64>, move ys: Vec<f64>) -> Option<f64> {
         xy += dx * dy
     }
     let r = xy / xx.sqrt() / yy.sqrt()
-    if r.is_finite() { .Some((r * 1000.0).round() / 1000.0) } else { .None }
+    if r.is_finite() { .Some(r.max(-1.0).min(1.0)) } else { .None }
 }
 
 /// Tiles from each end of the scale, when there are too many to list.
@@ -134,5 +134,5 @@ priv fn list_tiles(b: Bound, u: Uses, m: Marks, mut out: LayerReport) {
         out.listed = "the $EXTREMES lowest and the $EXTREMES highest values"
         out.more = .Some(n - order.len())
     }
-    for k in order { out.values.push(Worked { panel: panel_name(b.grid, m.panel_of(k)), at: place_name(b, u, m, k), value: significant(m.value[k]) }) }
+    for k in order { out.values.push(Worked { panel: panel_name(b.grid, m.panel_of(k)), at: place_name(b, u, m, k), value: m.value[k] }) }
 }

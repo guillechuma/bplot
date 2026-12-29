@@ -66,7 +66,8 @@ inspect the result. A chart can pass checks and still answer the wrong question.
 
 3. `bplot draw plot.json -o plot.png` draws it and prints a report. `.svg` and `.pdf` work too, and text in them stays text.
    `.html` is the same picture as a web page in one file, which shows the numbers of the point, bar or place on a line
-   under the pointer. Write it for people who open plots in a browser, and check the plot as a `.png`.
+   under the pointer. Keyboard users can focus the chart with Tab, step through marks with the arrow
+   keys and dismiss the tooltip with Escape. Check the plot as a `.png` too.
 4. Read the report's `warnings` and `notes`, then look at the picture.
 
 When a title quotes a number from the data, let bplot fill it in, so that it can't be wrong or out of date:

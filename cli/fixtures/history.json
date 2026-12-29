@@ -1,0 +1,60 @@
+{
+  "data": "history.csv",
+  "facts": {
+    "last": "SELECT max(revision) AS n FROM data",
+    "tests": "SELECT lines AS n FROM data WHERE area='Tests' ORDER BY revision DESC LIMIT 1"
+  },
+  "aes": {
+    "x": "revision",
+    "y": "lines",
+    "color": "area"
+  },
+  "layers": [
+    {
+      "geom": "line",
+      "set": {
+        "size": 3
+      }
+    },
+    {
+      "geom": "text",
+      "set": {
+        "size": 14
+      }
+    }
+  ],
+  "scales": {
+    "color": {
+      "values": {
+        "Engine": "#3159B7",
+        "Tests": "#007D70",
+        "CLI + viewer": "#BE4D20"
+      }
+    },
+    "x": {
+      "ticks": [
+        1,
+        10,
+        20,
+        30,
+        40,
+        50,
+        60,
+        70,
+        81
+      ]
+    }
+  },
+  "labels": {
+    "title": "How bplot grew over {last} commits",
+    "subtitle": "The test suite reached {tests:,.0f} lines of Blood.",
+    "x": "Commit in first-parent order",
+    "y": "Lines of Blood",
+    "caption": "Source: bplot Git history through b0fbe01 · Excludes manifests and embedded font data"
+  },
+  "legend": "none",
+  "size": [
+    900,
+    470
+  ]
+}

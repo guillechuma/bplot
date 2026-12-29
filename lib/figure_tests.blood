@@ -210,3 +210,20 @@ test "a page for one column puts plots below each other and the legend at the bo
     let names = places_of(p, "auk")
     assert names.len() == 1 && names[0].1 > places_of(p, "b")[0].1
 }
+
+test "sharing a table preserves panels and refuses invalid indices" {
+    let spec = Spec.parse("{\"data\":\"d\",\"plots\":[$BIRD_DOTS,$BOXES,$COLUMNS]}")?
+    let one = table_of(BIRDS)?
+    let shared = draw_figure(spec, [Input { table: one.clone() }], [], .None, false, [0,0,0])?
+    let separate = figure_of([BIRD_DOTS, BOXES, COLUMNS], "")?
+    assert shared.report == separate.report
+    assert shared.scene.to_svg()?.view_of().eq(separate.scene.to_svg()?.view_of())
+    let invalid: Vec<Vec<u64>> = [[0, 0], [0, 1, 0]]
+    for bad in invalid {
+        let code = try {
+            let _ = draw_figure(spec, [Input { table: one.clone() }], [], .None, false, bad)?
+            ""
+        } catch { Problems { list } => list[0].code.clone() }
+        assert code == "inputs_missing"
+    }
+}

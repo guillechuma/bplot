@@ -71,7 +71,7 @@ priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Ma
         m.high.push(high)
         m.row.push(c.row)
         if low.is_nan() { m.skipped.push(if color != "" && color != where { "$where ($color)" } else { where.clone() }) } else if worked {
-            m.means.push(MeanRange { method, panel: panel_name(b.grid, c.panel), at: where.clone(), color: if color == where { "" } else { color }, rows: c.values.len(), mean: significant(mean), low: significant(low), high: significant(high) })
+            m.means.push(MeanRange { method, panel: panel_name(b.grid, c.panel), at: where.clone(), color: if color == where { "" } else { color }, rows: c.values.len(), mean, low, high })
         }
     }
     if m.skipped.len() == cells.len() {

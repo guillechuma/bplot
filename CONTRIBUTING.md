@@ -12,6 +12,8 @@ blood check
 blood lint
 blood build --release --lto thin bplot_cli.main -o target/bplot
 python3 tools/test_help.py
+python3 tools/test_contract.py
+python3 tools/test_html.py  # Chrome or Chromium, or set CHROME
 uv run --with jsonschema==4.25.1 python tools/test_suggestions.py
 ```
 
@@ -30,6 +32,13 @@ If the guide or gallery changes, rebuild and regenerate the affected files befor
 - Edit `cli/guide.blood` and schema keys at their source. Rebuild, then run `bash tools/update_guide.sh`.
   For deliberate rendering changes, run `bash tools/update_examples.sh`, inspect the affected images and
   review the diff. The tests compare the gallery PNGs and generated guide to their sources.
+- The CLI contract suite replays each resolved gallery spec from a temporary directory. It compares
+  SVG and PNG bytes, the journal PDF, warnings, layer statistics and row counts. The history fixture in `cli/fixtures/` freezes the
+  first 81 first-parent snapshots through b0fbe01 so CI can use shallow clones. It counts lines of Blood
+  in lib, cli and view, excluding manifests and font_data.blood, with *_tests.blood counted separately.
+- Compare loading and shared-query memory with
+  `python3 tools/bench_loading.py /path/to/old/bplot target/bplot` on the same host and Blood version.
+  It verifies that the reports and SVGs agree before reporting times and peak memory.
 - To compare suggestion costs on Linux or macOS, run
   `python3 tools/bench_suggest.py /path/to/old/bplot target/bplot`. This measures a deterministic wide CSV,
   including process startup and peak resident memory. Use similarly optimized binaries.
@@ -50,6 +59,8 @@ If the guide or gallery changes, rebuild and regenerate the affected files befor
    Review the changelog and run the checks above.
 2. Run the tests and builds workflows on the release branch. Use `gh workflow run release.yml --ref BRANCH`
    to rehearse packaging without publishing. Check the three archives, installer, source commit and SHA-256 manifest.
+   Check live reload in `bplot view` after an edit, pointer and keyboard tooltips in an HTML export,
+   and page dimensions and legibility in a print PDF.
 3. The macOS build tests its own archive on the same runner. Linux installer jobs use the packaged downloads
    on Ubuntu and Rocky Linux. Each smoke test installs into a temporary directory, suggests a chart, checks the
    spec and draws a PNG. A failure must be investigated before publishing.

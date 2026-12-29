@@ -52,6 +52,8 @@ priv const PAGE_SCRIPT: str = r#"
   const ring = document.createElementNS("http://www.w3.org/2000/svg", "rect");
   for (const [k, v] of [["fill", "none"], ["stroke", "var(--ink)"], ["stroke-width", 1.5], ["pointer-events", "none"], ["visibility", "hidden"]]) ring.setAttribute(k, v);
   svg.append(ring);
+  svg.setAttribute("tabindex", "0");
+  svg.setAttribute("aria-description", "Use the arrow keys to inspect marks and Escape to dismiss.");
   let shown = null;
 
   const nearest = (x, y) => {
@@ -91,12 +93,28 @@ priv const PAGE_SCRIPT: str = r#"
     const h = nearest(p.x, p.y);
     if (!h) return hide();
     if (h !== shown) show(h);
+    position(e.clientX, e.clientY);
+  };
+
+  const position = (x, y) => {
     const { width, height } = box.getBoundingClientRect(), room = document.documentElement;
-    const left = e.clientX + 14 + width > room.clientWidth ? e.clientX - 14 - width : e.clientX + 14;
-    const top = e.clientY + 14 + height > room.clientHeight ? e.clientY - 14 - height : e.clientY + 14;
+    const left = x + 14 + width > room.clientWidth ? x - 14 - width : x + 14;
+    const top = y + 14 + height > room.clientHeight ? y - 14 - height : y + 14;
     box.style.transform = `translate(${Math.max(0, left)}px,${Math.max(0, top)}px)`;
   };
 
+  svg.addEventListener("keydown", e => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const current = shown ? hints.indexOf(shown) : (step > 0 ? -1 : 0);
+    const h = hints[(current + step + hints.length) % hints.length];
+    show(h);
+    const p = new DOMPoint(h.x + h.w / 2, h.y + h.h / 2).matrixTransform(svg.getScreenCTM());
+    position(p.x, p.y);
+  });
+  svg.addEventListener("blur", hide);
   svg.addEventListener("pointermove", move);
   svg.addEventListener("pointerdown", move);
   svg.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") hide(); });

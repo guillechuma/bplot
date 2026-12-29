@@ -33,7 +33,7 @@ pub enum Bplot {
     /// Check a spec against its data without drawing it.
     Check {
         @cli.Command(positional: true, value_name: "SPEC", help: "JSON spec, or - for standard input") spec: str
-        @cli.Command(help: "Print the spec with every default filled in") resolved: bool
+        @cli.Command(help: "Print a reusable spec with defaults and paths relative to the current directory") resolved: bool
         @cli.Command(help: "Print JSON") json: bool
     }
     /// Draw a plot and report what it shows.
@@ -76,11 +76,15 @@ pub struct DrawArgs {
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process, std.sys.Tty } fails { std.sys.IoError } {
     let first = std.sys.Env.arg(0)
-    if first is .None || first == .Some("help") {
+    if first is .None || (first == .Some("help") && std.sys.Env.arg(1) is .None) {
         std.sys.Stdio.write_out(FIRST_PAGE)?
         return 0
     }
-    let args = try { cli.try_parse_env_as<Bplot>("bplot", VERSION)? } catch { wrong => {
+    let args = try {
+        if first == .Some("help") && std.sys.Env.arg(2) is .None {
+            cli.parse_versioned<Bplot>("bplot", VERSION, [std.sys.Env.arg(1) ?? "", "--help"])?
+        } else { cli.try_parse_env_as<Bplot>("bplot", VERSION)? }
+    } catch { wrong => {
         let words = command_line()
         // A plot in the terminal has no JSON, so its mistakes have none either.
         if wrong.code != 0 && first != .Some("show") && (!std.sys.Stdio.is_tty(1) || words.contains("--json")) {
@@ -147,18 +151,21 @@ priv fn execute(args: Bplot, json: bool, terminal: Terminal) -> str needs { std.
     match args {
         .Suggest(s) => suggest(s, json)?
         .Describe { file, query, rows, .. } => {
-            let (spec, base) = if file != "-" && is_spec(file) { load_spec(file)? } else { (bplot.Spec.new(file), "") }
+            let input = if file == "-" { FileInput {} } else { classify(file)? }
+            let spec = if input.spec is .Some(s) { s.clone() } else { bplot.Spec.new(file) }
             if query is .Some(sql) { spec.query = checked(sql)? }
             spec.facts = Map.new()
             if spec.data is .Null { fail only(bplot.Problem { code: "no_shared_data", at: "data", message: "the plots of this figure have data of their own", suggest: "bplot describe ${if spec.plots.len() > 0 && spec.plots[0].files().len() > 0 { spec.plots[0].files()[0].1.clone() } else { "data.csv" }}" }) }
-            let table = load_data(spec, base, mut Shelf { keeps: false, paths: [], tables: [] })?.table
-            let found = table.describe()
-            found.first = table.head(rows)
+            let data = load_data(spec, input.base, mut Shelf { keeps: false, paths: [], tables: [] }, move input.rows)?
+            let found = data.table.describe()
+            found.first = data.table.head(rows)
+            for w in data.warnings { if !found.warnings.contains(w) { found.warnings.push(w.clone()) } }
             if json { std.json.encode(found) } else { describe_text(found) }
         }
         .Check { spec, resolved, .. } => {
-            let plot = open_plot(spec)?
-            if resolved { if plot.resolved.plots.is_empty() { std.json.encode_pretty(plot.resolved) } else { tidy(std.json.encode_pretty(plot.resolved)) } } else if json { std.json.encode(plot.report) } else { report_text(plot.report) }
+            let (source, base) = load_spec(spec)?
+            let plot = plot_from(source, base)?
+            if resolved { exported(plot.resolved, base, "", true)? } else if json { std.json.encode(plot.report) } else { report_text(plot.report) }
         }
         .Draw(d) => draw(d, json)?
         .Show(s) => show(s, terminal)?
@@ -174,23 +181,25 @@ priv fn execute(args: Bplot, json: bool, terminal: Terminal) -> str needs { std.
     }
 }
 
-/// The spec in the file of `p`, or the one that its flags describe. Its paths start at the folder in the second part.
-priv fn spec_for(p: PlotArgs) -> (bplot.Spec, str) needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
-    let (spec, base) = if is_spec(p.file) { load_spec(p.file)? } else { (p.to_spec()?, "") }
+/// Apply command-line overrides to a spec or build one from data flags.
+priv fn spec_for(p: PlotArgs, input: FileInput) -> bplot.Spec needs { std.sys.Fs } fails { bplot.Problems } {
+    let spec = if input.spec is .Some(s) { s.clone() } else { p.to_spec()? }
     if p.query is .Some(sql) { spec.query = checked(sql)? }
-    if is_spec(p.file) { p.only_for_data()? }
+    if input.spec.is_some() { p.only_for_data()? }
     if p.theme is .Some(theme) {
         if bplot.theme_problem(theme, "--theme", true) is .Some(wrong) { fail only(wrong) }
         // Paths in a spec start at its folder, and this one starts here.
-        spec.theme = .Str { value: if theme.ends_with(".json") && base != "" { std.path.resolve(theme) ?? theme.clone() } else { theme.clone() } }
+        spec.theme = .Str { value: if theme.ends_with(".json") && input.base != "" { std.path.resolve(theme) ?? theme.clone() } else { theme.clone() } }
     }
     if p.legend is .Some(place) { spec.legend = .Some(place) }
     if p.title is .Some(title) { spec.labels.title = with_breaks(title) }
-    (move spec, move base)
+    move spec
 }
 
 priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
-    try { drawn(d, json)? } catch { bplot.Problems { list } => fail d.plot.in_flags(list) }
+    let input = classify(d.plot.file)?
+    let from_spec = input.spec.is_some()
+    try { drawn(d, json, move input)? } catch { bplot.Problems { list } => fail d.plot.in_flags(list, from_spec) }
 }
 
 priv fn validate_save(saved: Option<str>, print_spec: bool) fails { bplot.Problems } {
@@ -199,10 +208,11 @@ priv fn validate_save(saved: Option<str>, print_spec: bool) fails { bplot.Proble
     }
 }
 
-priv fn drawn(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
-    let (spec, base) = spec_for(d.plot)?
+priv fn drawn(d: DrawArgs, json: bool, move input: FileInput) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+    let spec = spec_for(d.plot, input)?
+    let base = input.base.clone()
     validate_save(d.save_spec, d.spec)?
-    if d.spec { return tidy(std.json.encode_pretty(spec)) }
+    if d.spec { return exported(spec, base, "", false)? }
     let (svg, pdf, page) = (d.output.ends_with(".svg"), d.output.ends_with(".pdf"), d.output.ends_with(".html"))
     if !svg && !pdf && !page && !d.output.ends_with(".png") {
         fail only(bplot.Problem { code: "unknown_format", at: "--output", message: "`${d.output}` must end in .png, .svg, .pdf or .html", suggest: if d.output.ends_with(".eps") { "${d.output[0..d.output.len() - 4]}.pdf" } else { "plot.png" } })
@@ -213,7 +223,7 @@ priv fn drawn(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio,
         }
         if dpi < 24 || dpi > 2400 { fail only(bplot.Problem { code: "out_of_range", at: "--dpi", message: "it must be 24 to 2400", suggest: if dpi < 24 { "24" } else { "2400" } }) }
     }
-    let plot = plot_from(spec, base, .None, page)?
+    let plot = plot_from(spec, base, .None, page, move input.rows)?
     if d.dpi is .Some(dpi) {
         let most = plot.scene.most_dpi()
         if dpi.to_f64() > most { fail only(bplot.Problem { code: "too_many_pixels", at: "--dpi", message: "a plot of this size can have at most ${most.to_u64()}", suggest: "${most.to_u64()}" }) }
@@ -260,14 +270,27 @@ priv fn portable_spec(spec: bplot.Spec, base: str, path: str) -> str needs { std
     if exists(path) && !holds_spec(path) {
         fail only(bplot.Problem { code: "not_a_spec", at: "--save-spec", message: "`$path` already exists and isn't a valid bplot spec, so it was left alone", suggest: "choose another name" })
     }
-    let saved = spec.clone()
-    if spec.theme_file() is .Some(file) {
-        let source = std.path.resolve(beside(file, base)) ?? fail only(bplot.Problem { code: "cannot_read", at: "--save-spec", message: "can't resolve `$file`" })
-        saved = spec.with_base(std.path.relative(folder, source))
-    }
+    exported(spec, base, folder, false)?
+}
+
+/// Stdout is read from the working directory. Preserve the path through symlinks
+/// and allow a reference to stdin. A saved spec must be reusable from its folder.
+priv fn exported_path(file: str, base: str, folder: str) -> str needs { std.sys.Fs } fails { bplot.Problems } {
+    let path = beside(file, base)
+    if folder == "" { return path }
+    if file == "-" { fail only(bplot.Problem { code: "not_reusable", at: "--save-spec", message: "save standard input to a file first" }) }
+    let source = std.path.resolve(path) ?? fail only(bplot.Problem {
+        code: "cannot_read", at: "--save-spec", message: "can't resolve `$file`"
+    })
+    std.path.relative(folder, source)
+}
+
+priv fn exported(spec: bplot.Spec, base: str, folder: str, resolved: bool) -> str needs { std.sys.Fs } fails { bplot.Problems } {
+    let saved = if spec.theme_file() is .Some(file) { spec.with_base(exported_path(file, base, folder)?) } else { spec.clone() }
     saved.data = portable_data(spec, base, folder)?
     for i in 0..spec.plots.len() { saved.plots[i].data = portable_data(spec.plots[i], base, folder)? }
-    tidy(std.json.encode_pretty(saved))
+    let text = std.json.encode_pretty(saved)
+    if resolved && saved.plots.is_empty() { text } else { tidy(text) }
 }
 
 /// The files of a spec with their paths seen from `folder`.
@@ -275,12 +298,8 @@ priv fn portable_data(spec: bplot.Spec, base: str, folder: str) -> std.json.Valu
     let keys = std.buf.new<str>()
     let values = std.buf.new<std.json.Value>()
     for (name, file) in spec.files() {
-        if file == "-" { fail only(bplot.Problem { code: "not_reusable", at: "--save-spec", message: "save standard input to a file first" }) }
-        let source = std.path.resolve(beside(file, base)) ?? fail only(bplot.Problem {
-            code: "cannot_read", at: "--save-spec", message: "can't resolve `$file`"
-        })
         keys.push(name.clone())
-        values.push(.Str { value: std.path.relative(folder, source) })
+        values.push(.Str { value: exported_path(file, base, folder)? })
     }
     if spec.data.is_object() { .Object { keys: move keys, values: move values } } else if values.len() > 0 { values[0].clone() } else { .Null }
 }
@@ -332,10 +351,19 @@ priv fn checked(sql: str) -> str fails { bplot.Problems } {
 /// Whether bytes are rows, or something that only data can be: compressed, or in UTF-16.
 priv fn is_data(bytes: [u8]) -> bool { bplot.is_json_rows(bytes) || bytes.starts_with(b"\x1F\x8B") || bytes.starts_with(b"\xFF\xFE") || bytes.starts_with(b"\xFE\xFF") }
 
-/// Whether a file to plot is a spec. A `.json` file with rows is data.
-priv fn is_spec(file: str) -> bool needs { std.sys.Fs } {
-    if file == "-" { return true }
-    file.ends_with(".json") && !(try { is_data(std.sys.Fs.read(file)?) } catch { std.sys.IoError { .. } => false })
+/// Only .json needs a probe. Pass the same bytes to the chosen reader.
+struct FileInput {
+    rows: Vec<u8> = []
+    spec: Option<bplot.Spec> = .None
+    base: str = ""
+}
+
+priv fn classify(file: str) -> FileInput needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+    if !file.ends_with(".json") && file != "-" { return FileInput {} }
+    let bytes = if file == "-" { spec_bytes(file)? } else { read(file)? }
+    if file != "-" && is_data(bytes) { return FileInput { rows: move bytes } }
+    let (spec, base) = parsed_spec(file, bytes)?
+    FileInput { spec: .Some(move spec), base: move base }
 }
 
 /// The spec with its theme file read, if it names one.
@@ -373,16 +401,20 @@ priv fn spec_bytes(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fai
 
 /// A spec and the folder it is in, because its data path is relative to that folder.
 priv fn load_spec(path: str) -> (bplot.Spec, str) needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
-    let text = std.text.from_utf8_lossy(spec_bytes(path)?)
+    parsed_spec(path, spec_bytes(path)?)?
+}
+
+priv fn parsed_spec(path: str, bytes: [u8]) -> (bplot.Spec, str) fails { bplot.Problems } {
+    let text = std.text.from_utf8_lossy(bytes)
     let folder_end = if path.contains("/") { (path.rfind("/") ?? 0) + 1 } else { 0 }
     (bplot.Spec.parse(text)?, path[0..folder_end].clone())
 }
 
 /// The plot of a spec whose paths start at `base`. With `room`, it is laid out to fit in it. With `hover`, it says
 /// what its marks are, for a web page.
-priv fn plot_from(spec: bplot.Spec, base: str, room: Option<bplot.Room> = .None, hover: bool = false) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn plot_from(spec: bplot.Spec, base: str, room: Option<bplot.Room> = .None, hover: bool = false, move raw: Vec<u8> = []) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     if !spec.plots.is_empty() { return figure_from(spec, base, room, hover)? }
-    let data = load_data(spec, base, mut Shelf { keeps: false, paths: [], tables: [] })?
+    let data = load_data(spec, base, mut Shelf { keeps: false, paths: [], tables: [] }, move raw)?
     let plot = bplot.draw(themed(spec, base)?, data.table, data.facts, room, hover)?
     plot.report.tables = data.rows
     for w in data.warnings { plot.report.warnings.push(w.clone()) }
@@ -398,11 +430,11 @@ struct Loaded {
 }
 
 /// Reads a spec's files, and runs its query and facts if it has them.
-priv fn load_data(spec: bplot.Spec, base: str, mut shelf: Shelf) -> Loaded needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn load_data(spec: bplot.Spec, base: str, mut shelf: Shelf, move raw: Vec<u8> = []) -> Loaded needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let rows: Map<str, u64> = Map.new()
     let sources: Vec<Source> = []
     for (name, path) in spec.files() {
-        let table = shelf.table(path, base)?
+        let table = if raw.is_empty() { shelf.table(path, base)? } else { table_from(path, std.mem.take(mut raw))? }
         if spec.query == "" && spec.facts.is_empty() { return Loaded { table: move table, rows } }
         if spec.query != "" { rows.insert(name.clone(), table.rows) }
         sources.push(Source { name: name.clone(), table: move table })
@@ -416,7 +448,10 @@ priv fn load_data(spec: bplot.Spec, base: str, mut shelf: Shelf) -> Loaded needs
 priv fn beside(path: str, base: str) -> str { if path == "-" || path.starts_with("/") { path.clone() } else { "$base$path" } }
 
 priv fn load_table(path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
-    let raw = read(beside(path, base))?
+    table_from(path, read(beside(path, base))?)?
+}
+
+priv fn table_from(path: str, move raw: Vec<u8>) -> bplot.Table fails { bplot.Problems } {
     let packed = std.bytes.starts_with(raw, b"\x1F\x8B")
     let data = unpacked(move raw, path)?
     if not_text(data, path) is .Some(p) { fail only(p) }
@@ -510,6 +545,7 @@ priv fn describe_text(d: bplot.Description) -> str {
         std.text.push_pad_end(mut line, c.meaning.name(), 10, std.text.Char(32))
         lines.push("$line$what$gaps$bad")
     }
+    for w in d.warnings { lines.push(problem_text("warning", w)) }
     for n in d.notes { lines.push(problem_text("note", n)) }
     if d.first.len() > 0 {
         lines.push("")

@@ -69,22 +69,24 @@ priv const USUAL_DOWN: u64 = 20
 
 /// The plot for the terminal `t`, and the report below it.
 priv fn show(s: ShowArgs, t: Terminal) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
-    try { shown(s, t)? } catch { bplot.Problems { list } => fail s.plot.in_flags(list) }
-}
-
-priv fn shown(s: ShowArgs, t: Terminal) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let style = s.style ?? if !std.sys.Stdio.is_tty(1) {
         fail only(bplot.Problem { code: "no_terminal", message: "there is no terminal to show the plot in", suggest: "bplot draw ${s.plot.file} -o plot.png, or add --style characters for plain text" })
     } else if t.images { ShowStyle.Image } else { ShowStyle.Characters }
     if t.columns < LEAST_COLUMNS { fail only(bplot.Problem { code: "small_terminal", message: "the terminal is ${t.columns} characters wide, and a plot needs $LEAST_COLUMNS", suggest: "make it wider, or use `bplot draw`" }) }
-    let (spec, base) = spec_for(s.plot)?
+    let input = classify(s.plot.file)?
+    let from_spec = input.spec.is_some()
+    try { shown(s, t, style, move input)? } catch { bplot.Problems { list } => fail s.plot.in_flags(list, from_spec) }
+}
+
+priv fn shown(s: ShowArgs, t: Terminal, style: ShowStyle, move input: FileInput) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+    let spec = spec_for(s.plot, input)?
     let rows = std.num.max(t.rows, LEAST_ROWS + SPARE_ROWS) - SPARE_ROWS
     if style is .Image {
-        let plot = plot_from(spec, base)?
+        let plot = plot_from(spec, input.base, .None, false, move input.rows)?
         return "${image_code(plot.scene, t, rows)?}\n${report_text(plot.report)}"
     }
     let room = bplot.Room { w: t.columns.to_f64() * bplot.COLUMN_WIDTH, h: rows.to_f64() * bplot.ROW_HEIGHT }
-    let plot = try { plot_from(spec, base, .Some(room))? } catch { bplot.Problems { list } => {
+    let plot = try { plot_from(spec, input.base, .Some(room), false, move input.rows)? } catch { bplot.Problems { list } => {
         // The size in the spec isn't to blame.
         fail bplot.Problems { list: [if p.code == "too_small" { bplot.Problem { code: "small_terminal", message: "the terminal is too small for this plot", suggest: "make it larger, or use `bplot draw`" } } else { p.clone() } for p in list] }
     } }

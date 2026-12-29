@@ -74,6 +74,8 @@ To look at a chart without leaving the terminal, also over SSH, use `show` with 
 bplot show examples/penguins.csv --x flipper_length_mm --y body_mass_g --color species
 ```
 
+Add `--style characters` for plain text in a pipeline. Use `bplot help draw` or `bplot draw --help` for command help.
+
 ## Chart suggestions
 
 How does body mass vary across penguin species? Give `bplot suggest` the two columns and save its first choice.
@@ -153,6 +155,7 @@ The program is `target/bplot`. It needs no other files, so copy it to any folder
 ```sh
 blood test
 python3 tools/test_help.py  # runs the help examples with target/bplot
+python3 tools/test_contract.py  # replays the gallery and checks CLI behavior
 ```
 
 See [how the engine works](docs/architecture.md), the [contributor guide](CONTRIBUTING.md) and the

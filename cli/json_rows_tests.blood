@@ -33,3 +33,17 @@ test "JSON rows can be drawn, described, piped and named in a spec, and specs st
         assert std.sys.Fs.read_text("d.json")? == ROWS
     }
 }
+
+test "classification keeps JSON rows and specs even if the file changes before plotting" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("rows.json", std.bytes.of_str(ROWS))?
+        let input = classify("rows.json")?
+        std.sys.Fs.write("rows.json", std.bytes.of_str("[]"))?
+        let data = load_data(bplot.Spec.new("rows.json"), "", mut Shelf { keeps: false, paths: [], tables: [] }, move input.rows)?
+        assert data.table.rows == 2
+        std.sys.Fs.write("chart.json", std.bytes.of_str(r#"{"data":"rows.json","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}]}"#))?
+        let chart = classify("chart.json")?
+        std.sys.Fs.write("chart.json", std.bytes.of_str(ROWS))?
+        assert chart.spec.is_some() && chart.rows.is_empty()
+    }
+}
