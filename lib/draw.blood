@@ -30,12 +30,13 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
             .Ecdf => {}
             .Qq => {}
             .Ridgeline => {}
+            .Hexbin => {}
             .Line => cut = draw_lines(b.layers[i].special, art.palette, art.marks[i], f, layer, constant, mut spots, mut shapes)
             .Bar | .Histogram => {
                 cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut spots, mut shapes)
                 if last_bar == .Some(i) { draw_zero(f, bars_up, bars_flat, mut shapes) }
             }
-            .Tile => cut = draw_tiles(b, art.palette, art.marks[i], f, opacity, mut shapes)
+            .Tile => cut = draw_tiles(b.layers[i].special is .Some(.Hexbin), b, art.palette, art.marks[i], f, opacity, mut shapes)
             .Dash => cut = draw_dashes(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Box => cut = draw_boxes(spec, art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Range => {
@@ -320,7 +321,7 @@ priv fn draw_bars(palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool
 
 /// Fills the place of each pair of names or steps. There is a thin gap between neighboring names.
 /// Returns how many fall outside the axes.
-priv fn draw_tiles(b: Bound, palette: Palette, m: Marks, f: Frame, opacity: f64, mut shapes: Vec<Shape>) -> u64 {
+priv fn draw_tiles(hex: bool, b: Bound, palette: Palette, m: Marks, f: Frame, opacity: f64, mut shapes: Vec<Shape>) -> u64 {
     let gap: f64 = if f.panels[0].w / (f.xs[0].hi - f.xs[0].lo) > 8.0 && f.panels[0].h / (f.ys[0].hi - f.ys[0].lo) > 8.0 { 1.0 } else { 0.0 }
     let cut = b.cut_x is .Some(_) || b.cut_y is .Some(_)
     let gap_x: f64 = if !cut { gap } else if b.cut_x is .None && f.panels[0].w / (f.xs[0].hi - f.xs[0].lo) > 8.0 { 1.0 } else { 0.0 }
@@ -331,6 +332,12 @@ priv fn draw_tiles(b: Bound, palette: Palette, m: Marks, f: Frame, opacity: f64,
         let (x0, x1) = ends_at(b.cut_x, m.x[i])
         let (y0, y1) = ends_at(b.cut_y, m.y[i])
         let (p, q) = (f.at(m.panel_of(i), x0, y0), f.at(m.panel_of(i), x1, y1))
+        if hex {
+            let (cx, cy) = ((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0)
+            let (a, z) = ((p.1 + cy) / 2.0, (q.1 + cy) / 2.0)
+            shapes.push(.Area { points: [(cx, p.1), (q.0, a), (q.0, z), (cx, q.1), (p.0, z), (p.0, a)], fill: faded(palette.of(m.color[i]), opacity) })
+            continue
+        }
         let (left, right, top, bottom) = (snapped(p.0.min(q.0), cut), snapped(p.0.max(q.0), cut), snapped(p.1.min(q.1), cut), snapped(p.1.max(q.1), cut))
         shapes.push(.Rect { x: left + gap_x / 2.0, y: top + gap_y / 2.0, w: (right - left - gap_x).max(0.5), h: (bottom - top - gap_y).max(0.5), fill: faded(palette.of(m.color[i]), opacity) })
     }

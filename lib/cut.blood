@@ -28,9 +28,15 @@ priv fn cut_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Pro
     let i = first ?? return
     let u = b.layers[i]
     for j in 0..b.layers.len() {
+        if spec.layers[j].geom is .Tile && b.layers[j].special != u.special {
+            fail one(Problem { code: "mixed_axis", at: "layers[$j]", message: "choose one bin shape per plot" })
+        }
         if b.layers[j].tile && (b.layers[j].x != u.x || b.layers[j].y != u.y || (spec.layers[j].geom is .Tile && spec.layers[j].bins != spec.layers[i].bins)) {
             fail one(Problem { code: "mixed_axis", at: "layers[$j]", message: "tiles and the text in them need the same `x`, `y` and `bins`", suggest: "leave out `aes.x` and `aes.y` here" })
         }
+    }
+    if u.special is .Some(.Hexbin) && (!(b.x.holds is .Numbers) || !(b.y.holds is .Numbers)) {
+        fail one(Problem { code: "wrong_scale", at: "layers[$i]", message: "hexbin requires two numeric axes" })
     }
     if b.x.holds is .Names && b.y.holds is .Names {
         if spec.layers[i].bins is .Some(_) { fail one(Problem { code: "not_for_scale", at: "layers[$i].bins", message: "both axes hold names, and only numbers and dates can be binned", suggest: "leave out `bins`" }) }
@@ -38,8 +44,15 @@ priv fn cut_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Pro
     }
     let rows: Vec<u64> = []
     for j in 0..b.layers.len() { if b.layers[j].tile { rows.append_copy(usable[j].drawn) } }
-    if !(b.x.holds is .Names) { b.cut_x = .Some(cut_axis(b.columns[u.x ?? 0], b.x.kind, rows, spec.layers[i], i, "x")?) }
-    if !(b.y.holds is .Names) { b.cut_y = .Some(cut_axis(b.columns[u.y ?? 0], b.y.kind, rows, spec.layers[i], i, "y")?) }
+    if u.special is .Some(.Hexbin) {
+        let n: u64 = if spec.layers[i].bins is .Some(k) { k } else { tile_bins(rows.len()) }
+        let (x, y) = hex_grid(b.columns[u.x ?? 0], b.columns[u.y ?? 0], b.x.kind, b.y.kind, rows, n)?
+        b.cut_x = .Some(x)
+        b.cut_y = .Some(y)
+    } else {
+        if !(b.x.holds is .Names) { b.cut_x = .Some(cut_axis(b.columns[u.x ?? 0], b.x.kind, rows, spec.layers[i], i, "x")?) }
+        if !(b.y.holds is .Names) { b.cut_y = .Some(cut_axis(b.columns[u.y ?? 0], b.y.kind, rows, spec.layers[i], i, "y")?) }
+    }
     if b.cut_x is .Some(cut) { let c = b.stepped(u.x ?? 0, cut, rows); for l in mut b.layers { if l.tile { l.x = .Some(c) } } }
     if b.cut_y is .Some(cut) { let c = b.stepped(u.y ?? 0, cut, rows); for l in mut b.layers { if l.tile { l.y = .Some(c) } } }
 }
@@ -130,4 +143,38 @@ priv fn Cut.ends(c: Cut, x: f64) -> (f64, f64) {
         if c.places[middle] < x { from = middle + 1 } else { to = middle }
     }
     (c.lo[from], c.hi[from])
+}
+
+/// Pointy-top hexagons on two staggered rectangular lattices. In half-column
+/// units a row is sqrt(3) away, so distance squared is dx² + 3 dy².
+priv fn hex_grid(x: Column, y: Column, kx: ScaleKind, ky: ScaleKind, rows: [u64], bins: u64) -> (Cut, Cut) fails { Problems } {
+    let (a, z) = x.extent(rows)
+    let (b, h) = y.extent(rows)
+    if kx.is_same_place(a, z) || ky.is_same_place(b, h) {
+        fail one(Problem { code: "wrong_scale", at: "layers", message: "hexbin requires variation on both axes" })
+    }
+    let nx = 2 * bins
+    let ny = bins
+    let dx = (kx.even(z) - kx.even(a)) / nx.to_f64()
+    let dy = (ky.even(h) - ky.even(b)) / ny.to_f64()
+    let xs = hex_steps(kx, kx.even(a), dx, nx, 1.0, x.values.len())
+    let ys = hex_steps(ky, ky.even(b), dy, ny, 2.0 / 3.0, y.values.len())
+    for r in rows {
+        let px = (kx.even(x.values[r]) - kx.even(a)) / dx
+        let py = (ky.even(y.values[r]) - ky.even(b)) / dy
+        let best = std.f64.INFINITY
+        for offset in [0.0f64, 1.0] {
+            let i = (((px - offset) / 2.0).round().max(0.0) * 2.0 + offset).min(nx.to_f64() - offset)
+            let j = ((py - offset) / 2.0).round().max(0.0) * 2.0 + offset
+            if j > ny.to_f64() { continue }
+            let d = (px - i) * (px - i) + 3.0 * (py - j) * (py - j)
+            if d < best { best = d; xs.slot[r] = i.to_u64(); ys.slot[r] = j.to_u64() }
+        }
+    }
+    (xs, ys)
+}
+
+priv fn hex_steps(kind: ScaleKind, start: f64, step: f64, n: u64, radius: f64, rows: u64) -> Cut {
+    let centers: Vec<f64> = [start + i.to_f64() * step for i in 0..n + 1]
+    Cut { places: [kind.uneven(x) for x in centers], lo: [kind.uneven(x - radius * step) for x in centers], hi: [kind.uneven(x + radius * step) for x in centers], slot: Vec.filled<u64>(rows, 0), bins: .None }
 }

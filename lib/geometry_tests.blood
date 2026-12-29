@@ -44,3 +44,14 @@ test "panel aspect preserves canvas size and fits either dimension" {
         assert (a.frame.panels[0].w / a.frame.panels[0].h - ratio).abs() < 0.00001
     }
 }
+
+test "hexagonal bins conserve counts and draw six vertices per occupied cell" {
+    let t = table_of("x,y\n0,0\n0,0\n1,1\n2,2\n3,2\n")?
+    let s = Spec.parse(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"hexbin","bins":4}]}"#)?
+    let r = ready(s, t, [])?
+    assert sum_of(r.art.marks[0].value) == 5.0
+    let p = render_ready(r, .None, false)?.0
+    let count: u64 = 0
+    for shape in p.scene.shapes { if shape is .Area { points, .. } && points.len() == 6 { count += 1 } }
+    assert count == 4 && p.resolved.layers[0].geom is .Hexbin
+}

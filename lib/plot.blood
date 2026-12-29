@@ -56,6 +56,12 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
     // Special geometries reuse the channels and scale planning of a primitive.
     for i in 0..spec.layers.len() {
         match asked.layers[i].geom {
+            .Hexbin => {
+                let layer = spec.layers[i].clone()
+                spec.layers[i].geom = .Tile
+                if layer.stat is .None && (spec.aes.color is .Some(_) || (layer.aes is .Some(a) && a.color is .Some(_))) { spec.layers[i].stat = .Some(.Mean) }
+                if layer.bins is .None { spec.layers[i].bins = BinCount.check(tile_bins(read)) }
+            }
             .Ridgeline => spec.layers[i].geom = .Density
             .Qq => {
                 let aes = spec.layers[i].aes.clone() ?? Aes {}
@@ -556,6 +562,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
             .Ecdf => {}
             .Qq => {}
             .Ridgeline => {}
+            .Hexbin => {}
             .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box | .Bracket => {}
             .Density => {
                 let on_bars = for l in spec.layers { if l.stat is .Some(.Bin) { break true } } else { false }
@@ -605,6 +612,7 @@ priv fn over_fills(layers: [Layer], i: u64) -> bool {
             .Ecdf => {}
             .Qq => {}
             .Ridgeline => {}
+            .Hexbin => {}
             .Tile => return true
             .Bar | .Histogram | .Box | .Density | .Band => if !words { return true }
             .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range | .Bracket => {}
