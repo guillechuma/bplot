@@ -95,6 +95,59 @@ class Contract(unittest.TestCase):
             error = json.loads(self.cli(*args, invalid, status=1))["errors"][0]
             self.assertEqual(error["code"], "incompatible_units")
 
+    def test_scientific_replay(self):
+        (self.cwd / "grid.csv").write_text(
+            "x_s,y_m,z,g,id,w\n0,0,1,A,i,1\n1,0,2,A,j,2\n2,0,4,A,k,3\n"
+            "0,1,2,B,i,2\n1,1,4,B,k,2\n2,1,8,B,j,2\n"
+            "0,2,3,C,k,1\n1,2,7,C,j,2\n2,2,12,C,i,3\n")
+        xy = {"x": "x_s", "y": "y_m"}
+        grouped = {"x": "g", "y": "z"}
+        cases = [
+            (xy, [{"geom": "step", "stat": "mean"}]),
+            ({"x": "z", "color": "g"}, [{"geom": "ecdf"}]),
+            ({"y": "z", "color": "g"}, [{"geom": "qq"}]),
+            ({"x": "z", "y": "g"}, [{"geom": "ridgeline"}]),
+            (xy, [{"geom": "hexbin", "bins": 3}]),
+            (dict(xy, color="z"), [{"geom": "hexbin", "bins": 3, "stat": "sum"}]),
+            (dict(xy, color="z"), [{"geom": "contour", "bands": 4}]),
+            (dict(xy, color="z"), [{"geom": "contour", "bands": 4, "filled": True}]),
+            (grouped, [{"geom": "range", "weight": "w", "confidence": 0.9}]),
+            (grouped, [{"geom": "range", "bootstrap": 1000, "confidence": 0.99}]),
+            (grouped, [{"geom": "box"}, {"geom": "bracket", "paired_by": "id"}]),
+            (xy, [{"geom": "point", "missing": "error"}]),
+        ]
+        for number, (aes, layers) in enumerate(cases):
+            with self.subTest(case=number, layers=layers):
+                spec = dict(data="grid.csv", aes=aes, layers=layers)
+                if number == len(cases) - 1:
+                    spec.update(aspect=1, scales={"x": {"type": "symlog", "secondary_unit": "ms"},
+                                                  "y": {"secondary_unit": "cm"}})
+                (self.cwd / "input.json").write_text(json.dumps(spec))
+                report = json.loads(self.cli("draw", "input.json", "-o", "first.svg"))
+                self.assertEqual(report["layers"][0]["geom"], layers[0]["geom"])
+                svg, resolved = self.replay("input.json")
+                self.assertEqual(svg, (self.cwd / "first.svg").read_bytes())
+                self.assertEqual(json.loads(resolved)["layers"][0]["geom"], layers[0]["geom"])
+                self.cli("draw", "-", "-o", "again.png", stdin=resolved)
+                self.cli("draw", "input.json", "-o", "first.png")
+                self.assertTrue((self.cwd / "again.png").read_bytes() == (self.cwd / "first.png").read_bytes())
+
+    def test_inference_methods(self):
+        (self.cwd / "samples.csv").write_text("g,v,w\nA,2,1\nA,3,2\nA,4,3\nB,4,1\nB,5,1\nB,6,1\n")
+        def result(**options):
+            spec = dict(data="samples.csv", aes={"x": "g", "y": "v"},
+                        layers=[dict(geom="range", **options)])
+            return json.loads(self.cli("check", "-", stdin=json.dumps(spec)))["layers"][0]
+        ci = result(confidence=0.90)
+        self.assertEqual(ci["confidence"], 0.90)
+        self.assertAlmostEqual(ci["ranges"][0]["high"], 3 + 2.91998558035 / math.sqrt(3))
+        weighted = result(weight="w", confidence=0.90)
+        self.assertAlmostEqual(weighted["ranges"][0]["mean"], 20 / 6)
+        self.assertAlmostEqual(weighted["ranges"][1]["low"], ci["ranges"][1]["low"])
+        bootstrap = result(bootstrap=2000)
+        self.assertEqual(bootstrap, result(bootstrap=2000))
+        self.assertEqual(bootstrap["ranges"][0]["method"], "bootstrap")
+
     def test_gallery(self):
         recipes = json.loads(self.cli("guide", "recipes", "--json"))
         self.assertGreaterEqual(len(recipes), 46)

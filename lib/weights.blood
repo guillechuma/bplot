@@ -28,17 +28,3 @@ priv fn weighted_range(xs: [f64], weights: [f64], level: f64) -> (f64, f64, f64,
     if !off.is_finite() || off > LARGEST { return (mean, std.f64.NAN, std.f64.NAN, .None) }
     (mean, mean - off, mean + off, .Some(.WeightedT))
 }
-
-priv fn student_quantile(df: f64, level: f64) -> f64 {
-    let hi: f64 = 1.0
-    while t_both_sides(hi, df) > 1.0 - level {
-        hi *= 2.0
-        if hi > LARGEST { return std.f64.NAN }
-    }
-    let lo: f64 = 0.0
-    for _ in 0..60 {
-        let mid = (lo + hi) / 2.0
-        if t_both_sides(mid, df) > 1.0 - level { lo = mid } else { hi = mid }
-    }
-    (lo + hi) / 2.0
-}

@@ -268,11 +268,26 @@ priv fn trend_marks(b: Bound, level: f64, stat: Stat, u: Uses, rows: Vec<u64>, i
 /// Invert the two-sided tail. Zero degrees of freedom selects the normal law.
 priv fn critical_value(free: u64, level: f64) -> f64 {
     if level == 0.95 { return if free == 0 { Z_95 } else { t_95(free) } }
-    let (lo, hi) = (0.0f64, 10000.0f64)
+    if free > 0 { return student_quantile(free.to_f64(), level) }
+    let (lo, hi) = (0.0f64, 10.0f64)
     for _ in 0..60 {
         let mid = (lo + hi) / 2.0
-        let tail = if free == 0 { std.f64.erfc(mid / 2.0f64.sqrt()) } else { t_both_sides(mid, free.to_f64()) }
+        let tail = std.f64.erfc(mid / 2.0f64.sqrt())
         if tail > 1.0 - level { lo = mid } else { hi = mid }
+    }
+    (lo + hi) / 2.0
+}
+
+priv fn student_quantile(df: f64, level: f64) -> f64 {
+    let hi: f64 = 1.0
+    while t_both_sides(hi, df) > 1.0 - level {
+        hi *= 2.0
+        if hi > LARGEST { return std.f64.NAN }
+    }
+    let lo: f64 = 0.0
+    for _ in 0..60 {
+        let mid = (lo + hi) / 2.0
+        if t_both_sides(mid, df) > 1.0 - level { lo = mid } else { hi = mid }
     }
     (lo + hi) / 2.0
 }

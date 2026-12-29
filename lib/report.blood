@@ -83,12 +83,12 @@ pub struct Spread {
     @std.Json(omit_empty) pub all: Option<Vec<f64>> = .None
 }
 
-/// Method used for a group's 95% confidence interval.
+/// Method used for a group's confidence interval.
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(rename_all: "snake_case")
 pub enum IntervalMethod { WeightedT, Wilson, StudentT, Bootstrap }
 
-/// A sample mean and its 95% confidence interval.
+/// A sample mean and its confidence interval.
 @derive(Eq, Show, std.Json)
 pub struct MeanRange {
     @std.Json(omit_empty) pub bootstrap: Option<u64> = .None
@@ -149,7 +149,7 @@ pub struct Fit {
     @std.Json(omit_empty) pub group: str = ""
     pub rows: u64
     pub slope: f64
-    /// Where the true slope probably is, with 95% confidence.
+    /// Two-sided confidence interval at the layer’s confidence level.
     pub slope_range: Vec<f64>
     /// What the slope counts, when it isn't simply y for each 1 of x.
     @std.Json(omit_empty) pub slope_unit: str = ""
