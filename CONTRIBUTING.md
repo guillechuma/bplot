@@ -39,9 +39,16 @@ If the guide or gallery changes, rebuild and regenerate the affected files befor
 - Compare loading and shared-query memory with
   `python3 tools/bench_loading.py /path/to/old/bplot target/bplot` on the same host and Blood version.
   It verifies that the reports and SVGs agree before reporting times and peak memory.
-- To compare suggestion costs on Linux or macOS, run
-  `python3 tools/bench_suggest.py /path/to/old/bplot target/bplot`. This measures a deterministic wide CSV,
-  including process startup and peak resident memory. Use similarly optimized binaries.
+- To see whether the tests notice bugs, run `python3 tools/plant_bugs.py`. It breaks one line at a time in a copy. A new
+  rule about what a plot shows gets a planted bug there.
+- To compare the speed and memory of two builds on Linux or macOS, run
+  `python3 tools/bench.py /path/to/old/bplot target/bplot`. Build both with the same flags.
+- To see how often agents draw the right plot with only the guide, run `python3 tools/first_try.py --runs 3 --keep FOLDER`
+  before and after a change to the guide, the spec or the errors. It starts 36 agents with `claude`, which costs about $8.
+- The `gates` workflow plants the bugs on each push that changes the program, and compares its speed with the commit
+  before the push.
+- Decisions follow the [principles](.claude/skills/design-principles/SKILL.md) and
+  [goals](.claude/skills/project-goals/SKILL.md), which are also skills for agents.
 
 ## Upgrade Blood
 

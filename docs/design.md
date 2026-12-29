@@ -2,6 +2,8 @@
 
 Historical design agreed on 2026-12-24. This document records the original plan. Some goals and
 implementation details have since changed. For example, bplot now supports [SQL joins](guide/sql.md).
+The [principles](../.claude/skills/design-principles/SKILL.md) and
+[goals](../.claude/skills/project-goals/SKILL.md) in use now are kept apart from it.
 See [the architecture](architecture.md) for the current engine and [the guide](README.md) for CLI behavior.
 
 `bplot` turns a small JSON spec and a data file into a good-looking plot. It is a single command-line
