@@ -31,12 +31,15 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
             .Qq => {}
             .Ridgeline => {}
             .Hexbin => {}
+            .Contour => {}
             .Line => cut = draw_lines(b.layers[i].special, art.palette, art.marks[i], f, layer, constant, mut spots, mut shapes)
             .Bar | .Histogram => {
                 cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut spots, mut shapes)
                 if last_bar == .Some(i) { draw_zero(f, bars_up, bars_flat, mut shapes) }
             }
-            .Tile => cut = draw_tiles(b.layers[i].special is .Some(.Hexbin), b, art.palette, art.marks[i], f, opacity, mut shapes)
+            .Tile => if b.layers[i].special is .Some(.Contour) {
+                draw_contours(b, art.palette, art.marks[i], f, layer, mut shapes)
+            } else { cut = draw_tiles(b.layers[i].special is .Some(.Hexbin), b, art.palette, art.marks[i], f, opacity, mut shapes) }
             .Dash => cut = draw_dashes(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Box => cut = draw_boxes(spec, art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Range => {

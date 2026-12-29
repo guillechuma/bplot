@@ -55,3 +55,16 @@ test "hexagonal bins conserve counts and draw six vertices per occupied cell" {
     for shape in p.scene.shapes { if shape is .Area { points, .. } && points.len() == 6 { count += 1 } }
     assert count == 4 && p.resolved.layers[0].geom is .Hexbin
 }
+
+test "contours interpolate a plane and support filled bands" {
+    let spec = r#"{"data":"d","aes":{"x":"x","y":"y","color":"z"},"layers":[{"geom":"contour","bands":2,"filled":false}]}"#
+    let rows = "x,y,z\n0,0,0\n1,0,2\n0,1,0\n1,1,2\n"
+    let lines = plot_of(spec, rows)?
+    let filled = plot_of(spec.replace("false", "true"), rows)?
+    let segments: u64 = 0
+    for s in lines.scene.shapes {
+        if s is .Path { points, width, .. } && width == 1.5 && points.len() == 2 && points[0].0 == points[1].0 { segments += 1 }
+    }
+    assert segments >= 2
+    assert (for s in filled.scene.shapes { if s is .Area { .. } { break true } } else { false })
+}

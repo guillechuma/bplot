@@ -35,6 +35,12 @@ priv fn cut_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Pro
             fail one(Problem { code: "mixed_axis", at: "layers[$j]", message: "tiles and the text in them need the same `x`, `y` and `bins`", suggest: "leave out `aes.x` and `aes.y` here" })
         }
     }
+    if u.special is .Some(.Contour) {
+        let c = u.color ?? fail one(Problem { code: "missing_key", at: "aes.color", message: "contours need a numeric height column" })
+        if !(b.x.holds is .Numbers && b.y.holds is .Numbers && b.columns[c].meaning.is_numeric()) {
+            fail one(Problem { code: "wrong_meaning", at: "layers[$i]", message: "contours need numeric x, y and color" })
+        }
+    }
     if u.special is .Some(.Hexbin) && (!(b.x.holds is .Numbers) || !(b.y.holds is .Numbers)) {
         fail one(Problem { code: "wrong_scale", at: "layers[$i]", message: "hexbin requires two numeric axes" })
     }
@@ -52,6 +58,13 @@ priv fn cut_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Pro
     } else {
         if !(b.x.holds is .Names) { b.cut_x = .Some(cut_axis(b.columns[u.x ?? 0], b.x.kind, rows, spec.layers[i], i, "x")?) }
         if !(b.y.holds is .Names) { b.cut_y = .Some(cut_axis(b.columns[u.y ?? 0], b.y.kind, rows, spec.layers[i], i, "y")?) }
+    }
+    if u.special is .Some(.Contour) {
+        for cut in [b.cut_x.clone(), b.cut_y.clone()] {
+            if cut is .Some(s) && (s.places.len() < 2 || s.bins is .Some(_)) { fail one(Problem { code: "uneven_tiles", at: "layers[$i]", message: "contours need at least two distinct grid coordinates on each axis" }) }
+        }
+        let (lo, hi) = b.columns[u.color ?? 0].extent(rows)
+        if lo == hi { fail one(Problem { code: "wrong_scale", at: "aes.color", message: "contours need variation in height" }) }
     }
     if b.cut_x is .Some(cut) { let c = b.stepped(u.x ?? 0, cut, rows); for l in mut b.layers { if l.tile { l.x = .Some(c) } } }
     if b.cut_y is .Some(cut) { let c = b.stepped(u.y ?? 0, cut, rows); for l in mut b.layers { if l.tile { l.y = .Some(c) } } }

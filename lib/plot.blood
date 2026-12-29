@@ -56,6 +56,10 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
     // Special geometries reuse the channels and scale planning of a primitive.
     for i in 0..spec.layers.len() {
         match asked.layers[i].geom {
+            .Contour => {
+                spec.layers[i].geom = .Tile
+                spec.layers[i].stat = .Some(.Identity)
+            }
             .Hexbin => {
                 let layer = spec.layers[i].clone()
                 spec.layers[i].geom = .Tile
@@ -563,6 +567,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
             .Qq => {}
             .Ridgeline => {}
             .Hexbin => {}
+            .Contour => {}
             .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box | .Bracket => {}
             .Density => {
                 let on_bars = for l in spec.layers { if l.stat is .Some(.Bin) { break true } } else { false }
@@ -613,6 +618,7 @@ priv fn over_fills(layers: [Layer], i: u64) -> bool {
             .Qq => {}
             .Ridgeline => {}
             .Hexbin => {}
+            .Contour => {}
             .Tile => return true
             .Bar | .Histogram | .Box | .Density | .Band => if !words { return true }
             .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range | .Bracket => {}

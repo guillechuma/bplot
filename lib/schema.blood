@@ -130,6 +130,8 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("bootstrap", .Whole { lo: 1, hi: 100000 }, "Number of deterministic percentile bootstrap resamples for a mean range (at least 100)")
             key("weight", .Column, "Nonnegative weights for a sum, mean, median or mean range")
             key("missing", .Names { names: spec_names<MissingPolicy>() }, "Use drop to remove incomplete rows, error to refuse them or gap for breaks in lines")
+            key("bands", .Whole { lo: 1, hi: 100 }, "Number of color bands divided by contour lines, from 2 to 100")
+            key("filled", .Bool, "Fill the bands between contour levels")
             key("bandwidth", .Number { lo: 0.0, hi: std.f64.INFINITY }, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail")
             key("pairs", .Pairs, "Which groups each `bracket` compares: `[[\"Control\", \"Drug A\"], [\"Control\", \"Drug B\"]]`. All pairs if left out, for up to 4 groups")
         ]

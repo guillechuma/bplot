@@ -1,0 +1,79 @@
+/// Piecewise-linear contours over a regular grid. Split each square at its
+/// average height to resolve saddles without favoring either diagonal.
+namespace bplot
+
+@derive(Copy)
+priv struct Vertex { x: f64, y: f64, z: f64 }
+
+priv fn crossing(a: Vertex, b: Vertex, z: f64) -> Vertex {
+    let t = (z - a.z) / (b.z - a.z)
+    Vertex { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y), z }
+}
+
+priv fn clipped_band(poly: [Vertex], z: f64, above: bool) -> Vec<Vertex> {
+    let out: Vec<Vertex> = []
+    if poly.is_empty() { return out }
+    let prev = poly[poly.len() - 1]
+    for v in poly {
+        if (v.z >= z) != (prev.z >= z) { out.push(crossing(prev, v, z)) }
+        if (v.z >= z) == above { out.push(v) }
+        prev = v
+    }
+    out
+}
+
+priv fn draw_contours(b: Bound, palette: Palette, m: Marks, f: Frame, layer: Layer, mut shapes: Vec<Shape>) {
+    let xs = b.cut_x.clone() ?? return
+    let ys = b.cut_y.clone() ?? return
+    let nx = xs.places.len()
+    let ny = ys.places.len()
+    let grid: Map<u64, Vertex> = Map.new()
+    let keys: Vec<u64> = []
+    for i in 0..m.x.len() {
+        let panel = m.panel_of(i)
+        let (x, y) = f.at(panel, m.x[i], m.y[i])
+        let key = (panel * ny + ys.slot[m.row[i]]) * nx + xs.slot[m.row[i]]
+        grid.insert(key, Vertex { x, y, z: m.color[i] })
+        keys.push(key)
+    }
+    let bands = layer.bands ?? 8
+    let opacity = layer.set.opacity ?? 1.0
+    let kind = palette.kind()
+    let lo = kind.even(palette.lo)
+    let step = (kind.even(palette.hi) - lo) / bands.to_f64()
+    for key in keys {
+        let col = key % nx
+        let row = (key / nx) % ny
+        if col + 1 == nx || row + 1 == ny { continue }
+        // Adjacent slots can straddle a wholly missing row or column.
+        if xs.hi[col] < xs.lo[col + 1] || ys.hi[row] < ys.lo[row + 1] { continue }
+        let a = grid.lookup(key) ?? continue
+        let d = grid.lookup(key + 1) ?? continue
+        let e = grid.lookup(key + nx + 1) ?? continue
+        let g = grid.lookup(key + nx) ?? continue
+        let center = Vertex { x: (a.x + e.x) / 2.0, y: (a.y + e.y) / 2.0, z: (a.z + d.z + e.z + g.z) / 4.0 }
+        for (u, v) in [(a, d), (d, e), (e, g), (g, a)] {
+            let tri: Vec<Vertex> = [u, v, center]
+            for k in 0..bands {
+                let z = kind.uneven(lo + step * k.to_f64())
+                if layer.filled ?? false {
+                    let poly = if k == 0 { tri.clone() } else { clipped_band(tri, z, true) }
+                    if k + 1 < bands { poly = clipped_band(poly, kind.uneven(lo + step * (k + 1).to_f64()), false) }
+                    if poly.len() < 3 { continue }
+                    let color = palette.of(kind.uneven(lo + step * (k.to_f64() + 0.5)))
+                    shapes.push(.Area { points: [(p.x, p.y) for p in poly], fill: faded(color, opacity) })
+                } else if k > 0 {
+                    let pts: Vec<(f64, f64)> = []
+                    for j in 0..3 {
+                        let p = tri[j]
+                        let q = tri[(j + 1) % 3]
+                        if (p.z >= z) == (q.z >= z) { continue }
+                        let t = crossing(p, q, z)
+                        pts.push((t.x, t.y))
+                    }
+                    if pts.len() == 2 && pts[0] != pts[1] { shapes.push(.Path { points: move pts, width: 1.5, color: faded(palette.of(z), opacity) }) }
+                }
+            }
+        }
+    }
+}

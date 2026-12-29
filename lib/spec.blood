@@ -4,6 +4,7 @@ namespace bplot
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
 pub enum Geom {
+    Contour
     Hexbin
     Ridgeline
     Qq
@@ -147,6 +148,8 @@ pub struct Settings {
 
 @derive(Eq, Show, std.Json)
 pub struct Layer {
+    @std.Json(omit_empty) pub filled: Option<bool> = .None
+    @std.Json(omit_empty) pub bands: Option<u64> = .None
     @std.Json(omit_empty) pub missing: Option<MissingPolicy> = .None
     @std.Json(omit_empty) pub weight: Option<str> = .None
     @std.Json(omit_empty) pub bootstrap: Option<u64> = .None
@@ -293,6 +296,7 @@ pub fn Spec.files(spec: Spec) -> Vec<(str, str)> {
 /// The channels a geom can show.
 pub fn Geom.channels(g: Geom) -> Vec<str> {
     match g {
+        .Contour => ["x", "y", "color"]
         .Hexbin => ["x", "y", "color"]
         .Ridgeline => ["x", "y", "color"]
         .Qq => ["y", "color"]
@@ -310,6 +314,7 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
 
 pub fn Geom.settings(g: Geom) -> Vec<str> {
     match g {
+        .Contour => ["opacity"]
         .Hexbin => ["opacity"]
         .Ridgeline => ["color", "opacity"]
         .Qq => ["color", "size", "opacity", "shape"]
@@ -329,6 +334,7 @@ pub fn Geom.settings(g: Geom) -> Vec<str> {
 
 pub fn Geom.stats(g: Geom) -> Vec<Stat> {
     match g {
+        .Contour => [.Identity]
         .Hexbin => [.Count, .Mean, .Median, .Sum]
         .Ridgeline => [.Density]
         .Qq => [.Identity]
@@ -347,6 +353,7 @@ pub fn Geom.stats(g: Geom) -> Vec<Stat> {
 
 pub fn Geom.positions(g: Geom) -> Vec<Position> {
     match g {
+        .Contour => [.Identity]
         .Hexbin => [.Identity]
         .Ridgeline => [.Identity]
         .Qq => [.Identity]
@@ -859,7 +866,11 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         // Without a known geom, what goes with it can't be checked.
         let geom = r.choice<Geom>(item, at, "geom") ?? continue
         let layer = Layer.new(geom)
+        layer.filled = r.bool(item, at, "filled")
+        layer.bands = r.whole(item, at, "bands", 100)
+        if layer.bands == .Some(1) { r.problems.push(Problem { code: "out_of_range", at: "$at.bands", message: "choose 2 to 100 contour bands" }) }
         layer.missing = r.choice<MissingPolicy>(item, at, "missing")
+        if !(geom is .Contour) && (layer.bands is .Some(_) || layer.filled is .Some(_)) { r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "bands and filled require contour" }) }
         layer.weight = r.text(item, at, "weight")
         layer.bootstrap = r.whole(item, at, "bootstrap", 100000)
         if layer.bootstrap is .Some(n) && n < 100 { r.problems.push(Problem { code: "out_of_range", at: "$at.bootstrap", message: "use at least 100 resamples" }) }

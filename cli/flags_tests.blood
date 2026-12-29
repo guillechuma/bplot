@@ -2,7 +2,7 @@
 namespace bplot_cli
 
 /// Settings of a layer and columns that have no flag, because they need a spec: a list, an object, or more than one layer.
-priv const NO_FLAG: [str; 10] = ["layers[0].missing", "layers[0].weight", "layers[0].bootstrap", "layers[0].paired_by", "layers[0].confidence", "layers[0].aes", "layers[0].set", "layers[0].pairs", "layers[0].bandwidth", "aes.group"]
+priv const NO_FLAG: [str; 12] = ["layers[0].filled", "layers[0].bands", "layers[0].missing", "layers[0].weight", "layers[0].bootstrap", "layers[0].paired_by", "layers[0].confidence", "layers[0].aes", "layers[0].set", "layers[0].pairs", "layers[0].bandwidth", "aes.group"]
 
 test "every setting has a flag, or is left out on purpose" {
     let places: Vec<str> = [f.place.clone() for f in cli.parse<PlotArgs>(["d.csv"])?.flags()]
