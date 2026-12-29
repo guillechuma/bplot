@@ -237,6 +237,7 @@ pub struct Labels {
 
 @derive(Eq, Show, std.Json)
 pub struct Spec {
+    @std.Json(omit_empty) pub aspect: Option<f64> = .None
     /// A path, or an object with a path for each table name. See [[Spec.files]]. Null in a plot that uses the data
     /// of its figure.
     pub data: std.json.Value
@@ -692,6 +693,7 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode, part: str) -> Spec {
     // The theme of a plot in a figure is the figure's.
     if part == "plot" { spec.theme = .Null } else if root.get("theme") is .Some(node) { r.theme(node, "theme", true); spec.theme = node.to_value() }
     spec.legend = r.choice<LegendPlace>(root, "", "legend")
+    spec.aspect = r.number(root, "", "aspect", 0.01, 100.0)
     if root.get("size") is .Some(node) && part == "spec" { spec.size = r.size(node) }
     spec
 }

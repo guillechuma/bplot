@@ -66,6 +66,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             Key { required: true, ..key("layers", .PartList { part: "layer" }, "What to draw, bottom first") }
             key("fields", .Fields, "What columns mean, when the guess is wrong. A meaning, or an object")
             key("scales", part("scales"), "Changes to the axes, colors and shapes")
+            key("aspect", .Number { lo: 0.01, hi: 100.0 }, "Panel width divided by panel height")
             key("facet", part("facet"), "Repeat the plot for each value of a column")
             key("labels", part("labels"), "Titles. Axis titles come from column names if left out")
             key("legend", .Names { names: spec_names<LegendPlace>() }, "Where the legend goes")
@@ -94,6 +95,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             Key { required: true, ..key("layers", .PartList { part: "layer" }, "What to draw, bottom first") }
             key("fields", .Fields, "What columns mean, on top of the figure's")
             key("scales", part("scales"), "Changes to the axes, colors and shapes")
+            key("aspect", .Number { lo: 0.01, hi: 100.0 }, "Panel width divided by panel height")
             key("facet", part("facet"), "Repeat the plot for each value of a column")
             key("labels", part("labels"), "The plot's own titles")
             key("legend", .Names { names: spec_names<LegendPlace>() }, "A legend for this plot alone, or `none`")

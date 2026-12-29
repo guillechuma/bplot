@@ -310,6 +310,12 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
     // The right end of the panels lines up with other plots too.
     right = right.min(width - place.least.right + name_room)
     panel_w = (right - left - gap_x * (across - 1.0)) / across - name_room
+    if spec.aspect is .Some(ratio) {
+        let pad = (panel_w - likely_h * ratio).max(0.0) * across / 2.0
+        left += pad
+        right -= pad
+        panel_w -= 2.0 * pad / across
+    }
     let x_scales: Vec<Scale> = []
     let x_plans = with_brackets(spec, b, art, true, panel_w.max(40.0), likely_h.max(40.0))
     for j in 0..x_plans.len() {
@@ -333,6 +339,20 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
     let panels_bottom = (bottom - title_room - x_label_room - TICK_GAP + 4.0).min(height - place.least.bottom)
     let panels_top = (top + strip).max(place.least.top)
     let panel_h = (panels_bottom - panels_top - gap_y * (down - 1.0)) / down
+    if spec.aspect is .Some(ratio) {
+        // Tilted labels and aligned figures can further reduce available height.
+        let w = panel_w.min(panel_h * ratio)
+        let h = w / ratio
+        let dx = (panel_w - w) * across / 2.0
+        let dy = (panel_h - h) * down / 2.0
+        left += dx
+        right -= dx
+        panels_top += dy
+        panels_bottom -= dy
+        panel_w = w
+        panel_h = h
+        slot = panel_w / (x_scale.hi - x_scale.lo)
+    }
     if panel_w < 40.0 || panel_h < 40.0 {
         fail Problems { list: [Problem {
             code: "too_small", at: "size", message: "there is no room for the panels at ${number_label(width, 0, .Year)}×${number_label(height, 0, .Year)}"
