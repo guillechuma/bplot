@@ -147,3 +147,13 @@ test "effects follow requested comparison direction and method" {
     assert is_close(a.report.layers[1].comparisons[0].mean_difference ?? 0.0, 20.06)
     assert b.report.layers[1].comparisons[0].rank_biserial == .Some(-1.0)
 }
+
+test "matched subjects are paired by identifier and duplicates are refused" {
+    let spec = r#"{"data":"d","aes":{"x":"g","y":"v"},"layers":[{"geom":"box"},{"geom":"bracket","paired_by":"id"}]}"#
+    let rows = "g,v,id\nA,2,x\nA,3,y\nA,7,z\nB,4,z\nB,1,x\n"
+    let p = plot_of(spec, "${rows}B,1,y\n")?
+    let c = p.report.layers[1].comparisons[0]
+    assert c.df == .Some(2.0) && is_close(c.statistic ?? 0.0, 3.464101615)
+    let why = try { let _ = plot_of(spec, "${rows}B,1,x\n")?; "" } catch { Problems { list } => list[0].code.clone() }
+    assert why == "unmatched_subject"
+}

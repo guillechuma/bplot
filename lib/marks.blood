@@ -120,7 +120,7 @@ priv fn summary(stat: Stat, move values: Vec<f64>) -> f64 {
         .Count | .Bin => n.to_f64()
         .Identity | .Sum => sum_of(values)
         .Mean => sum_of(values) / n.to_f64()
-        .Median | .Quartiles | .Density | .Linear | .Smooth | .Welch | .MannWhitney => {
+        .Median | .Quartiles | .Density | .Linear | .Smooth | .Welch | .MannWhitney | .PairedT => {
             std.slice.sort_f64(mut values)
             if n % 2 == 1 { values[n / 2] } else { (values[n / 2 - 1] + values[n / 2]) / 2.0 }
         }

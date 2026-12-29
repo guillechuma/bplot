@@ -53,6 +53,7 @@ pub enum Stat {
     Welch
     /// A test that only looks at the order of values, for `bracket`.
     MannWhitney
+    PairedT
 }
 
 /// How marks that share a place are arranged.
@@ -141,6 +142,7 @@ pub struct Settings {
 
 @derive(Eq, Show, std.Json)
 pub struct Layer {
+    @std.Json(omit_empty) pub paired_by: Option<str> = .None
     @std.Json(omit_empty) pub confidence: Option<f64> = .None
     pub geom: Geom
     @std.Json(omit_empty) pub aes: Option<Aes> = .None
@@ -314,7 +316,7 @@ pub fn Geom.stats(g: Geom) -> Vec<Stat> {
         .Density => [.Density]
         .Trend => [.Linear, .Smooth]
         .Range => [.Identity, .Mean]
-        .Bracket => [.Welch, .MannWhitney, .Identity]
+        .Bracket => [.Welch, .MannWhitney, .PairedT, .Identity]
     }
 }
 
@@ -826,6 +828,8 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         // Without a known geom, what goes with it can't be checked.
         let geom = r.choice<Geom>(item, at, "geom") ?? continue
         let layer = Layer.new(geom)
+        layer.paired_by = r.text(item, at, "paired_by")
+        if layer.paired_by is .Some(_) && !(geom is .Bracket) { r.problems.push(Problem { code: "not_for_geom", at: "$at.paired_by", message: "only brackets compare pairs" }) }
         layer.confidence = r.number(item, at, "confidence", 0.001, 0.9999)
         if layer.confidence is .Some(_) && !(geom is .Range | .Trend) { r.problems.push(Problem { code: "not_for_geom", at: "$at.confidence", message: "confidence requires a mean range or trend" }) }
         if item.get("aes") is .Some(aes) {

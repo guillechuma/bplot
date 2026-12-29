@@ -276,7 +276,11 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
                 let found = Comparison { panel: panel_name(b.grid, panel), at: where, a: split.levels[one].clone(), b: split.levels[two].clone(), rows: [cells[p].values.len(), cells[q].values.len()], middles: [] }
                 if !(layer.stat is .Some(.Identity)) {
                     let (x, y) = (cells[p].values.clone(), cells[q].values.clone())
-                    let outcome = if layer.stat is .Some(.MannWhitney) { mann_whitney(x, y) } else { welch(x, y) }
+                    let outcome = if u.subject is .Some(id) {
+                        let a = rows_in(cells[p], b, split_by, rows, positions)
+                        let d = rows_in(cells[q], b, split_by, rows, positions)
+                        paired_test(b.columns[id].values, b.columns[measure ?? 0].values, a, d, i)?
+                    } else if layer.stat is .Some(.MannWhitney) { mann_whitney(x, y) } else { welch(x, y) }
                     if outcome is .Some(o) {
                         found.middles = [o.middles.0, o.middles.1]
                         if layer.stat is .Some(.MannWhitney) {
@@ -290,7 +294,7 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
                         continue
                     }
                 }
-                if !(layer.stat is .Some(.Identity)) {
+                if u.subject is .None && !(layer.stat is .Some(.Identity)) {
                     let (one, other) = (rows_in(cells[p], b, split_by, rows, positions), rows_in(cells[q], b, split_by, rows, positions))
                     if pairing(b.subjects, one, other) is .Some(name) {
                         m.paired.push("`$name` in ${found.groups()}")
@@ -528,4 +532,28 @@ priv fn draw_brackets(spec: Spec, all: Vec<Marks>, i: u64, f: Frame, flat: bool,
         }
     }
     cut
+}
+
+/// Compare matched observations, rejecting duplicates and incomplete pairs.
+priv fn paired_test(ids: [f64], values: [f64], a: [u64], b: [u64], i: u64) -> Option<Outcome> fails { Problems } {
+    let bad = Problem { code: "unmatched_subject", at: "layers[$i].paired_by", message: "each subject needs exactly one observation in each compared group" }
+    if a.len() != b.len() { fail one(bad) }
+    let left: Map<u64, f64> = Map.new()
+    for r in a {
+        if ids[r].is_nan() || left.contains(ids[r].to_u64()) { fail one(bad) }
+        left.insert(ids[r].to_u64(), values[r])
+    }
+    let diffs: Vec<f64> = []
+    for r in b {
+        if ids[r].is_nan() { fail one(bad) }
+        let x = left.lookup(ids[r].to_u64()) ?? fail one(bad)
+        diffs.push(x - values[r])
+        left.remove(ids[r].to_u64())
+    }
+    if a.len() < 2 || is_constant(diffs) { return .None }
+    let n = a.len().to_f64()
+    let mean = sum_of(diffs) / n
+    let variance = sum_of([(v - mean) * (v - mean) for v in diffs]) / (n - 1.0)
+    let t = mean / (variance / n).sqrt()
+    .Some(Outcome { middles: (sum_of([values[r] for r in a]) / n, sum_of([values[r] for r in b]) / n), statistic: t, df: .Some(n - 1.0), p: t_both_sides(t, n - 1.0) })
 }

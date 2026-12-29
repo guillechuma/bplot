@@ -453,7 +453,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
     if b.color() is .None && b.size() is .None && b.shape() is .None { spec.legend = .Some(.None) }
     if spec.legend is .None { spec.legend = .Some(.Right) }
     for i in 0..b.columns.len() {
-        if b.worked == .Some(i) { continue }
+        if b.worked == .Some(i) || (for u in b.layers { if u.subject == .Some(i) { break true } } else { false }) { continue }
         let c = b.columns[i].clone()
         let levels = spec.fields.lookup(c.name) ?? Field.new(.None)
         spec.fields.insert(c.name.clone(), Field { meaning: .Some(c.meaning), unit: c.source_unit.clone(), display_unit: if c.source_unit != c.unit || levels.display_unit != "" { c.unit.clone() } else { "" }, levels: levels.levels.clone(), format: levels.format.clone() })
@@ -794,14 +794,15 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         let count = art.marks[i].compared.len()
         let at = "layers[$i]"
         if spec.layers[i].stat is .Some(.Identity) { notes.push(Problem { code: "given_result", at, message: "the bracket shows `${spec.layers[i].set.label ?? ""}` as the spec has it. Nothing was tested" }); continue }
-        let method = if spec.layers[i].stat is .Some(.MannWhitney) { "the Mann-Whitney test" } else { "Welch's t-test" }
+        let paired = spec.layers[i].stat is .Some(.PairedT)
+        let method = if paired { "the paired t-test" } else if spec.layers[i].stat is .Some(.MannWhitney) { "the Mann-Whitney test" } else { "Welch's t-test" }
         let caption = std.text.ascii_lower_str(spec.labels.caption)
-        let named = caption.contains(if spec.layers[i].stat is .Some(.MannWhitney) { "mann-whitney" } else { "welch" })
+        let named = caption.contains(if paired { "paired" } else if spec.layers[i].stat is .Some(.MannWhitney) { "mann-whitney" } else { "welch" })
         let stars = spec.layers[i].set.stars ?? false
         let explained = named && (count <= 1 || caption.contains("holm")) && (!stars || caption.contains("*"))
         let fixed = if count > 1 { ", corrected for $count comparisons with Holm's method" } else { "" }
         notes.push(Problem {
-            code: "tested_groups", at, message: "the p-values are from $method$fixed. It takes every row for a separate subject, so it isn't for repeated measurements of the same ones"
+            code: "tested_groups", at, message: if paired { "the p-values are from $method$fixed, matched by subject" } else { "the p-values are from $method$fixed. It takes every row for a separate subject, so it isn't for repeated measurements of the same ones" }
             suggest: if !art.marks[i].paired.is_empty() || explained { "" } else { "say in a caption: ${if stars { "* p < 0.05, ** p < 0.01, *** p < 0.001, " } else { "" }}$method$fixed" }
         })
     }

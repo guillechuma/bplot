@@ -3,6 +3,7 @@ namespace bplot
 
 /// The columns one layer uses, as positions in [[Bound.columns]].
 struct Uses {
+    subject: Option<u64> = .None
     x: Option<u64> = .None
     y: Option<u64> = .None
     color: Option<u64> = .None
@@ -104,6 +105,14 @@ priv fn bind(mut spec: Spec, table: Table, shared: Shared = Shared {}) -> Bound 
     }
     let layers: Vec<Uses> = []
     for i in 0..spec.layers.len() { layers.push(k.uses(table, i)) }
+    for i in 0..layers.len() {
+        if spec.layers[i].paired_by is .Some(name) {
+            if table.find(name) is .Some(j) {
+                layers[i].subject = .Some(k.columns.len())
+                k.columns.push(table.column(j, Field.new(.Some(.Id))))
+            } else { k.no_column(name, "layers[$i].paired_by") }
+        }
+    }
     k.unused_channels(layers)
     let grid = k.grid(table)
     // What follows needs every column.
@@ -159,7 +168,7 @@ priv fn bind(mut spec: Spec, table: Table, shared: Shared = Shared {}) -> Bound 
     // Display channels such as point shape and text labels can identify subjects.
     let compared: Vec<str> = []
     for i in 0..layers.len() {
-        if !(spec.layers[i].geom is .Bracket) || spec.layers[i].stat is .Some(.Identity) { continue }
+        if !(spec.layers[i].geom is .Bracket) || spec.layers[i].stat is .Some(.Identity) | .Some(.PairedT) { continue }
         let u = layers[i]
         for c in [u.x, u.y, u.group, u.color] {
             if c is .Some(j) { compared.push(k.columns[j].name.clone()) }
@@ -595,7 +604,11 @@ priv fn Binder.join_bars(mut k: Binder, i: u64, mut layers: Vec<Uses>, mut spec:
 priv fn Binder.settle_bracket(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> Uses {
     let at = "layers[$i]"
     let layer = spec.layers[i].clone()
-    if layer.set.label is .Some(_) && layer.stat is .Some(.Welch) | .Some(.MannWhitney) { k.add(Problem { code: "not_for_stat", at: "$at.set.label", message: "the bracket shows either these words or the p-value of its test", suggest: "remove `label`, or remove `stat`" }) }
+    if layer.paired_by is .Some(_) && layer.stat is .None { layer.stat = .Some(.PairedT) }
+    if (layer.paired_by is .Some(_)) != (layer.stat is .Some(.PairedT)) {
+        k.add(Problem { code: "not_for_stat", at: "$at.paired_by", message: "paired_t requires paired_by and only paired_t accepts it" })
+    }
+    if layer.set.label is .Some(_) && layer.stat is .Some(.Welch) | .Some(.MannWhitney) | .Some(.PairedT) { k.add(Problem { code: "not_for_stat", at: "$at.set.label", message: "the bracket shows either these words or the p-value of its test", suggest: "remove `label`, or remove `stat`" }) }
     if layer.set.label is .None && layer.stat is .Some(.Identity) { k.add(Problem { code: "missing_key", at: "$at.set.label", message: "without a test, the bracket needs words", suggest: "p = 0.03" }) }
     spec.layers[i].stat = .Some(layer.stat ?? if layer.set.label is .Some(_) { .Identity } else { .Welch })
     spec.layers[i].position = .Some(.Identity)
