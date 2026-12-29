@@ -1,0 +1,37 @@
+namespace bplot
+
+/// Compute ranks independently within each panel and series. Keep the
+/// derived coordinate indexed by input row so color and hints stay aligned.
+priv fn rank_axis(mut b: Bound, i: u64, rows: Vec<u64>) fails { Problems } {
+    let u = b.layers[i]
+    let sample = u.x ?? 0
+    if !b.columns[sample].meaning.is_numeric() {
+        fail one(Problem { code: "wrong_meaning", at: "layers[$i]", message: "a distribution needs numeric observations" })
+    }
+    if !(b.y.kind is .Linear) { fail one(Problem { code: "wrong_scale", at: "scales.y", message: "cumulative probabilities need a linear axis" }) }
+    let xs = b.columns[sample].values.clone()
+    let values = Vec.filled<f64>(xs.len(), std.f64.NAN)
+    let group: Vec<u64> = [split_of(b, u, r) * b.grid.count + b.grid.of(r) for r in rows]
+    let order: Vec<u64> = [k for k in 0..rows.len()]
+    order.sort_by({ (p: u64, q: u64) -> std.Ordering =>
+        if group[p] != group[q] { group[p].cmp(group[q]) } else { xs[rows[p]].cmp(xs[rows[q]]) }
+    })
+    let start: u64 = 0
+    while start < rows.len() {
+        let end = start + 1
+        while end < rows.len() && group[order[end]] == group[order[start]] { end += 1 }
+        let k = start
+        while k < end {
+            let next = k + 1
+            while next < end && xs[rows[order[next]]] == xs[rows[order[k]]] { next += 1 }
+            for j in k..next { values[rows[order[j]]] = (next - start).to_f64() / (end - start).to_f64() }
+            k = next
+        }
+        start = end
+    }
+    let id = b.columns.len()
+    b.layers[i].derived = .Some(id)
+    b.layers[i].y = .Some(id)
+    b.columns.push(Column { name: "Cumulative probability", meaning: .Fraction, unit: "", guessed: false, values: move values, levels: [], missing: 0, unreadable: 0, strays: [], written: [], first: [], format: .None })
+    if b.y.domain is .None && b.y.kind is .Linear { b.y.domain = .Some((0.0, 1.0)) }
+}

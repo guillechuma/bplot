@@ -9,3 +9,11 @@ test "staircase follows x order and holds each value until the next point" {
     }
     assert found
 }
+
+test "empirical probabilities keep ties together within series" {
+    let t = table_of("x,g\n2,A\n1,A\n1,A\n2,B\n")?
+    let s = Spec.parse(r#"{"data":"d","aes":{"x":"x","color":"g"},"layers":[{"geom":"ecdf"}]}"#)?
+    let r = ready(s, t, [])?
+    let p = r.b.columns[r.b.layers[0].y ?? 0].values
+    assert p[0] == 1.0 && p[1] == 2.0 / 3.0 && p[1] == p[2] && p[3] == 1.0
+}

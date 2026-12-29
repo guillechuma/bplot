@@ -56,6 +56,13 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
     // Special geometries reuse the channels and scale planning of a primitive.
     for i in 0..spec.layers.len() {
         match asked.layers[i].geom {
+            .Ecdf => {
+                let aes = spec.layers[i].aes.clone() ?? Aes {}
+                let sample = aes.x.clone() ?? spec.aes.x.clone() ?? fail one(Problem { code: "missing_key", at: "aes.x", message: "ecdf needs a sample column" })
+                aes.y = .Some(sample)
+                spec.layers[i].aes = .Some(aes)
+                spec.layers[i].geom = .Line
+            }
             .Step => spec.layers[i].geom = .Line
             _ => {}
         }
@@ -89,6 +96,9 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
                 b.columns[c].reorder(order)
             }
         }
+    }
+    for i in 0..b.layers.len() {
+        if b.layers[i].special is .Some(.Ecdf) { rank_axis(mut b, i, usable[i].drawn)? }
     }
     cut_tiles(mut b, spec, usable)?
     work_out_tiles(mut b, spec, usable)?
@@ -143,6 +153,7 @@ priv fn finished(move r: Ready, placed: Placed) -> (Report, Spec) {
     // would instead request one label per observation when the spec is read again.
     for i in 0..r.b.layers.len() {
         if r.b.layers[i].special is .Some(g) {
+            spec.layers[i].aes = r.asked.layers[i].aes.clone()
             spec.layers[i].geom = g
             report.layers[i].geom = g
         }
@@ -229,7 +240,7 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
         }
         if b.grid.of(row) == b.grid.count { why = "missing"; column = b.grid.by.clone() }
         if why == "" { if u.x is .Some(c) { why = reject(b.columns[c], b.x, row, line || (computed && u.flat && !u.tile)); column = b.columns[c].name.clone() } }
-        if why == "" { if u.y is .Some(c) { why = reject(b.columns[c], b.y, row, line || (computed && !u.flat && !u.tile)); column = b.columns[c].name.clone() } }
+        if why == "" && !(u.special is .Some(.Ecdf)) { if u.y is .Some(c) { why = reject(b.columns[c], b.y, row, line || (computed && !u.flat && !u.tile)); column = b.columns[c].name.clone() } }
         if why == "" { if u.high is .Some(c) { if u.low is .Some(_) { why = reject(b.columns[c], if u.flat { b.x } else { b.y }, row, true); column = b.columns[c].name.clone() } } }
         if why == "" { if u.size is .Some(c) { if b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
         if why == "" { if u.color is .Some(c) { if !b.columns[c].meaning.is_names() && b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
@@ -484,7 +495,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
     if b.color() is .None && b.size() is .None && b.shape() is .None { spec.legend = .Some(.None) }
     if spec.legend is .None { spec.legend = .Some(.Right) }
     for i in 0..b.columns.len() {
-        if b.worked == .Some(i) || (for u in b.layers { if u.subject == .Some(i) { break true } } else { false }) { continue }
+        if b.worked == .Some(i) || (for u in b.layers { if u.subject == .Some(i) || u.derived == .Some(i) { break true } } else { false }) { continue }
         let c = b.columns[i].clone()
         let levels = spec.fields.lookup(c.name) ?? Field.new(.None)
         spec.fields.insert(c.name.clone(), Field { meaning: .Some(c.meaning), unit: c.source_unit.clone(), display_unit: if c.source_unit != c.unit || levels.display_unit != "" { c.unit.clone() } else { "" }, levels: levels.levels.clone(), format: levels.format.clone() })
@@ -534,6 +545,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 if on_bar && spec.layers[i].set.color is .None { spec.layers[i].set.color = .Some("ink") }
             }
             .Step => {}
+            .Ecdf => {}
             .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box | .Bracket => {}
             .Density => {
                 let on_bars = for l in spec.layers { if l.stat is .Some(.Bin) { break true } } else { false }
@@ -579,6 +591,7 @@ priv fn over_fills(layers: [Layer], i: u64) -> bool {
     for j in 0..i {
         match layers[j].geom {
             .Step => {}
+            .Ecdf => {}
             .Tile => return true
             .Bar | .Histogram | .Box | .Density | .Band => if !words { return true }
             .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range | .Bracket => {}
