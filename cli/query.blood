@@ -95,6 +95,9 @@ priv fn fact(mut db: bsqlite.Database, name: str, sql: str, sources: Vec<Source>
     let out: Vec<bplot.Fact> = []
     for i in 0..names.len() {
         if i >= values.len() || values[i] is .Null {
+            if values.len() > 0 && runnable(sql).swaps.len() > 0 {
+                fail only(bplot.Problem { code: "no_rows", at, message: "`corr` has no answer: it needs three rows with both values, and values on each side that differ enough for their size", suggest: "check its `WHERE`, or subtract a number near the values from them" })
+            }
             fail only(bplot.Problem { code: "no_rows", at, message: if values.len() == 0 || names.len() == 1 { "this `SELECT` found nothing" } else { "`${names[i]}` is empty in the row this `SELECT` found" }, suggest: "check its `WHERE` against the values `bplot describe` lists" })
         }
         let alone = names.len() == 1
@@ -105,7 +108,7 @@ priv fn fact(mut db: bsqlite.Database, name: str, sql: str, sources: Vec<Source>
 
 /// The columns and first row of a `SELECT`, and whether there are more rows.
 priv fn one_row(mut db: bsqlite.Database, sql: str) -> (Vec<str>, Vec<std.json.Value>, bool) needs { std.sys.Fs } fails { bsqlite.Error } {
-    let statement = db.prepare(sql)?
+    let statement = db.prepare(runnable(sql).sql)?
     let read = try { first_of(mut statement, mut db)? }
     let closed = try { close(move statement, mut db)? }
     let row = read?
@@ -151,6 +154,7 @@ priv fn warn_mixed_columns(s: Source, sql: str, at: str, mut warnings: Vec<bplot
 priv fn works_with(sql: str, column: str) -> bool {
     let words = names_in(sql)
     let low = std.text.ascii_lower_str(column)
+    let averaged = runnable(sql).swaps
     let names: Vec<str> = [low.clone()]
     for i in 0..words.len() {
         if i + 2 < words.len() && std.text.ascii_lower_str(words[i].text) == low && words[i + 1].text == "as" { names.push(std.text.ascii_lower_str(words[i + 2].text)) }
@@ -167,6 +171,7 @@ priv fn works_with(sql: str, column: str) -> bool {
             for sign in ["+", "-", "*", "/", "%", "<", ">", "<=", ">="] { if after.starts_with(sign) && !after.starts_with("--") || before.ends_with(sign) { return true } }
         }
         if i + 1 < words.len() && words[i + 1].follows && words[i + 1].text == "between" { return true }
+        for s in averaged { if words[i].from >= s.from && words[i].to <= s.to { return true } }
         if first == 0 { continue }
         if before.ends_with("(") && words[first - 1].calls && " max min avg sum total round abs ".contains(" ${std.text.ascii_lower_str(words[first - 1].text)} ") { return true }
         // Whether the last clause before the name is ORDER BY.
@@ -191,11 +196,13 @@ priv fn is_select(sql: str) -> bool {
 /// All the rows of a `SELECT`.
 priv fn answer(mut db: bsqlite.Database, sql: str) -> bplot.Table needs { std.sys.Fs } fails { bsqlite.Error } {
     // One row at a time, because `Database.query` keeps at most 128 MB of rows.
-    let statement = db.prepare(sql)?
+    let r = runnable(sql)
+    let statement = db.prepare(r.sql)?
     let read = try { rows_of(mut statement, mut db)? }
     let closed = try { close(move statement, mut db)? }
     let table = read?
     closed?
+    table.names = [r.name(n, sql) for n in table.names]
     table
 }
 
@@ -342,7 +349,7 @@ priv fn sql_problem(e: bsqlite.Error, sql: str, at: str, sources: Vec<Source>) -
     match e {
         .Sql { at: place } => {
             let bytes: [u8] = sql
-            let from = std.num.min(place, bytes.len())
+            let from = std.num.min(runnable(sql).place(place), bytes.len())
             let before = std.text.from_utf8_lossy(bytes[0..from]).trim()
             let rest = std.text.from_utf8_lossy(bytes[from..std.num.min(from + 30, bytes.len())]).trim()
             if before.ends_with(";") { return not_a_select(at, sources) }
@@ -350,10 +357,10 @@ priv fn sql_problem(e: bsqlite.Error, sql: str, at: str, sources: Vec<Source>) -
             let last = names_in(before)
             if rest.starts_with("(") && last.len() > 0 && before.ends_with(last[last.len() - 1].text) && !last[last.len() - 1].sql_word {
                 let function = last[last.len() - 1].text.clone()
-                let is_corr = std.text.ascii_lower_str(function) is "corr" | "correlation" | "pearson"
+                let is_corr = std.text.ascii_lower_str(function) is "corr" | "correl" | "correlation" | "pearson"
                 return bplot.Problem {
                     code: "bad_sql", at: at.clone(), message: "the SQL can't use `$function` with these values"
-                    suggest: if is_corr { "leave it out. The report has the correlation of more than 30 points as `r` in `clouds`" } else { "leave out functions SQLite doesn't have, and check how many values `$function` takes" }
+                    suggest: if is_corr { "corr(x, y), with two values and without `DISTINCT`, `FILTER` or `OVER`" } else { "leave out functions SQLite doesn't have, and check how many values `$function` takes" }
                 }
             }
             let next = names_in(rest)

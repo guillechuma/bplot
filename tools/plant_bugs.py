@@ -1,4 +1,4 @@
-"""Plant one bug at a time in a copy of the repository, and check that a test of the library fails for each.
+"""Plant one bug at a time in a copy of the repository, and check that a test fails for each.
 
 A bug that no test notices is a hole in the tests. So is a bug whose line is gone: move it to where the rule lives
 now. The gallery's pictures don't count, because tools/update_examples.sh would draw them again with the bug.
@@ -39,7 +39,9 @@ BUGS = [
     ("p-values aren't corrected for the number of comparisons", "lib/compare.blood", "compare", "(ps[order[k]] * (ps.len() - k).to_f64())", "(ps[order[k]])"),
     ("ties don't count in Mann-Whitney", "lib/compare.blood", "compare", "        ties += same * same * same - same\n", ""),
     ("rounding a p-value moves it across 0.05", "lib/compare.blood", "compare", "    while p < 0.05 && (std", "    while false && (std"),
+    ("corr counts rows with only one value", "cli/corr.blood", "corr", '("(($x) + 0.0 * ($y))", "(($y) + 0.0 * ($x))")', '("(1.0 * ($x))", "(1.0 * ($y))")'),
     # Rounding, which went wrong several times
+    ("corr answers when the digits are lost", "cli/corr.blood", "corr", "count($a) > 2 AND $xx > 1e-12 * avg($a * $a) AND $yy > 1e-12 * avg($b * $b)", "count($a) > 2"),
     ("a large offset hides the difference of two means", "lib/compare.blood", "regression", "let origin = if hi - lo < lo.abs().min(hi.abs()) { lo } else { 0.0 }", "let origin: f64 = 0.0"),
     ("fits lose small residuals", "lib/trend.blood", "trend", "        let residual = (ys[i] - y) - slope * (xs[i] - x)\n        left += residual * residual\n    }", "    }\n    left = (syy - slope * sxy).max(0.0)"),
     ("a flat line has an r2", "lib/trend.blood", "trend", "if syy > 0.0 { .Some((1.0 - left / syy).max(0.0)) } else { .None }", "if syy > 0.0 { .Some((1.0 - left / syy).max(0.0)) } else { .Some(0.0) }"),
@@ -70,14 +72,16 @@ def plant(bug, jobs):
         shutil.copytree(ROOT, copy, ignore=IGNORED)
         (copy / file).write_text(text.replace(code, broken))
         # One file of tests is quick and mostly notices. Only all of the library's can say that none does.
-        for target in [f"lib/{near}_tests.blood", "lib"]:
+        # The tests of the program include the gallery, so for its files only the ones named here count.
+        package = file.split("/")[0]
+        for target in [f"{package}/{near}_tests.blood", *(["lib"] if package == "lib" else [])]:
             picked, failed, output = tests(copy, jobs, "--fail-fast", target)
             if picked == 0 or failed:
                 break
     if picked == 0:
         return name, "BROKEN", "no test ran:\n" + output[-1500:]
     if failed == 0:
-        return name, "MISSED", f"all {picked} tests of the library pass with this bug in {file}"
+        return name, "MISSED", f"{picked} tests of {target} pass with this bug in {file}"
     return name, "caught", "" if target != "lib" else f"But not by lib/{near}_tests.blood, which makes this slower"
 
 

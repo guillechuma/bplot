@@ -233,7 +233,8 @@ test "a wrong query says what to change" {
         ] { assert asked(sql) == want }
         assert asked("SELECT n FROM visits WHERE n > 100").starts_with("no_rows")
         assert asked("SELECT median(n) AS m FROM visits").starts_with("bad_sql: leave out")
-        assert asked("SELECT corr(n, n) AS r FROM visits").contains("`clouds`")
+        assert asked("SELECT corr(n) AS r, corr(n, n, n) AS s FROM visits").starts_with("bad_sql: ")
+        assert asked("SELECT corr(n, n) OVER () AS r FROM visits").contains("corr(x, y)")
         assert asked("SELECT covar(n, n) AS r FROM visits").contains("doesn't have")
     }
 }
@@ -286,7 +287,6 @@ test "a fact is one row of the files or of the query" {
             ("SELECT 1; SELECT 2", "facts.f bad_sql"), ("SELECT n, n FROM visits LIMIT 1", "facts.f duplicate_column"), ("SELECT median(n) FROM visits", "facts.f bad_sql")
         ] { assert found(sql, query).starts_with(want) }
         assert !found("SELECT median(n) FROM visits", query).contains("stat")
-        assert found("SELECT corr(n, n) FROM visits", query).contains("`clouds`")
         // Only a column with a name of its own can be asked for by it.
         for (sql, name) in [("SELECT sum(n) AS total FROM visits", "total"), ("SELECT sum(n) FROM visits", "")] {
             let facts: Map<str, str> = Map.new()
@@ -300,7 +300,7 @@ test "a query that works with a column of numbers and words is a warning" {
     for (sql, works) in [
         ("SELECT max(v) FROM data", true), ("SELECT avg( d.V ) FROM data d", true), ("SELECT k FROM data ORDER BY k, v DESC", true), ("SELECT v * 2 AS w FROM data", true)
         ("SELECT * FROM data WHERE v > 5", true), ("SELECT * FROM data WHERE 5 <= v", true), ("SELECT * FROM data WHERE v BETWEEN 1 AND 5", true)
-        ("WITH t AS (SELECT v AS w FROM data) SELECT sum(w) FROM t", true), ("SELECT max(\"v\") FROM data", true)
+        ("WITH t AS (SELECT v AS w FROM data) SELECT sum(w) FROM t", true), ("SELECT max(\"v\") FROM data", true), ("SELECT corr(k, v) FROM data", true), ("SELECT corr(v + 1, k) FROM data", true), ("SELECT v, corr(k, k) FROM data", false)
         ("SELECT * FROM data", false), ("SELECT k, v FROM data ORDER BY k", false), ("SELECT count(v) FROM data", false), ("SELECT v FROM data WHERE v <> '<5' AND v IS NOT NULL", false)
         ("SELECT max(CAST(v AS REAL)) FROM data WHERE v NOT LIKE '<%'", false), ("SELECT k, max(w) FROM data GROUP BY v", false), ("SELECT 'max(v)' AS a FROM data", false)
     ] { assert works_with(sql, "v") == works }

@@ -1,0 +1,90 @@
+/// `corr(x, y)` in SQL. SQLite doesn't have it, and `bsqlite` takes no functions of ours, so it becomes a formula of
+/// averages before the SQL runs.
+namespace bplot_cli
+
+/// One `corr(x, y)`: where it is in the SQL as written, and where its formula is in the SQL that runs.
+@derive(Copy)
+struct Swap {
+    from: u64
+    to: u64
+    new_from: u64
+    new_to: u64
+}
+
+/// SQL that can run, and what was put in place of what.
+struct Runnable {
+    sql: str
+    swaps: Vec<Swap>
+}
+
+/// `sql` with a formula for each `corr(x, y)`. One with other than two values, `DISTINCT`, `FILTER` or `OVER` stays as
+/// it is, and is then an error.
+fn runnable(sql: str) -> Runnable {
+    let out = Runnable { sql: "", swaps: [] }
+    let done: u64 = 0
+    for w in names_in(sql) {
+        if w.from < done || !w.calls || std.text.ascii_lower_str(w.text) != "corr" { continue }
+        let (sides, end) = two_values(sql, w.to) ?? continue
+        let after = names_in(sql[end..sql.len()])
+        if after.len() > 0 && after[0].text is "filter" | "over" && sql[end..end + after[0].from].trim() == "" { continue }
+        out.sql.push(sql[done..w.from])
+        let new_from = out.sql.len()
+        out.sql.push(formula(sides.0, sides.1))
+        out.swaps.push(Swap { from: w.from, to: end, new_from, new_to: out.sql.len() })
+        done = end
+    }
+    out.sql.push(sql[done..sql.len()])
+    out
+}
+
+/// The two values in the brackets that open after `at`, and where the brackets end.
+priv fn two_values(sql: str, at: u64) -> Option<((str, str), u64)> {
+    let b: [u8] = sql
+    let open = at
+    while open < b.len() && b[open] != '(' { open += 1 }
+    let (depth, comma): (u64, u64) = (0, 0)
+    let i = open
+    while i < b.len() {
+        let c = b[i]
+        if c == '\'' || c == '"' || c == '`' {
+            i += 1
+            while i < b.len() && b[i] != c { i += 1 }
+        } else if c == '(' { depth += 1 } else if c == ',' && depth == 1 {
+            if comma > 0 { return .None }
+            comma = i
+        } else if c == ')' {
+            depth -= 1
+            if depth == 0 { break }
+        }
+        i += 1
+    }
+    if i >= b.len() || comma == 0 { return .None }
+    let (x, y) = (sql[open + 1..comma].trim().clone(), sql[comma + 1..i].trim().clone())
+    if x == "" || y == "" || std.text.ascii_lower_str(x).starts_with("distinct ") { return .None }
+    .Some(((x, y), i + 1))
+}
+
+/// Pearson's correlation from averages. A row counts when it has both values, because a number plus `0.0 * NULL` is
+/// `NULL`. Empty for fewer than three rows, as in the report. Also when a side hardly varies for how large it is, which
+/// includes not at all: the squares then lose the digits that matter.
+priv fn formula(x: str, y: str) -> str {
+    let (a, b) = ("(($x) + 0.0 * ($y))", "(($y) + 0.0 * ($x))")
+    let (xx, yy) = ("(avg($a * $a) - avg($a) * avg($a))", "(avg($b * $b) - avg($b) * avg($b))")
+    "(CASE WHEN count($a) > 2 AND $xx > 1e-12 * avg($a * $a) AND $yy > 1e-12 * avg($b * $b) THEN max(-1.0, min(1.0, (avg($a * $b) - avg($a) * avg($b)) / sqrt($xx) / sqrt($yy))) END)"
+}
+
+/// Where a place in the SQL that ran is in the SQL as written.
+fn Runnable.place(r: Runnable, at: u64) -> u64 {
+    let place = at
+    for s in r.swaps {
+        if at >= s.new_to { place = s.to + (at - s.new_to) } else if at >= s.new_from { return s.from }
+    }
+    place
+}
+
+/// The name of a column without `AS`, which is its SQL, as it was written.
+fn Runnable.name(r: Runnable, name: str, written: str) -> str {
+    let out = name.clone()
+    for s in r.swaps { out = out.replace(r.sql[s.new_from..s.new_to], written[s.from..s.to]) }
+    out
+}
