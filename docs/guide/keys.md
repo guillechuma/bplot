@@ -99,7 +99,8 @@ Keys in **bold** are required. Anything not listed here is an error.
 ## Each of `fields`, by column name
 
 - `type`: What the column means. One of `number`, `count`, `fraction`, `percent`, `delta`, `duration`, `year`, `rank`, `date`, `datetime`, `month`, `weekday`, `category`, `ordered`, `id`
-- `unit`: Shown in the axis title
+- `unit`: Source unit of numeric values, also used in titles
+- `display_unit`: Convert numbers or deltas to this unit, or auto
 - `levels`: All the names, in order, for `ordered` and `category`
 - `format`: How its numbers are written on axes, marks and legends: `€{,.0f}`, `{.1f} km`, `{.0%}` for 0.15 as 15%, or `{.1s}` for 1.5M
 

@@ -11,8 +11,7 @@
 - **Meanings** are guessed from names and values, and listed under `guesses`. Correct them in `fields`:
   `{"store": "category", "load": "fraction"}`. Codes such as the zip code `01234` keep their zero. `fraction` shows 0.15 as 15%. `delta` centers colors on zero. `rank` puts 1 at the top.
   A date column marked `month` or `weekday` is grouped by it, with all years together.
-- **Units:** `{"mass": {"type": "number", "unit": "kg"}}` adds the unit to the axis title. A title you
-  write in `labels` is used as it is.
+- **Units** use `unit` for input and `display_unit` for conversion. See `bplot guide units`.
 - **Number formats:** `{"euros": {"format": "€{,.0f}"}}` writes `€20,000` on axes, marks and legends. The number goes in
   the braces, as in Python: `{,}` adds commas, `{.2f}` keeps two decimals, `{.0%}` shows 0.15 as 15%, `{.1s}` shows
   1500000 as 1.5M, and `{+.1f}` adds plus signs. Without one, numbers get the decimals they need.

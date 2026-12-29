@@ -27,6 +27,7 @@ pub fn Role.name(r: Role) -> str {
 
 @derive(std.Json)
 pub struct Profile {
+    @std.Json(omit_empty) pub unit: str = ""
     pub name: str
     pub meaning: Meaning
     pub guessed: bool
@@ -77,5 +78,5 @@ pub fn Column.profile(c: Column, rows: [u64]) -> Profile {
         let high = quantile(v, 0.95)
         tail = high >= 10.0 * middle && high - middle > 3.0 * (middle - quantile(v, 0.05))
     }
-    Profile { name: c.name.clone(), meaning: m, guessed: c.guessed, role, missing: c.missing, unreadable: c.unreadable, distinct, min_frequency: least, max_frequency: most, frequencies: move frequencies, positive_tail: tail, irregular }
+    Profile { name: c.name.clone(), unit: c.unit.clone(), meaning: m, guessed: c.guessed, role, missing: c.missing, unreadable: c.unreadable, distinct, min_frequency: least, max_frequency: most, frequencies: move frequencies, positive_tail: tail, irregular }
 }

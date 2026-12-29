@@ -1,0 +1,241 @@
+/// A unit maps a reading to a common scale. Keep data size, sequence length
+/// and read counts distinct even though all three are counts.
+namespace bplot
+
+@derive(Copy, Eq)
+priv struct Dimension {
+    length: i64 = 0
+    mass: i64 = 0
+    time: i64 = 0
+    heat: i64 = 0
+    amount: i64 = 0
+    bytes: i64 = 0
+    bases: i64 = 0
+    reads: i64 = 0
+}
+
+priv struct Unit {
+    dim: Dimension
+    currency: str = ""
+    factor: f64 = 1.0
+    /// Absolute temperatures use Celsius as their common origin.
+    zero: f64 = 0.0
+}
+
+priv const PREFIXES: [(str, f64); 16] = [
+    ("p", 1.0e-12), ("n", 1.0e-9), ("µ", 1.0e-6), ("μ", 1.0e-6), ("u", 1.0e-6),
+    ("m", 1.0e-3), ("c", 1.0e-2), ("d", 0.1), ("k", 1.0e3), ("M", 1.0e6),
+    ("G", 1.0e9), ("T", 1.0e12), ("Ki", 1024.0), ("Mi", 1048576.0),
+    ("Gi", 1073741824.0), ("Ti", 1099511627776.0)
+]
+
+priv fn metric(symbol: str) -> Option<Unit> {
+    match symbol {
+        "m" => .Some(Unit { dim: Dimension { length: 1 } })
+        "g" => .Some(Unit { dim: Dimension { mass: 1 }, factor: 0.001 })
+        "L" | "l" => .Some(Unit { dim: Dimension { length: 3 }, factor: 0.001 })
+        "s" => .Some(Unit { dim: Dimension { time: 1 } })
+        "Hz" | "hz" => .Some(Unit { dim: Dimension { time: -1 } })
+        "mol" => .Some(Unit { dim: Dimension { amount: 1 } })
+        "Pa" => .Some(Unit { dim: Dimension { mass: 1, length: -1, time: -2 } })
+        "W" => .Some(Unit { dim: Dimension { mass: 1, length: 2, time: -3 } })
+        "J" | "Wh" => .Some(Unit { dim: Dimension { mass: 1, length: 2, time: -2 }, factor: if symbol == "Wh" { 3600.0 } else { 1.0 } })
+        "B" => .Some(Unit { dim: Dimension { bytes: 1 } })
+        "bp" | "reads" => .Some(Unit { dim: if symbol == "bp" { Dimension { bases: 1 } } else { Dimension { reads: 1 } } })
+        _ => .None
+    }
+}
+
+priv fn simple_unit(symbol: str) -> Option<Unit> {
+    if metric(symbol) is .Some(u) { return .Some(u) }
+    match symbol {
+        "in" | "ft" | "mi" => .Some(Unit { dim: Dimension { length: 1 }, factor: if symbol == "in" { 0.0254 } else if symbol == "ft" { 0.3048 } else { 1609.344 } })
+        "lb" | "lbs" => .Some(Unit { dim: Dimension { mass: 1 }, factor: 0.45359237 })
+        "min" | "h" | "hr" | "day" => .Some(Unit { dim: Dimension { time: 1 }, factor: if symbol == "min" { 60.0 } else if symbol == "day" { DAY } else { 3600.0 } })
+        "°C" | "C" => .Some(Unit { dim: Dimension { heat: 1 } })
+        "°F" | "F" => .Some(Unit { dim: Dimension { heat: 1 }, factor: 5.0 / 9.0, zero: 32.0 })
+        "K" => .Some(Unit { dim: Dimension { heat: 1 }, zero: 273.15 })
+        "kb" | "Mb" | "Gb" => .Some(Unit { dim: Dimension { bases: 1 }, factor: if symbol == "kb" { 1.0e3 } else if symbol == "Mb" { 1.0e6 } else { 1.0e9 } })
+        _ => {
+            for (prefix, factor) in PREFIXES {
+                if !symbol.starts_with(prefix) { continue }
+                let rest = symbol[prefix.len()..symbol.len()]
+                if prefix.ends_with("i") && rest != "B" { continue }
+                if metric(rest) is .Some(u) { return .Some(Unit { factor: factor * u.factor, ..u }) }
+            }
+            .None
+        }
+    }
+}
+
+/// A price keeps its currency even when the denominator changes.
+priv fn currency_code(symbol: str) -> str {
+    match symbol {
+        "usd" | "USD" => "USD"
+        "eur" | "EUR" => "EUR"
+        "gbp" | "GBP" => "GBP"
+        _ => ""
+    }
+}
+
+/// A product on either side of one slash. Affine temperatures only make
+/// sense on their own. Exponents are bounded by the short unit expression.
+priv fn parse_unit(text: str) -> Option<Unit> {
+    if text == "" || text == "1" || text.len() > 64 { return .None }
+    if simple_unit(text) is .Some(u) { return .Some(u) }
+    let parts = text.split("/")
+    if parts.len() > 2 { return .None }
+    let out = Unit { dim: Dimension {}, currency: currency_code(parts[0]) }
+    for i in 0..parts.len() {
+        if i == 0 && out.currency != "" { continue }
+        for term in parts[i].split("*") {
+            if term == "1" && i == 0 { continue }
+            let power: i64 = if term.ends_with("^2") { 2 } else if term.ends_with("^3") { 3 } else { 1 }
+            let u = simple_unit(if power == 1 { term } else { term[0..term.len() - 2] })?
+            if u.dim.heat != 0 { return .None }
+            let n = if i == 0 { power } else { -power }
+            out.dim.length += n * u.dim.length
+            out.dim.mass += n * u.dim.mass
+            out.dim.time += n * u.dim.time
+            out.dim.amount += n * u.dim.amount
+            out.dim.bytes += n * u.dim.bytes
+            out.dim.bases += n * u.dim.bases
+            out.dim.reads += n * u.dim.reads
+            for _ in 0..power.to_u64() { out.factor *= if i == 0 { u.factor } else { 1.0 / u.factor } }
+        }
+    }
+    if out.factor.is_finite() && out.factor > 0.0 { .Some(out) } else { .None }
+}
+
+priv fn unit_error(code: str, message: str) -> Problem {
+    Problem { code: code.clone(), message: message.clone(), suggest: "see bplot guide units" }
+}
+
+priv fn known_unit(text: str) -> Unit fails { Problem } {
+    if text == "" { fail unit_error("missing_unit", "declare the input unit before converting values") }
+    parse_unit(text) ?? fail unit_error("unknown_unit", "unknown unit `$text`")
+}
+
+@derive(Copy)
+priv struct Conversion { factor: f64, from: f64, to: f64 }
+
+priv fn conversion(source: str, target: str, delta: bool) -> Conversion fails { Problem } {
+    let a = known_unit(source)?
+    let b = known_unit(target)?
+    if a.currency != b.currency { fail unit_error("incompatible_units", "cannot convert `$source` to `$target` across currencies") }
+    if a.dim != b.dim { fail unit_error("incompatible_units", "`$source` and `$target` measure different quantities") }
+    Conversion { factor: a.factor / b.factor, from: if delta { 0.0 } else { a.zero }, to: if delta { 0.0 } else { b.zero } }
+}
+
+priv fn Conversion.apply(c: Conversion, x: f64) -> f64 {
+    if c.from == c.to && c.factor == 1.0 { return x }
+    (x - c.from) * c.factor + c.to
+}
+
+/// Convert a measurement, or a difference when delta is true.
+pub fn convert(value: f64, source: str, target: str, delta: bool = false) -> f64 fails { Problem } {
+    let result = conversion(source, target, delta)?.apply(value)
+    if !result.is_finite() { fail unit_error("unit_overflow", "conversion from `$source` to `$target` is out of range") }
+    result
+}
+
+/// Choose a single unit for the entire column, from its largest absolute value.
+priv fn readable_unit(source: str, values: [f64]) -> str fails { Problem } {
+    let u = known_unit(source)?
+    if u.currency != "" { return source.clone() }
+    let largest: f64 = 0.0
+    for v in values { if v.is_finite() { largest = largest.max(v.abs()) } }
+    if largest == 0.0 { return source.clone() }
+    let choices: Vec<str> = match source {
+        "l" | "L" | "ml" | "mL" | "µL" | "uL" | "μL" | "nL" => ["L", "mL", "µL", "nL"]
+        _ => if u.dim == (Dimension { length: 1 }) { ["km", "m", "cm", "mm", "µm", "nm"] }
+            else if u.dim == (Dimension { mass: 1 }) { ["kg", "g", "mg", "µg", "ng"] }
+            else if u.dim == (Dimension { time: 1 }) { ["h", "min", "s", "ms", "µs", "ns"] }
+            else if u.dim == (Dimension { bytes: 1 }) { ["TiB", "GiB", "MiB", "KiB", "B"] }
+            else if u.dim == (Dimension { bases: 1 }) { ["Gb", "Mb", "kb", "bp"] }
+            else if u.dim == (Dimension { time: -1 }) { ["GHz", "MHz", "kHz", "Hz"] }
+            else { return source.clone() }
+    }
+    for name in choices { if largest * u.factor >= known_unit(name)?.factor { return name.clone() } }
+    choices[choices.len() - 1].clone()
+}
+
+/// Only infer a measurement from a separated suffix. With a declared unit,
+/// compact readings such as 2.5ms are unambiguous too.
+priv fn quantity(text: str, separated: bool) -> Option<(f64, str)> {
+    let raw = text.trim()
+    let bytes: [u8] = raw
+    let i: u64 = 0
+    while i < bytes.len() {
+        let c = bytes[i]
+        if !(c >= '0' && c <= '9' || c == '.' || c == '+' || c == '-' || c == 'e' || c == 'E') { break }
+        i += 1
+    }
+    if i == 0 || i == bytes.len() || (separated && bytes[i] != ' ' && bytes[i] != 9) { return .None }
+    let value = read_number(bytes[0..i])
+    if value.is_nan() { return .None }
+    .Some((value, raw[i..raw.len()].trim().clone()))
+}
+
+priv fn display_as(mut c: Column, requested: str) fails { Problem } {
+    if requested == "" { return }
+    if !(c.meaning is .Number | .Delta) { fail unit_error("unit_type", "use type number or delta to convert `${c.name}`") }
+    let target = if requested == "auto" { readable_unit(c.unit, c.values)? } else { requested.clone() }
+    let transform = conversion(c.unit, target, c.meaning is .Delta)?
+    for x in mut c.values {
+        if x.is_nan() { continue }
+        x = transform.apply(x)
+        if !x.is_finite() || x.abs() > LARGEST { fail unit_error("unit_overflow", "conversion to `$target` exceeds the plot range") }
+    }
+    c.unit = target.clone()
+}
+
+/// Resolve a shared target once, before statistics. A column used on both
+/// axes joins them because the bound table stores one vector per column.
+priv fn align_units(mut columns: Vec<Column>, layers: Vec<Uses>, spec: Spec) fails { Problem } {
+    let groups: Vec<Vec<u64>> = [[], []]
+    let targets: Vec<str> = []
+    for c in columns {
+        let field = spec.fields.lookup(c.name) ?? Field.new(.None)
+        targets.push(field.display_unit.clone())
+    }
+    for i in 0..layers.len() {
+        let u = layers[i]
+        for side in 0..2 {
+            let along = u.flat == (side == 0)
+            if along && spec.layers[i].position is .Some(.Fill) { continue }
+            let main = if side == 0 { u.x } else { u.y }
+            for item in [main, if along { u.high } else { .None }] {
+                let j = item ?? continue
+                if columns[j].unit == "" || !(columns[j].meaning is .Number | .Delta) { continue }
+                if !groups[side].contains(j) { groups[side].push(j) }
+            }
+        }
+    }
+    let overlap = for j in groups[1] { if groups[0].contains(j) { break true } } else { false }
+    if overlap {
+        for j in groups[1].clone() { if !groups[0].contains(j) { groups[0].push(j) } }
+        groups.truncate(1)
+    }
+    for group in groups {
+        if group.len() < 2 { continue }
+        let target = ""
+        let auto: Option<u64> = .None
+        for j in group {
+            if targets[j] == "" { continue }
+            if targets[j] == "auto" { auto = .Some(j); continue }
+            if target != "" && target != targets[j] {
+                fail Problem { code: "unit_conflict", at: "fields.${columns[j].name}.display_unit", message: "one axis cannot show both `$target` and `${targets[j]}`", suggest: "choose one display unit for the axis" }
+            }
+            target = targets[j].clone()
+        }
+        if target == "" {
+            target = if auto is .Some(j) { readable_unit(columns[j].unit, columns[j].values)? } else { columns[group[0]].unit.clone() }
+        }
+        for j in group { if columns[j].unit != target || targets[j] != "" { targets[j] = target.clone() } }
+    }
+    for j in 0..columns.len() {
+        try { display_as(mut columns[j], targets[j])? }
+        catch { p => fail Problem { at: "fields.${columns[j].name}.display_unit", ..p } }
+    }
+}

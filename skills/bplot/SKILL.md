@@ -19,3 +19,10 @@ description: Recommend and draw plots and charts (scatter, bubble, line, bar, hi
 When a person wants a quick look in their own terminal, tell them the `bplot show` command to run, with the same flags or spec. For scripts or agents, add `--style characters` to pipe plain text without a terminal.
 
 `bplot guide recipes` has complete specs to adapt, and `bplot guide keys` lists every key.
+
+## Measurements
+
+Use `bplot guide units` for supported symbols. Check inferred units with
+`describe`, declare the source in `fields.<column>.unit` and request conversion
+in `display_unit`. For example, `--y-unit ms --y-display-unit s` converts
+milliseconds to seconds. Set limits and reference marks in the display unit.

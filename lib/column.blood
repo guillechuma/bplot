@@ -83,6 +83,9 @@ pub struct Column {
     pub guessed: bool
     /// Shown in the axis title.
     pub unit: str
+    pub source_unit: str = ""
+    /// If present, do not use the values for plotting.
+    pub unit_problem: Option<Problem> = .None
     /// One per row: a number, a time in seconds, or a name's position in `levels`. NaN when there is
     /// no usable value.
     pub values: Vec<f64>
@@ -127,9 +130,24 @@ priv fn read_number(cell: [u8]) -> f64 {
 pub fn Table.column(t: Table, at: u64, field: Field) -> Column {
     let name = t.names[at].clone()
     let meaning = field.meaning ?? if field.levels.len() > 0 { .Category } else { guess_meaning(t, at) }
+    let source = if field.unit == "" { unit_in_name(name) } else { field.unit.clone() }
+    // A numeric-looking identifier with leading zeros is still a category.
+    // Only reconsider the guess when a reading carries a unit.
+    if meaning is .Category && field.meaning is .None && field.levels.is_empty() {
+        let seen = false
+        let measured = mostly(t, at, { cell =>
+            let x = read_number(cell)
+            if !x.is_nan() { x } else if quantity(std.text.from_utf8_lossy(cell), source == "") is .Some(q) {
+                if q.1 == source || parse_unit(q.1) is .Some(_) { seen = true }
+                q.0
+            } else { std.f64.NAN }
+        })
+        if measured && seen { meaning = .Number }
+    }
+    if !(meaning is .Number | .Delta) { source = field.unit.clone() }
     let column = Column {
         name, meaning, guessed: field.meaning is .None && field.levels.len() == 0
-        unit: if field.unit == "" && meaning is .Number { unit_in_name(t.names[at]) } else { field.unit.clone() }
+        unit: source.clone(), source_unit: source.clone()
         values: Vec.with_capacity<f64>(t.rows), levels: field.levels.clone(), missing: 0, unreadable: 0, strays: [], written: [], first: [], format: read_format(field.format)
     }
     match meaning {
@@ -146,7 +164,39 @@ pub fn Table.column(t: Table, at: u64, field: Field) -> Column {
         }
         .Category | .Ordered | .Id => read_names(mut column, t, at, field.levels.len() > 0)
     }
+    try {
+        if meaning is .Duration && source != "" && source != "s" {
+            fail unit_error("unit_type", "clock durations use seconds, use type number for other time units")
+        }
+        if meaning is .Number | .Delta && column.unreadable > 0 { read_quantities(mut column, t, at)? }
+    } catch { p => column.unit_problem = .Some(Problem { at: "fields.${column.name}.unit", ..p }) }
+    if column.unit_problem is .None {
+        try { display_as(mut column, field.display_unit)? }
+        catch { p => column.unit_problem = .Some(Problem { at: "fields.${column.name}.display_unit", ..p }) }
+    }
     column
+}
+
+/// Bare numbers retain the source unit. Only revisit nonnumeric cells.
+priv fn read_quantities(mut c: Column, t: Table, at: u64) fails { Problem } {
+    if c.unit == "" {
+        for row in 0..t.rows {
+            if !c.values[row].is_nan() || is_missing(t.raw(row, at)) { continue }
+            if quantity(t.text(row, at), true) is .Some(q) && parse_unit(q.1) is .Some(_) {
+                c.unit = q.1.clone()
+                c.source_unit = q.1.clone()
+                break
+            }
+        }
+        if c.unit == "" { return }
+    }
+    for row in 0..t.rows {
+        if !c.values[row].is_nan() || is_missing(t.raw(row, at)) { continue }
+        if quantity(t.text(row, at), false) is .Some(q) {
+            c.values[row] = if q.1 == c.unit { q.0 } else { convert(q.0, q.1, c.unit, c.meaning is .Delta)? }
+            c.unreadable -= 1
+        }
+    }
 }
 
 priv fn read_cells(mut column: Column, t: Table, at: u64, read: |[u8]| -> f64) {
@@ -318,21 +368,22 @@ priv fn is_padded(cell: [u8]) -> bool {
     true
 }
 
-/// Units people put at the end of a column name.
-priv const UNITS: [str; 26] = [
-    "mm", "cm", "m", "km", "in", "ft", "mi", "mg", "g", "kg", "lb", "lbs", "ml", "mL", "l", "L", "ms", "s", "min", "hz", "Hz", "usd", "eur", "kb", "bp", "kWh",
-]
-
-/// The unit a name ends with, as in `body_mass_g`, or `""`.
+/// Keep case-sensitive symbols intact before splitting camel case.
 priv fn unit_in_name(name: str) -> str {
-    let words = name_words(name)
-    if words.len() < 2 { return "" }
-    let last = words[words.len() - 1].clone()
-    for unit in UNITS { if last == unit { return unit.clone() } }
-    let heat = for w in words { if std.text.ascii_lower_str(w).starts_with("temp") { break true } } else { false }
-    if heat && (last == "c" || last == "C") { return "°C" }
-    if heat && (last == "f" || last == "F") { return "°F" }
-    ""
+    let parts = name.replace("-", "_").replace(".", "_").replace(" ", "_").split("_")
+    let n = parts.len()
+    if n < 2 { return "" }
+    let last = parts[n - 1].clone()
+    if n > 2 {
+        let money = currency_code(parts[n - 2])
+        let rate = "${if money == "" { parts[n - 2].clone() } else { money.clone() }}/$last"
+        if parse_unit(rate) is .Some(_) { return rate }
+    }
+    if last == "C" || last == "F" || last == "c" || last == "f" {
+        for w in parts { if std.text.ascii_lower_str(w).starts_with("temp") { return if last == "C" || last == "c" { "°C" } else { "°F" } } }
+        return ""
+    }
+    if parse_unit(last) is .Some(_) { last } else { "" }
 }
 
 /// `bodyMass_g` is `body`, `Mass`, `g`.
@@ -355,8 +406,10 @@ priv const SHORT_FORMS: [str; 14] = ["gdp", "usd", "eur", "gbp", "bmi", "dna", "
 
 /// A column as people write it: `body_mass_g` is `Body mass (g)`, and `GDP` stays `GDP`.
 pub fn title_for(name: str, unit: str) -> str {
-    let words = name_words(name)
-    if words.len() > 1 && std.text.ascii_lower_str(words[words.len() - 1]) == std.text.ascii_lower_str(unit.replace("°", "")) { words.truncate(words.len() - 1) }
+    let suffix = if unit == "" { "" } else { unit_in_name(name) }
+    let cut = if suffix == "" { 0 } else if suffix.starts_with("°") && !name.ends_with(suffix) { 1 } else { suffix.len() }
+    let words = name_words(name[0..name.len() - cut])
+    if cut == 0 && words.len() > 1 && std.text.ascii_lower_str(words[words.len() - 1]) == std.text.ascii_lower_str(unit.replace("°", "")) { words.truncate(words.len() - 1) }
     for i in 0..words.len() {
         let bytes: [u8] = words[i]
         let acronym = bytes.len() > 1 && std.text.is_ascii_upper(bytes[1])

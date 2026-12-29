@@ -3,7 +3,7 @@ namespace bplot_cli
 test "each focused guide is a section of the full guide" {
     let full = guide(.Start)
     for (topic, example) in [
-        (Topic.Quick, "--save-spec"), (.Charts, "histogram"), (.Stats, "slope_range")
+        (Topic.Quick, "--save-spec"), (.Charts, "histogram"), (.Stats, "slope_range"), (.Units, "display_unit")
         (.Style, "scales"), (.Themes, "tol-bright"), (.Sql, "JOIN"), (.Reports, "rows.dropped")
     ] {
         let section = guide(topic)
@@ -14,7 +14,7 @@ test "each focused guide is a section of the full guide" {
 test "the pages in docs/guide are the guide" {
     provide { std.sys.Host } {
         for (name, topic) in [
-            ("quick", Topic.Quick), ("charts", .Charts), ("stats", .Stats), ("style", .Style), ("themes", .Themes)
+            ("quick", Topic.Quick), ("charts", .Charts), ("stats", .Stats), ("units", .Units), ("style", .Style), ("themes", .Themes)
             ("figures", .Figures), ("sql", .Sql), ("reports", .Reports), ("keys", .Keys)
         ] {
             let page = std.text.from_utf8_lossy(std.sys.Fs.read("docs/guide/$name.md")?.view_of())

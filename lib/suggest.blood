@@ -53,7 +53,9 @@ priv fn selected(t: Table, mut spec: Spec, name: str, meaning: Option<Meaning>, 
         fail one(Problem { code: "invalid_selection", at: flag.clone(), message: "ordered labels need an explicit order", suggest: "use --x-levels low,medium,high on the x axis" })
     }
     if field.meaning is .Some(_) { spec.fields.insert(name.clone(), field.clone()) }
-    t.column(index, field)
+    let c = t.column(index, field)
+    if c.unit_problem is .Some(p) { fail one(p.clone()) }
+    c
 }
 
 priv fn choice(base: Spec, id: str, code: str, reason: str, geoms: Vec<Geom>) -> Choice {

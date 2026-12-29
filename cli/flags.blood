@@ -9,6 +9,10 @@ pub struct PlotArgs {
     @cli.Command(value_name: "SQL", help: "SELECT that makes the rows to plot. The file is the table `data`") pub query: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column for the x axis") pub x: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column for the y axis") pub y: Option<str>
+    @cli.Command(value_name: "UNIT", help: "Source unit for x values") pub x_unit: Option<str>
+    @cli.Command(value_name: "UNIT", help: "Convert x values to this unit or auto") pub x_display_unit: Option<str>
+    @cli.Command(value_name: "UNIT", help: "Source unit for y values") pub y_unit: Option<str>
+    @cli.Command(value_name: "UNIT", help: "Convert y values to this unit or auto") pub y_display_unit: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column that sets the color") pub color: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Number column that sets the point size") pub size: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column of names that sets the point shape") pub shape: Option<str>
@@ -48,18 +52,39 @@ fn PlotArgs.flags(p: PlotArgs) -> Vec<Flag> {
     [Flag { name: "--${f.0}", place: f.1.clone(), json: f.2.clone() } for f in all]
 }
 
+priv fn PlotArgs.units(p: PlotArgs) -> Vec<(str, Option<str>, Option<str>, Option<str>)> {
+    [("x", p.x.clone(), p.x_unit.clone(), p.x_display_unit.clone()), ("y", p.y.clone(), p.y_unit.clone(), p.y_display_unit.clone())]
+}
+
 /// The spec that the flags describe. It is read like a file, so flags can't say what a spec can't.
 fn PlotArgs.to_spec(p: PlotArgs) -> bplot.Spec fails { bplot.Problems } {
     let changes: Vec<str> = []
     for f in p.flags() { if f.json is .Some(value) { changes.push("${f.place}=$value") } }
     let start = "{\"data\":${std.json.encode(p.file)},\"aes\":{},\"layers\":[{\"geom\":\"point\"}]}"
-    bplot.Spec.parse(with_changes(start, changes, [])?)?
+    let spec = bplot.Spec.parse(with_changes(start, changes, [])?)?
+    for (axis, column, source, target) in p.units() {
+        if source is .None && target is .None { continue }
+        let name = column ?? fail bplot.Problems { list: [bplot.Problem { code: "missing_axis", at: "--$axis", message: "choose a column for the unit" }] }
+        let field = spec.fields.lookup(name) ?? bplot.Field.new(.None)
+        if (source is .Some(s) && field.unit != "" && s != field.unit) || (target is .Some(t) && field.display_unit != "" && t != field.display_unit) {
+            fail bplot.Problems { list: [bplot.Problem { code: "unit_conflict", at: "--$axis", message: "both axes use `$name`, so their units must agree" }] }
+        }
+        if source is .Some(s) { field.unit = s.clone() }
+        if target is .Some(t) { field.display_unit = t.clone() }
+        spec.fields.insert(name.clone(), field.clone())
+    }
+    spec
 }
 
 /// Fails if a flag that describes data was given for a spec, which already says those things.
 fn PlotArgs.only_for_data(p: PlotArgs) fails { bplot.Problems } {
     let file = if p.file == "-" { "plot.json" } else { p.file.clone() }
     let wrong = [bplot.Problem { code: "needs_data", at: f.name.clone(), message: "this flag is for data files, and `${p.file}` is a spec", suggest: "bplot edit $file '${f.place}=...' -w" } for f in p.flags() if f.json is .Some(_)]
+    for (axis, _, source, target) in p.units() {
+        if source is .Some(_) || target is .Some(_) {
+            wrong.push(bplot.Problem { code: "needs_data", at: if source is .Some(_) { "--$axis-unit" } else { "--$axis-display-unit" }, message: "set unit and display_unit in the spec's fields" })
+        }
+    }
     if wrong.len() > 0 { fail bplot.Problems { list: wrong } }
 }
 
@@ -74,6 +99,12 @@ fn PlotArgs.in_flags(p: PlotArgs, list: Vec<bplot.Problem>, from_spec: bool) -> 
             if said.at == f.place { said.at = f.name.clone() }
             said.message = said.message.replace("`${f.place}`", "`${f.name}`")
             said.suggest = said.suggest.replace("`${f.place}`", "`${f.name}`")
+        }
+        for (axis, column, _, _) in p.units() {
+            if column is .Some(name) {
+                if said.at == "fields.$name.unit" { said.at = "--$axis-unit" }
+                if said.at == "fields.$name.display_unit" { said.at = "--$axis-display-unit" }
+            }
         }
         out.push(said)
     }

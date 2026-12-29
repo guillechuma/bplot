@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p docs/guide
-for topic in quick charts stats style themes figures sql reports keys; do
+for topic in quick charts stats units style themes figures sql reports keys; do
     { echo "<!-- Written by tools/update_guide.sh from bplot guide $topic. Change cli/guide.blood instead. -->"
       echo
       target/bplot guide "$topic"; } > "docs/guide/$topic.md"

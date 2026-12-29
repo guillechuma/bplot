@@ -19,6 +19,9 @@ pub struct Rows {
 
 @derive(Eq, Show, std.Json)
 pub struct ScaleReport {
+    /// Input unit when the plotted values have been converted.
+    @std.Json(omit_empty) pub source_unit: str = ""
+    @std.Json(omit_empty) pub unit: str = ""
     pub channel: str
     /// Left out when the numbers were counted, not read.
     @std.Json(omit_empty) pub column: str
@@ -218,6 +221,7 @@ pub struct Failure {
 
 @derive(Eq, Show, std.Json)
 pub struct ColumnReport {
+    @std.Json(omit_empty) pub unit: str = ""
     pub name: str
     pub meaning: Meaning
     pub missing: u64
@@ -253,18 +257,20 @@ priv const SAMPLE: u64 = 8
 /// Every column, what it seems to mean, and the values it holds.
 pub fn Table.describe(t: Table) -> Description {
     let columns: Vec<ColumnReport> = []
+    let notes = t.notes.clone()
     for i in 0..t.names.len() {
         let c = t.column(i, Field.new(.None))
+        if c.unit_problem is .Some(p) { notes.push(p.clone()) }
         let empty = c.missing == t.rows
         columns.push(ColumnReport {
-            name: c.name.clone(), meaning: c.meaning, missing: c.missing, unreadable: c.unreadable, unreadable_values: t.unreadable_values(i, c)
+            name: c.name.clone(), unit: c.unit.clone(), meaning: c.meaning, missing: c.missing, unreadable: c.unreadable, unreadable_values: t.unreadable_values(i, c)
             range: if !c.meaning.is_names() && !empty { .Some(t.ends_as_written(i, c)) } else { .None }
             distinct: if !c.meaning.is_names() { .None } else { .Some(c.levels.len()) }
             values: [c.levels[k].clone() for k in 0..std.num.min(SAMPLE, c.levels.len())]
             more: if c.levels.len() > SAMPLE { .Some(c.levels.len() - SAMPLE) } else { .None }
         })
     }
-    Description { rows: t.rows, columns: move columns, notes: t.notes.clone(), first: [] }
+    Description { rows: t.rows, columns: move columns, notes: move notes, first: [] }
 }
 
 priv fn Table.unreadable_values(t: Table, at: u64, c: Column) -> Vec<str> {

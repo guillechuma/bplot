@@ -37,6 +37,64 @@ class Contract(unittest.TestCase):
         self.assertEqual(results(original), results(report), path)
         return (self.cwd / "again.svg").read_bytes(), resolved
 
+    def test_measurements(self):
+        (self.cwd / "runs.csv").write_text(
+            "run,latency_ms,other_s,temp_C,mixed\nA,250,0.3,0,250 ms\n"
+            "B,500,0.6,10,0.5 s\nC,750,0.9,20,750 ms\n")
+        description = json.loads(self.cli("describe", "runs.csv"))
+        mixed = description["columns"][-1]
+        self.assertEqual((mixed["unit"], mixed["range"]), ("ms", [250, 750]))
+        args = ["draw", "runs.csv", "--x", "run", "--y", "mixed", "-o", "mixed.svg"]
+        report = json.loads(self.cli(*args, "--y-display-unit", "s"))
+        self.assertEqual(report["scales"][1]["title"], "Mixed (s)")
+        self.assertEqual(report["scales"][1]["source_unit"], "ms")
+        self.assertEqual([x["value"] for x in report["layers"][0]["values"]], [.25, .5, .75])
+        error = json.loads(self.cli(*args, "--y-display-unit", "m", status=1))["errors"][0]
+        self.assertEqual((error["code"], error["at"]), ("incompatible_units", "--y-display-unit"))
+        for meaning, expected in (("number", [32, 50, 68]), ("delta", [0, 18, 36])):
+            temperatures = {"data": "runs.csv", "aes": {"x": "run", "y": "temp_C"},
+                            "fields": {"temp_C": {"type": meaning, "display_unit": "°F"}},
+                            "layers": [{"geom": "point"}]}
+            result = json.loads(self.cli("check", "-", stdin=json.dumps(temperatures)))
+            self.assertEqual(result["scales"][1]["title"], "Temp (°F)")
+            for row, value in zip(result["layers"][0]["values"], expected):
+                self.assertAlmostEqual(row["value"], value)
+        spec = {"data": "runs.csv", "aes": {"x": "run"},
+                "layers": [{"geom": "point", "aes": {"y": name}}
+                           for name in ("latency_ms", "other_s")]}
+        report = json.loads(self.cli("check", "-", stdin=json.dumps(spec)))
+        self.assertEqual(report["scales"][1]["unit"], "ms")
+        self.assertEqual(report["layers"][1]["values"][1]["value"], 600)
+        spec["fields"] = {"other_s": {"display_unit": "auto"}}
+        (self.cwd / "units.json").write_text(json.dumps(spec))
+        self.cli("draw", "units.json", "-o", "first.svg")
+        svg, resolved = self.replay("units.json")
+        self.assertEqual(svg, (self.cwd / "first.svg").read_bytes())
+        self.assertEqual(json.loads(resolved)["fields"]["other_s"]["display_unit"], "ms")
+        spec["fields"] = {"other_s": {"display_unit": "s"}, "latency_ms": {"display_unit": "ms"}}
+        self.assertEqual(json.loads(self.cli("check", "-", stdin=json.dumps(spec), status=1))
+                         ["errors"][0]["code"], "unit_conflict")
+        spec["fields"] = {}
+        spec["layers"] = [{"geom": "range", "aes": {"low": "latency_ms", "high": "other_s"}}]
+        report = json.loads(self.cli("check", "-", stdin=json.dumps(spec)))
+        self.assertGreater(report["scales"][1]["domain"][1], 899)
+        spec["layers"][0]["aes"]["high"] = "temp_C"
+        self.assertEqual(json.loads(self.cli("check", "-", stdin=json.dumps(spec), status=1))
+                         ["errors"][0]["code"], "incompatible_units")
+
+    def test_price_per_weight(self):
+        args = ["draw", "examples/coffee.csv", "--query",
+                "SELECT farm, price_usd_lb FROM data ORDER BY price_usd_lb DESC LIMIT 3",
+                "--x", "farm", "--y", "price_usd_lb", "-o", "price.svg", "--y-display-unit"]
+        result = json.loads(self.cli(*args, "USD/kg"))
+        self.assertEqual(result["scales"][1]["source_unit"], "USD/lb")
+        self.assertEqual(result["scales"][1]["title"], "Price (USD/kg)")
+        highest = max(row["value"] for row in result["layers"][0]["values"])
+        self.assertAlmostEqual(highest, 104 / 0.45359237)
+        for invalid in ("kg", "EUR/kg"):
+            error = json.loads(self.cli(*args, invalid, status=1))["errors"][0]
+            self.assertEqual(error["code"], "incompatible_units")
+
     def test_gallery(self):
         recipes = json.loads(self.cli("guide", "recipes", "--json"))
         self.assertGreaterEqual(len(recipes), 46)

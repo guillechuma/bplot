@@ -240,7 +240,13 @@ priv fn trend_marks(b: Bound, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Ma
         }
         if !(stat is .Smooth) {
             let time = kx is .Time
-            let unit = if kx is .Log || ky is .Log { "${if ky is .Log { "log10 of y" } else { "y" }} per ${if kx is .Log { "log10 of x" } else if time { "day" } else { "1 of x" }}" } else if time { if b.columns[u.y ?? 0].meaning is .Duration { "seconds per day" } else { "per day" } } else { "" }
+            let x = b.columns[u.x ?? 0]
+            let y = b.columns[u.y ?? 0]
+            let xu = if kx is .Log { "log10 of x" } else if time { "day" } else if x.meaning is .Duration { "seconds" } else { x.unit.clone() }
+            let yu = if ky is .Log { "log10 of y" } else if y.meaning is .Duration { "seconds" } else { y.unit.clone() }
+            let unit = if xu == "" && yu == "" { "" }
+                else if time && yu == "" { "per day" }
+                else { "${if yu == "" { "y" } else { yu.clone() }} per ${if xu == "" { "1 of x" } else { xu.clone() }}" }
             let steep = if time { DAY } else { 1.0 }
             let off = t * fit.error / fit.spread.sqrt()
             let (lo, slope, hi) = ((fit.slope - off) * steep, fit.slope * steep, (fit.slope + off) * steep)

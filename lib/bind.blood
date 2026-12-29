@@ -152,6 +152,7 @@ priv fn bind(mut spec: Spec, table: Table, shared: Shared = Shared {}) -> Bound 
     k.check_color(layers, spec)
     k.check_shapes(layers, spec)
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
+    try { align_units(mut k.columns, layers, spec)? } catch { p => fail Problems { list: [p] } }
     let x = k.side(layers, spec, true)
     let y = k.side(layers, spec, false)
     if k.problems.len() > 0 { fail Problems { list: move k.problems } }
@@ -256,7 +257,9 @@ priv fn Binder.column(mut k: Binder, table: Table, name: str, at: str) -> Option
         return .None
     }
     let field = k.spec.fields.lookup(name) ?? Field.new(.None)
-    let column = table.column(found?, field)
+    // Resolve shared targets after all layers have bound their columns.
+    let column = table.column(found?, Field { display_unit: "", ..field.clone() })
+    if column.unit_problem is .Some(p) { k.add(p.clone()); return .None }
     if column.missing == k.rows {
         k.add(Problem { code: "empty_column", at: at.clone(), message: "`$name` has no values" })
         return .None

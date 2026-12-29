@@ -101,3 +101,13 @@ test "a command line that can't be read is a problem like any other" {
     let bare = usage(["draw"])
     assert bare.message.contains("<FILE>") && !bare.message.contains("\n") && !bare.message.contains("Usage")
 }
+
+test "unit flags need an axis and convert data for HTML hints" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        std.sys.Fs.write("d.csv", std.bytes.of_str("run,time\nA,250\nB,500\n"))?
+        assert bplot_with(["draw", "d.csv", "--x", "run", "--y-unit", "ms", "-o", "p.html"])?.1.contains("missing_axis")
+        let (code, out) = bplot_with(["draw", "d.csv", "--x", "run", "--y", "time", "--y-unit", "ms", "--y-display-unit", "s", "-o", "p.html"])?
+        assert code == 0 && out.contains("Time (s)")
+        assert std.sys.Fs.read_text("p.html")?.contains(r#"["Run","A","Time (s)","0.25"]"#)
+    }
+}

@@ -449,7 +449,7 @@ priv fn work_out_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails 
     let meaning: Meaning = if u.color is .Some(c) { b.columns[c].meaning } else { .Count }
     if meaning.is_whole() && stat is .Mean | .Median { meaning = .Number }
     let name = if u.color is .Some(c) { worked_title(stat, titled(b.columns[c])) } else { "Count" }
-    b.columns.push(Column { name, meaning, guessed: false, unit: "", values: move values, levels: [], missing: 0, unreadable: 0, strays: [], written: [], first: [], format: if u.color is .Some(c) { if stat is .Count { .None } else { b.columns[c].format.clone() } } else { .None } })
+    b.columns.push(Column { name, meaning, guessed: false, unit: if u.color is .Some(c) && !(stat is .Count) { b.columns[c].unit.clone() } else { "" }, values: move values, levels: [], missing: 0, unreadable: 0, strays: [], written: [], first: [], format: if u.color is .Some(c) { if stat is .Count { .None } else { b.columns[c].format.clone() } } else { .None } })
     b.worked = .Some(b.columns.len() - 1)
     for j in 0..b.layers.len() { if b.layers[j].tile { b.layers[j].color = b.worked } }
 }

@@ -127,6 +127,7 @@ The whole guide is in the program, and here to read in a browser:
 | Get started | [Start here](docs/guide/quick.md) | `bplot guide quick` |
 | Choose a chart | [Charts](docs/guide/charts.md) | `bplot guide charts` |
 | Copy a working spec | [Gallery](examples/README.md) | `bplot guide recipes` |
+| Convert measurements and rates | [Units](docs/guide/units.md) | `bplot guide units` |
 | Add trends, intervals and p-values | [Stats](docs/guide/stats.md) | `bplot guide stats` |
 | Set labels, scales, order and paper sizes | [Style](docs/guide/style.md) | `bplot guide style` |
 | Choose or make a theme and palette | [Themes](docs/guide/themes.md) | `bplot guide themes` |

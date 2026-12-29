@@ -141,7 +141,8 @@ pub fn keys_of(name: str) -> Vec<Key> {
         ]
         "field" => [
             key("type", .Names { names: spec_names<Meaning>() }, "What the column means")
-            key("unit", .Text, "Shown in the axis title")
+            key("unit", .Text, "Source unit of numeric values, also used in titles")
+            key("display_unit", .Text, "Convert numbers or deltas to this unit, or auto")
             key("levels", .TextList, "All the names, in order, for `ordered` and `category`")
             key("format", .Text, "How its numbers are written on axes, marks and legends: `€{,.0f}`, `{.1f} km`, `{.0%}` for 0.15 as 15%, or `{.1s}` for 1.5M")
         ]
@@ -282,7 +283,7 @@ priv const SUGGEST_SCHEMA: str = r##"{
         "guessed":{"type":"boolean"}, "missing":{"$ref":"#/$defs/count"}, "unreadable":{"$ref":"#/$defs/count"},
         "distinct":{"$ref":"#/$defs/count"}, "min_frequency":{"$ref":"#/$defs/count"}, "max_frequency":{"$ref":"#/$defs/count"},
         "frequencies":{"type":"object","additionalProperties":{"$ref":"#/$defs/count"}},
-        "positive_tail":{"type":"boolean"}, "irregular":{"type":"boolean"}
+        "unit":{"type":"string"}, "positive_tail":{"type":"boolean"}, "irregular":{"type":"boolean"}
       }
     },
     "choice": {

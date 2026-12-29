@@ -1,0 +1,85 @@
+namespace bplot
+
+test "units preserve dimensions through prefixes, products and powers" {
+    for (x, a, b, expected) in [
+        (36.0f64, "km/h", "m/s", 10.0f64), (1.0, "kWh", "J", 3600000.0)
+        (1.0, "mL", "cm^3", 1.0), (1.0, "mg/L", "µg/mL", 1.0)
+        (1.0, "kg*m/s^2", "g*m/s^2", 1000.0), (1.0, "GiB", "MiB", 1024.0)
+        (1.0, "Mb", "bp", 1000000.0), (120.0, "reads/min", "reads/s", 2.0)
+        (0.45359237, "USD/lb", "USD/kg", 1.0), (1.0, "kHz", "1/s", 1000.0), (1.0, "in", "mm", 25.4)
+    ] {
+        let y = convert(x, a, b)?
+        assert (y - expected).abs() < 1.0e-8
+        assert (convert(y, b, a)? - x).abs() < 1.0e-9
+    }
+}
+
+test "temperature offsets apply only to absolute readings" {
+    assert convert(32.0, "°F", "K")? == 273.15
+    assert (convert(100.0, "C", "F")? - 212.0).abs() < 1.0e-9
+    assert (convert(10.0, "C", "F", true)? - 18.0).abs() < 1.0e-9
+    assert convert(10.0, "K", "°C", true)? == 10.0
+}
+
+test "invalid unit expressions and incompatible dimensions fail" {
+    for (a, b, code) in [
+        ("ms", "m", "incompatible_units"), ("Mb", "MB", "incompatible_units")
+        ("", "m", "missing_unit"), ("C/s", "K/s", "unknown_unit")
+        ("m/s/s", "m/s^2", "unknown_unit"), ("KiL", "L", "unknown_unit")
+        ("USD", "EUR", "incompatible_units"), ("USD/lb", "kg", "incompatible_units"), ("m/", "m", "unknown_unit")
+    ] {
+        let why = try { let _ = convert(2.0, a, b)?; "" } catch { p => p.code.clone() }
+        assert why == code
+    }
+}
+
+test "mixed cells normalize once and preserve missing values" {
+    let t = table_of("elapsed\n250 ms\n0.5 s\nNA\n750\n")?
+    let c = t.column(0, Field { display_unit: "s", levels: [] })
+    assert c.source_unit == "ms" && c.unit == "s" && c.meaning is .Number
+    assert c.missing == 1 && c.unreadable == 0 && c.values[2].is_nan()
+    assert c.values[0] == 0.25 && c.values[1] == 0.5 && c.values[3] == 0.75
+    let bad = table_of("elapsed\n250 ms\n0.5 m\n")?.describe()
+    assert bad.notes[0].code == "incompatible_units"
+}
+
+test "unit titles preserve case and strip the original suffix after conversion" {
+    for (name, symbol, title) in [
+        ("flow_mL", "mL", "Flow (mL)"), ("load_kWh", "kWh", "Load (kWh)")
+        ("rate_mg_L", "mg/L", "Rate (mg/L)"), ("speed_km_h", "km/h", "Speed (km/h)")
+        ("price_usd_lb", "USD/lb", "Price (USD/lb)"), ("temp_C", "°C", "Temp (°C)"), ("sample_C", "", "Sample c")
+    ] {
+        assert unit_in_name(name) == symbol
+        assert title_for(name, symbol) == title
+    }
+    assert title_for("elapsed_ms", "s") == "Elapsed (s)"
+}
+
+test "auto uses a column-wide magnitude and preserves zeros" {
+    assert readable_unit("ms", [-1500.0, 0.0, 20.0])? == "s"
+    assert readable_unit("B", [1048576.0])? == "MiB"
+    assert readable_unit("g", [0.0])? == "g"
+}
+
+test "fits use converted values and report the slope units" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"elapsed_ms","y":"mass_g"},"fields":{"elapsed_ms":{"display_unit":"s"},"mass_g":{"display_unit":"mg"}},"layers":[{"geom":"trend"}]}"#, "elapsed_ms,mass_g\n0,0\n1000,1\n2000,2\n3000,3\n")?
+    let fit = p.report.layers[0].fits[0]
+    assert (fit.slope - 1000.0).abs() < 1.0e-9 && fit.slope_unit == "mg per s"
+}
+
+test "a shared axis refuses competing display units" {
+    let why = try {
+        let _ = plot_of(r#"{"data":"d","aes":{"x":"run"},"fields":{"a_ms":{"display_unit":"s"},"b_s":{"display_unit":"ms"}},"layers":[{"geom":"point","aes":{"y":"a_ms"}},{"geom":"point","aes":{"y":"b_s"}}]}"#, "run,a_ms,b_s\nA,100,1\nB,200,2\n")?
+        ""
+    } catch { Problems { list } => list[0].code.clone() }
+    assert why == "unit_conflict"
+}
+
+test "opaque source labels work without conversion and bad targets fail" {
+    let t = table_of("run,value\nA,1\nB,2\n")?
+    assert t.column(1, Field { levels: [], unit: "AU" }).unit_problem is .None
+    assert t.column(1, Field { levels: [], unit: "AU", display_unit: "s" }).unit_problem is .Some(_)
+    assert t.column(0, Field { levels: [], unit: "ms", display_unit: "s" }).unit_problem is .Some(_)
+    let overflow = try { let _ = convert(1.0e300, "Tm", "pm")?; "" } catch { p => p.code.clone() }
+    assert overflow == "unit_overflow"
+}

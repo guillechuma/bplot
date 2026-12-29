@@ -13,7 +13,7 @@ sales data, which is in bplot's repository:
     bplot edit plot.json 'labels.title=Revenue by product' legend=top -w
     bplot draw plot.json -o plot.svg
 
-Use `bplot guide charts` to choose a plot, `stats` for calculations, `style` for labels and scales,
+Use `bplot guide charts` to choose a plot, `stats` for calculations, `units` for conversions, `style` for labels and scales,
 `themes` for backgrounds and colors, `figures` for several plots on one page, `sql` for joins, and `reports` to
 check the result. See `keys` for valid options and `recipes` for examples.
 

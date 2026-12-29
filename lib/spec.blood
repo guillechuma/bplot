@@ -95,6 +95,8 @@ pub enum Letters { Lower, Upper, None }
 pub struct Field {
     @std.Json(rename: "type", omit_empty) pub meaning: Option<Meaning> = .None
     @std.Json(omit_empty) pub unit: str = ""
+    /// Convert to this unit before computing marks, or choose one with auto.
+    @std.Json(omit_empty) pub display_unit: str = ""
     @std.Json(omit_empty) pub levels: Vec<str>
     /// How numbers are written. See [[read_format]].
     @std.Json(omit_empty) pub format: str = ""
@@ -775,7 +777,7 @@ priv fn Reader.fields(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         if field.value.as_str() is .Some(text) {
             spec.fields.insert(name.clone(), Field.new(r.named<Meaning>(text, at)))
         } else if r.object(field.value, at, "field") {
-            let read = Field { meaning: r.choice<Meaning>(field.value, at, "type"), unit: r.text(field.value, at, "unit") ?? "", levels: r.levels(field.value, at), format: r.text(field.value, at, "format") ?? "" }
+            let read = Field { meaning: r.choice<Meaning>(field.value, at, "type"), unit: r.text(field.value, at, "unit") ?? "", display_unit: r.text(field.value, at, "display_unit") ?? "", levels: r.levels(field.value, at), format: r.text(field.value, at, "format") ?? "" }
             if read.format != "" { if format_problem(read.format, "$at.format") is .Some(p) { r.problems.push(p) } }
             if read.levels.len() > 0 && !(read.meaning is .None | .Some(.Ordered) | .Some(.Category)) {
                 r.problems.push(Problem { code: "wrong_meaning", at: "$at.levels", message: "only `ordered` and `category` have `levels`", suggest: "set `type` to `ordered`" })
