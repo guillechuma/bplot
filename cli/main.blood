@@ -1,7 +1,7 @@
 /// The `bplot` program: arguments, files and terminal output. The plotting itself is in `bplot`.
 namespace bplot_cli
 
-priv const VERSION: str = "0.3.0"
+priv const VERSION: str = "0.4.0"
 
 /// Draw good-looking plots from a data file and a short JSON spec.
 @derive(cli.Command)
