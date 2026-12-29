@@ -19,6 +19,7 @@ test "every mistake in a spec is reported at once, with a fix" {
     assert problems_of(r#"{"data":"d","aes":{"x":"hieght","y":"Age","color":"tem"},"layers":[{"geom":"point"}]}"#) == [
         "unknown_column aes.x height_cm", "unknown_column aes.y age", "unknown_column aes.color team",
     ]
+    assert problems_of(r#"{"data":"d","aes":{"x":"age","y":"score"},"layers":[{"geom":"point"}],"scales":{"y":{"zero":true}}}"#) == ["unknown_key scales.y.zero both ends: \"domain\": [0, 100]"]
     assert problems_of("{}").len() == 3
     assert problems_of("{\"data\": ").len() == 1
 }

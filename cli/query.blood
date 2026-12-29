@@ -97,7 +97,8 @@ priv fn fact(mut db: bsqlite.Database, name: str, sql: str, sources: Vec<Source>
         if i >= values.len() || values[i] is .Null {
             fail only(bplot.Problem { code: "no_rows", at, message: if values.len() == 0 || names.len() == 1 { "this `SELECT` found nothing" } else { "`${names[i]}` is empty in the row this `SELECT` found" }, suggest: "check its `WHERE` against the values `bplot describe` lists" })
         }
-        out.push(bplot.Fact { name: if names.len() == 1 { name.clone() } else { "$name.${names[i]}" }, value: values[i].clone() })
+        let alone = names.len() == 1
+        out.push(bplot.Fact { name: if alone { name.clone() } else { "$name.${names[i]}" }, value: values[i].clone(), column: if alone && bplot.is_fact_name(names[i]) { names[i].clone() } else { "" } })
     }
     out
 }
@@ -345,6 +346,16 @@ priv fn sql_problem(e: bsqlite.Error, sql: str, at: str, sources: Vec<Source>) -
             let before = std.text.from_utf8_lossy(bytes[0..from]).trim()
             let rest = std.text.from_utf8_lossy(bytes[from..std.num.min(from + 30, bytes.len())]).trim()
             if before.ends_with(";") { return not_a_select(at, sources) }
+            // A function that SQLite doesn't have, or not with this many values, fails at its bracket.
+            let last = names_in(before)
+            if rest.starts_with("(") && last.len() > 0 && before.ends_with(last[last.len() - 1].text) && !last[last.len() - 1].sql_word {
+                let function = last[last.len() - 1].text.clone()
+                let is_corr = std.text.ascii_lower_str(function) is "corr" | "correlation" | "pearson"
+                return bplot.Problem {
+                    code: "bad_sql", at: at.clone(), message: "the SQL can't use `$function` with these values"
+                    suggest: if is_corr { "leave it out. The report has the correlation of more than 30 points as `r` in `clouds`" } else { "leave out functions SQLite doesn't have, and check how many values `$function` takes" }
+                }
+            }
             let next = names_in(rest)
             let reserved = next.len() > 0 && next[0].sql_word
             bplot.Problem {

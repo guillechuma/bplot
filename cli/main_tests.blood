@@ -233,6 +233,8 @@ test "a wrong query says what to change" {
         ] { assert asked(sql) == want }
         assert asked("SELECT n FROM visits WHERE n > 100").starts_with("no_rows")
         assert asked("SELECT median(n) AS m FROM visits").starts_with("bad_sql: leave out")
+        assert asked("SELECT corr(n, n) AS r FROM visits").contains("`clouds`")
+        assert asked("SELECT covar(n, n) AS r FROM visits").contains("doesn't have")
     }
 }
 
@@ -284,6 +286,13 @@ test "a fact is one row of the files or of the query" {
             ("SELECT 1; SELECT 2", "facts.f bad_sql"), ("SELECT n, n FROM visits LIMIT 1", "facts.f duplicate_column"), ("SELECT median(n) FROM visits", "facts.f bad_sql")
         ] { assert found(sql, query).starts_with(want) }
         assert !found("SELECT median(n) FROM visits", query).contains("stat")
+        assert found("SELECT corr(n, n) FROM visits", query).contains("`clouds`")
+        // Only a column with a name of its own can be asked for by it.
+        for (sql, name) in [("SELECT sum(n) AS total FROM visits", "total"), ("SELECT sum(n) FROM visits", "")] {
+            let facts: Map<str, str> = Map.new()
+            facts.insert("f", sql.clone())
+            assert ask("", facts, [Source { name: "visits", table: bplot.Table.parse(std.bytes.of_str(VISITS))? }])?.facts[0].column == name
+        }
     }
 }
 

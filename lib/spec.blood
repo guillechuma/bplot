@@ -481,6 +481,7 @@ priv fn better_place(part: str, key: str, value: std.json.DocNode) -> Option<str
             if key == "opacity" || key == "alpha" { return .Some("a constant `opacity` goes in the layer's `set`") }
             .None
         }
+        "axis" if key is "zero" | "min" | "max" | "limits" | "range" => .Some("both ends: \"domain\": [0, 100]")
         "axis" | "color_scale" => if key is "format" | "labels" | "tick_format" | "tickFormat" { .Some("a `format` in the column's `fields` entry: \"fields\": {\"column\": {\"format\": \"€{,.0f}\"}}") } else { .None }
         "shape_scale" => if value.is_str() { .Some("\"values\": {${std.json.encode(key)}: $written}") } else { .None }
         "set" => if key is "dash" | "style" | "linestyle" | "line_style" | "linetype" | "line" | "stroke_dash" | "strokeDash" { .Some("\"dashed\": true") } else if key is "marker" | "symbol" { .Some("shape") } else if key == "alpha" { .Some("opacity") } else if key == "fill" { .Some("color") } else if key == "width" { .Some("size") } else { .None }

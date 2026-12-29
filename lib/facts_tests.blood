@@ -31,6 +31,15 @@ test "facts are written into titles" {
     assert title_of("{{x}} {{{year}}} }") == "{x} {2025} }"
 }
 
+test "the only column of a fact can be named too" {
+    let facts: Vec<Fact> = [Fact { name: "fit", value: std.json.Value.from_f64(14.6), column: "per_month" }]
+    let more = "\"facts\":{\"fit\":\"SELECT\"},"
+    let said = words_drawn(r#"{"title":"{fit:.0f} {fit.per_month:.1f}"}"#, facts, more)?.report.labels ?? Said {}
+    assert said.title == "15 14.6"
+    let wrong = try { let _ = words_drawn(r#"{"title":"{fit.per_year}"}"#, facts, more)?; [] } catch { Problems { list } => list }
+    assert wrong.len() == 1 && wrong[0].code == "unknown_name"
+}
+
 test "a fact that can't be written says what to change" {
     assert title_of("{best}").starts_with("unclear_name")
     assert title_of("{shar}") == "unknown_name: {share}"

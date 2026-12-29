@@ -97,3 +97,4 @@ When drawing from flags, add `--spec` to print the JSON instead of drawing. To d
 - `set`, inside a layer, holds **constants**: `{"color": "#d55e00", "size": 3, "opacity": 0.5}`.
   `"aes": {"color": "red"}` looks for a column called red. Points also take a `shape`: `"set": {"shape": "diamond"}`.
 - `layers` are drawn in order, so the last one is on top. A layer can have its own `aes`.
+- `scales` sets the axes. For an axis from zero, give both ends: `{"y": {"domain": [0, 100]}}`. Bars always start there.

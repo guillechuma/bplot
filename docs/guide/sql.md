@@ -27,6 +27,7 @@ the table `data`. To use several, name them:
 - Name worked-out columns with `AS`. Put names with spaces, or that are SQL words, in double quotes.
 - `printf('%.1f', x)`, `sqrt(x)` and window functions work, such as `sum(n) OVER (ORDER BY day)` for a running total.
 - Leave plain sums, means and counts to `stat`. It knows about colors and stacking.
+- There is no `corr`, `stddev`, `median` or `quantile`. The report has the correlation as `r`, medians and quartiles.
 - Not supported: `RIGHT`, `FULL` and `NATURAL` joins, `WITH RECURSIVE`, `REGEXP`, and a `JOIN` inside a subquery
   that uses the outer row. Work that part out in a `WITH` first.
 

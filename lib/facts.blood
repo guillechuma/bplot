@@ -1,11 +1,13 @@
 /// Numbers and names that the data fills into titles, such as `{best.revenue:,.0f}`.
 namespace bplot
 
-/// One answer to a spec's `facts`. When a fact has several columns, its name is `best.revenue`.
+/// One answer to a spec's `facts`. When a fact has several columns, its name is `best.revenue`. With one it is `best`,
+/// and `column` is the name that the SQL gives it, if any.
 @derive(Eq, Show, std.Json)
 pub struct Fact {
     pub name: str
     pub value: std.json.Value
+    @std.Json(omit_empty) pub column: str = ""
 }
 
 /// The titles as they are drawn, with the facts in them.
@@ -82,7 +84,7 @@ priv fn with_facts(text: str, at: str, facts: Vec<Fact>, mut used: Vec<str>, mut
 /// One fact as words. `form` is what follows the colon.
 priv fn fact_words(name: str, form: str, at: str, facts: Vec<Fact>, mut problems: Vec<Problem>) -> str {
     for f in facts {
-        if f.name != name { continue }
+        if f.name != name && (f.column == "" || "${f.name}.${f.column}" != name) { continue }
         let format = read_format("{:$form}") ?? {
             problems.push(Problem { code: "bad_format", at: at.clone(), message: "`{$name:$form}` has a format that can't be read. After the colon goes what the number needs: `,` for commas, `.2f` for two decimals, `.0%` for 0.15 as 15%, `s` for 1.5M, and `+` for plus signs", suggest: "{$name:,.1f}" })
             return ""
@@ -118,7 +120,7 @@ priv fn braced_name(text: str) -> str {
 }
 
 /// Letters, digits and `_`, starting with a letter, so that `.` and `:` can follow.
-priv fn is_fact_name(name: str) -> bool {
+pub fn is_fact_name(name: str) -> bool {
     let b: [u8] = name
     if b.len() == 0 || !is_letter(b[0]) { return false }
     for c in b { if !(is_letter(c) || c == '_' || c >= '0' && c <= '9') { break false } } else { true }
