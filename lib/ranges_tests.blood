@@ -183,3 +183,11 @@ test "confidence selects two-sided normal and Student quantiles" {
     assert mean_range([0.0, 1.0, 1.0], 0.90).2 < mean_range([0.0, 1.0, 1.0], 0.99).2
     assert mean_range([2.0, 3.0, 4.0], 0.90).2 < mean_range([2.0, 3.0, 4.0], 0.99).2
 }
+
+test "bootstrap ranges reproduce under permutation and report the method" {
+    let a = bootstrap_mean([1.0, 3.0, 2.0], 0.9, 1000)
+    assert a == bootstrap_mean([2.0, 1.0, 3.0], 0.9, 1000)
+    assert a.1 < 2.0 && a.2 > 2.0 && a.1 >= 1.0 && a.2 <= 3.0
+    let p = plot_of(r#"{"data":"d","aes":{"x":"g","y":"v"},"layers":[{"geom":"range","bootstrap":200,"confidence":0.9}]}"#, "g,v\nA,2\nA,3\nB,4\nB,5\n")?
+    assert p.report.layers[0].ranges[0].method == .Some(.Bootstrap)
+}

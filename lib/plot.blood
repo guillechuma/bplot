@@ -782,7 +782,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         let percent = short((spec.layers[i].confidence ?? 0.95) * 100.0)
         let shares = for r in ranges { if r.method is .Some(.Wilson) { break true } } else { false }
         let means = for r in ranges { if r.method is .Some(.StudentT) { break true } } else { false }
-        let method = if shares && means { "Wilson for groups containing only 0 and 1, Student's t for the others" } else if shares { "Wilson's method for a share" } else { "Student's t for a mean" }
+        let method = if spec.layers[i].bootstrap is .Some(n) { "percentile bootstrap, $n resamples" } else if shares && means { "Wilson for groups containing only 0 and 1, Student's t for the others" } else if shares { "Wilson's method for a share" } else { "Student's t for a mean" }
         let caption = std.text.ascii_lower_str(spec.labels.caption)
         notes.push(Problem {
             code: "range_of_mean", at: "layers[$i]", message: "$percent% confidence intervals ($method) describe uncertainty in the estimate."

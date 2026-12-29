@@ -154,6 +154,12 @@ priv fn bind(mut spec: Spec, table: Table, shared: Shared = Shared {}) -> Bound 
         if spec.layers[i].geom is .Range { k.join_bars(i, mut layers, mut spec) }
         if names_medians(spec, i) { for j in 0..i { if spec.layers[j].geom is .Box { layers[i].color = layers[j].color } } }
     }
+    for i in 0..layers.len() {
+        let l = spec.layers[i]
+        if (l.bootstrap is .Some(_) || (l.confidence is .Some(_) && !(l.geom is .Trend))) && !(l.geom is .Range && l.stat is .Some(.Mean)) {
+            k.add(Problem { code: "not_for_stat", at: "layers[$i]", message: "resampling and range confidence require a calculated mean range" })
+        }
+    }
     k.one_scale(layers, "color", [u.color for u in layers])
     k.one_scale(layers, "size", [u.size for u in layers])
     k.one_scale(layers, "shape", [u.shape for u in layers])

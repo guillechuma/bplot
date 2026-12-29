@@ -56,7 +56,10 @@ priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Ma
                 suggest: "split them with `aes.color`, or leave out `low` and `high` to work out the range of the mean"
             }] }
         }
-        let (mean, low, high, method): (f64, f64, f64, Option<IntervalMethod>) = if worked { mean_range(c.values, layer.confidence ?? 0.95) } else {
+        let (mean, low, high, method): (f64, f64, f64, Option<IntervalMethod>) = if layer.bootstrap is .Some(n) && c.values.len() >= 2 {
+            if n * c.values.len() > 100000000 { fail one(Problem { code: "out_of_range", at: "layers[$i].bootstrap", message: "reduce the resamples to at most 100 million draws per group" }) }
+            bootstrap_mean(c.values, layer.confidence ?? 0.95, n)
+        } else if worked { mean_range(c.values, layer.confidence ?? 0.95) } else {
             let (p, q) = (b.columns[u.low ?? 0].values[c.row], b.columns[u.high ?? 0].values[c.row])
             (std.f64.NAN, p.min(q), p.max(q), .None)
         }
@@ -72,7 +75,7 @@ priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Ma
         m.high.push(high)
         m.row.push(c.row)
         if low.is_nan() { m.skipped.push(if color != "" && color != where { "$where ($color)" } else { where.clone() }) } else if worked {
-            m.means.push(MeanRange { method, panel: panel_name(b.grid, c.panel), at: where.clone(), color: if color == where { "" } else { color }, rows: c.values.len(), mean, low, high })
+            m.means.push(MeanRange { method, bootstrap: layer.bootstrap, panel: panel_name(b.grid, c.panel), at: where.clone(), color: if color == where { "" } else { color }, rows: c.values.len(), mean, low, high })
         }
     }
     if m.skipped.len() == cells.len() {
@@ -178,4 +181,24 @@ priv fn draw_ranges(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Lay
         }
     }
     cut
+}
+
+/// Percentile bootstrap. Canonical order and a fixed Park–Miller sequence
+/// make a group's interval independent of row and layer order.
+priv fn bootstrap_mean(values: [f64], level: f64, n: u64) -> (f64, f64, f64, Option<IntervalMethod>) {
+    let sorted = values.to_vec()
+    std.slice.sort_f64(mut sorted)
+    let means = Vec.with_capacity<f64>(n)
+    let sample = sorted.clone()
+    let state: u64 = 1729
+    for _ in 0..n {
+        for v in mut sample {
+            state = (state * 48271) % 2147483647
+            v = sorted[state * sorted.len() / 2147483647]
+        }
+        means.push(sum_of(sample) / sorted.len().to_f64())
+    }
+    std.slice.sort_f64(mut means)
+    let tail = (1.0 - level) / 2.0
+    (sum_of(sorted) / sorted.len().to_f64(), quantile(means, tail), quantile(means, 1.0 - tail), .Some(.Bootstrap))
 }
