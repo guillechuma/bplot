@@ -19,6 +19,7 @@ pub struct Rows {
 
 @derive(Eq, Show, std.Json)
 pub struct ScaleReport {
+    @std.Json(omit_empty) pub secondary_unit: Option<str> = .None
     /// Input unit when the plotted values have been converted.
     @std.Json(omit_empty) pub source_unit: str = ""
     @std.Json(omit_empty) pub unit: str = ""

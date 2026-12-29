@@ -282,8 +282,10 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
             legend_y = bottom + 8.0
         }
     }
+    if spec.scales.x.secondary_unit is .Some(_) { top += TICK + 12.0 }
     let side_strip = if grid.side.len() > 0 { STRIP } else { 0.0 }
     let right = width - margin - side_strip - (if legend.width > 0.0 { legend.width + LEGEND_GAP } else { 0.0 })
+    if spec.scales.y.secondary_unit is .Some(_) { right -= 100.0 }
     let strip = if grid.top.len() > 0 { STRIP } else { 0.0 }
     let (across, down) = (grid.across.to_f64(), grid.down.to_f64())
     let (free_x, free_y) = (art.x.len() > 1, art.y.len() > 1)
@@ -375,6 +377,18 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
         for i in 0..grid.count
     ]
 
+    if spec.scales.x.secondary_unit is .Some(target) {
+        for j in 0..std.num.min(grid.across, grid.count) {
+            secondary_labels(mut words, spec, b, true, target, x_scales[if free_x { j } else { 0 }], panels[j], strip, free_x)?
+        }
+    }
+    if spec.scales.y.secondary_unit is .Some(target) {
+        for j in 0..grid.count {
+            if (j + 1) % grid.across == 0 || j + 1 == grid.count {
+                secondary_labels(mut words, spec, b, false, target, y_scales[if free_y { j } else { 0 }], panels[j], side_strip, free_y)?
+            }
+        }
+    }
     // When tilted names are still too close, show every second, third, and so on.
     let every: u64 = if tilted { (TICK * 1.3 / slot).ceil().max(1.0).to_u64() } else { 1 }
     Arranged {
@@ -524,4 +538,37 @@ priv fn Scale.has_room(s: Scale, room: f64) -> bool {
         if gap < need + 10.0 { return false }
     }
     true
+}
+
+/// The opposite side labels the original tick positions. It never has its own domain.
+priv fn secondary_labels(mut words: Vec<Shape>, spec: Spec, b: Bound, horizontal: bool, target: str, scale: Scale, p: Panel, strip: f64, free: bool) fails { Problems } {
+    let at = if horizontal { "scales.x.secondary_unit" } else { "scales.y.secondary_unit" }
+    let bad = Problem { code: "wrong_scale", at: at.clone(), message: "secondary units require a shared numeric measurement axis" }
+    let j = axis_column(b, spec, horizontal) ?? fail one(bad)
+    let m = axis_meaning(spec, b, horizontal)
+    if free || !(m is .Number | .Delta) { fail one(bad) }
+    let values: Vec<f64> = []
+    try {
+        let _ = convert(0.0, b.columns[j].unit, target, m is .Delta)?
+        for t in scale.ticks { values.push(convert(t.value, b.columns[j].unit, target, m is .Delta)?) }
+    } catch { e => fail one(Problem { at: at.clone(), ..e }) }
+    let labels = value_labels(values, m)
+    let left = p.x
+    let right = p.x + p.w
+    for k in 0..labels.len() {
+        let i = if horizontal && scale.reversed { labels.len() - 1 - k } else { k }
+        let v = scale.ticks[i].value
+        let text = "${labels[i]} $target"
+        let w = font.text_width(text, TICK, .Regular)
+        if horizontal {
+            let x = p.x + p.w * scale.share(v)
+            let start = (x - w / 2.0).max(p.x).min(right - w)
+            if start < left { continue }
+            words.push(.Text { x: start, y: p.y - strip - TICK_GAP, text, size: TICK, weight: .Regular, align: .Start, angle: 0.0, color: spec.look().soft_ink })
+            left = start + w + 6.0
+        } else {
+            if w > 96.0 { fail one(Problem { code: "too_small", at: at.clone(), message: "secondary tick labels are too wide", suggest: "choose a shorter unit or fewer significant digits" }) }
+            words.push(.Text { x: right + strip + 4.0, y: p.y + p.h * scale.depth(v) + TICK * font.CAP_HEIGHT / 2.0, text, size: TICK, weight: .Regular, align: .Start, angle: 0.0, color: spec.look().soft_ink })
+        }
+    }
 }

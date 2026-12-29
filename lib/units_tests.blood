@@ -83,3 +83,14 @@ test "opaque source labels work without conversion and bad targets fail" {
     let overflow = try { let _ = convert(1.0e300, "Tm", "pm")?; "" } catch { p => p.code.clone() }
     assert overflow == "unit_overflow"
 }
+
+test "secondary scales convert primary ticks without changing observations" {
+    let spec = r#"{"data":"d","aes":{"x":"time_s","y":"temp_C"},"scales":{"x":{"secondary_unit":"ms"},"y":{"ticks":[0,10,20],"secondary_unit":"°F"}},"layers":[{"geom":"point"}]}"#
+    let rows = "time_s,temp_C\n0,0\n1,10\n2,20\n"
+    let p = plot_of(spec, rows)?
+    let seen = false
+    for s in p.scene.shapes { if s is .Text { text, .. } && text == "50 °F" { seen = true } }
+    assert seen && p.report.scales[1].secondary_unit == .Some("°F")
+    let why = try { let _ = plot_of(spec.replace("°F", "m"), rows)?; "" } catch { Problems { list } => list[0].code.clone() }
+    assert why == "incompatible_units"
+}

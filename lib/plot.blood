@@ -892,6 +892,7 @@ priv fn axis_report(channel: str, spec: Spec, b: Bound, panels: Vec<Scale>, is_x
     let i = axis_layer(b, spec, is_x)
     let derived = b.layers[i].flat == is_x && !b.layers[i].tile && (fills(spec) || spec.layers[i].stat is .Some(.Count) | .Some(.Bin) | .Some(.Density))
     ScaleReport {
+        secondary_unit: if is_x { spec.scales.x.secondary_unit.clone() } else { spec.scales.y.secondary_unit.clone() }
         source_unit: if column is .Some(c) && !derived && b.columns[c].source_unit != b.columns[c].unit { b.columns[c].source_unit.clone() } else { "" }
         unit: if column is .Some(c) && !derived { b.columns[c].unit.clone() } else { "" }
         channel: channel.clone(), column: if column is .Some(c) { b.columns[c].name.clone() } else { "" }

@@ -50,6 +50,7 @@ flags work with x and with `show`. In a spec, put units on the column in `fields
 - Compatible measurements sharing an axis use the first unit unless you
   choose a display unit. Conflicting targets and incompatible units fail.
   Columns with no known source stay unchanged. Set their source explicitly.
+- Set `"secondary_unit":"°F"` in `scales.y` to repeat Celsius ticks on the right in Fahrenheit. The equivalent x axis appears above the plot. Requires shared numeric scales.
 - `auto` chooses one display unit from the largest absolute reading for
   time, length, mass, liquid volume, frequency, bytes or sequence length.
   Other dimensions keep their source. `check --resolved` freezes the choice.

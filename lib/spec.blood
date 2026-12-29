@@ -170,6 +170,7 @@ pub fn Layer.new(geom: Geom) -> Layer {
 
 @derive(Eq, Show, std.Json)
 pub struct Axis {
+    @std.Json(omit_empty) pub secondary_unit: Option<str> = .None
     @std.Json(rename: "type", omit_empty) pub kind: Option<ScaleKind> = .None
     /// The two ends, smaller first.
     @std.Json(omit_empty) pub domain: Option<Vec<std.json.Value>> = .None
@@ -965,7 +966,7 @@ priv fn Reader.settings(mut r: Reader, node: std.json.DocNode, at: str) -> Setti
 
 priv fn Reader.axis(mut r: Reader, node: std.json.DocNode, at: str) -> Axis {
     if !r.object(node, at, "axis") { return Axis {} }
-    Axis { kind: r.choice<ScaleKind>(node, at, "type"), domain: r.ends(node, at), reverse: r.bool(node, at, "reverse"), sort: r.choice<Sort>(node, at, "sort"), ticks: r.ticks(node, at), signs: r.bool(node, at, "signs") }
+    Axis { secondary_unit: r.text(node, at, "secondary_unit"), kind: r.choice<ScaleKind>(node, at, "type"), domain: r.ends(node, at), reverse: r.bool(node, at, "reverse"), sort: r.choice<Sort>(node, at, "sort"), ticks: r.ticks(node, at), signs: r.bool(node, at, "signs") }
 }
 
 priv fn Reader.color_scale(mut r: Reader, node: std.json.DocNode) -> ColorScale {
