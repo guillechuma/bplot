@@ -17,3 +17,11 @@ test "empirical probabilities keep ties together within series" {
     let p = r.b.columns[r.b.layers[0].y ?? 0].values
     assert p[0] == 1.0 && p[1] == 2.0 / 3.0 && p[1] == p[2] && p[3] == 1.0
 }
+
+test "normal quantiles use midpoint plotting positions and preserve ties" {
+    let t = table_of("v\n4\n2\n2\n5\n")?
+    let s = Spec.parse(r#"{"data":"d","aes":{"y":"v"},"layers":[{"geom":"qq"}]}"#)?
+    let r = ready(s, t, [])?
+    let x = r.art.marks[0].x
+    assert (x[3] - 1.15034938).abs() < 0.000001 && x[1] < x[2] && x[0] > 0.0
+}

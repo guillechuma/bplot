@@ -4,6 +4,7 @@ namespace bplot
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
 pub enum Geom {
+    Qq
     Ecdf
     Step
     Point
@@ -288,6 +289,7 @@ pub fn Spec.files(spec: Spec) -> Vec<(str, str)> {
 /// The channels a geom can show.
 pub fn Geom.channels(g: Geom) -> Vec<str> {
     match g {
+        .Qq => ["y", "color"]
         .Ecdf => ["x", "color", "group"]
         .Step => ["x", "y", "color", "group"]
         .Point => ["x", "y", "color", "size", "shape"]
@@ -302,6 +304,7 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
 
 pub fn Geom.settings(g: Geom) -> Vec<str> {
     match g {
+        .Qq => ["color", "size", "opacity", "shape"]
         .Ecdf => ["color", "size", "opacity", "dashed"]
         .Step => ["color", "size", "opacity", "dashed"]
         .Point => ["color", "size", "shape", "opacity"]
@@ -318,6 +321,7 @@ pub fn Geom.settings(g: Geom) -> Vec<str> {
 
 pub fn Geom.stats(g: Geom) -> Vec<Stat> {
     match g {
+        .Qq => [.Identity]
         .Ecdf => [.Identity]
         .Step => [.Identity, .Mean, .Median, .Sum]
         .Point | .Line | .Text | .Tile | .Dash => [.Identity, .Count, .Sum, .Mean, .Median]
@@ -333,6 +337,7 @@ pub fn Geom.stats(g: Geom) -> Vec<Stat> {
 
 pub fn Geom.positions(g: Geom) -> Vec<Position> {
     match g {
+        .Qq => [.Identity]
         .Ecdf => [.Identity]
         .Step => [.Identity]
         .Point => [.Identity, .Jitter, .Dodge]

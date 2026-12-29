@@ -8,7 +8,9 @@ priv fn rank_axis(mut b: Bound, i: u64, rows: Vec<u64>) fails { Problems } {
     if !b.columns[sample].meaning.is_numeric() {
         fail one(Problem { code: "wrong_meaning", at: "layers[$i]", message: "a distribution needs numeric observations" })
     }
-    if !(b.y.kind is .Linear) { fail one(Problem { code: "wrong_scale", at: "scales.y", message: "cumulative probabilities need a linear axis" }) }
+    let normal = u.special is .Some(.Qq)
+    if normal && !(b.x.kind is .Linear) { fail one(Problem { code: "wrong_scale", at: "scales.x", message: "normal quantiles need a linear axis" }) }
+    if !normal && !(b.y.kind is .Linear) { fail one(Problem { code: "wrong_scale", at: "scales.y", message: "cumulative probabilities need a linear axis" }) }
     let xs = b.columns[sample].values.clone()
     let values = Vec.filled<f64>(xs.len(), std.f64.NAN)
     let group: Vec<u64> = [split_of(b, u, r) * b.grid.count + b.grid.of(r) for r in rows]
@@ -24,14 +26,21 @@ priv fn rank_axis(mut b: Bound, i: u64, rows: Vec<u64>) fails { Problems } {
         while k < end {
             let next = k + 1
             while next < end && xs[rows[order[next]]] == xs[rows[order[k]]] { next += 1 }
-            for j in k..next { values[rows[order[j]]] = (next - start).to_f64() / (end - start).to_f64() }
+            let n = (end - start).to_f64()
+            for j in k..next {
+                let p = ((j - start).to_f64() + 0.5) / n
+                values[rows[order[j]]] = if normal {
+                    let z = critical_value(0, (2.0 * p - 1.0).abs())
+                    if p < 0.5 { -z } else if p == 0.5 { 0.0 } else { z }
+                } else { (next - start).to_f64() / n }
+            }
             k = next
         }
         start = end
     }
     let id = b.columns.len()
     b.layers[i].derived = .Some(id)
-    b.layers[i].y = .Some(id)
-    b.columns.push(Column { name: "Cumulative probability", meaning: .Fraction, unit: "", guessed: false, values: move values, levels: [], missing: 0, unreadable: 0, strays: [], written: [], first: [], format: .None })
-    if b.y.domain is .None && b.y.kind is .Linear { b.y.domain = .Some((0.0, 1.0)) }
+    if normal { b.layers[i].x = .Some(id) } else { b.layers[i].y = .Some(id) }
+    b.columns.push(Column { name: if normal { "Normal quantile" } else { "Cumulative probability" }, meaning: if normal { .Number } else { .Fraction }, unit: "", guessed: false, values: move values, levels: [], missing: 0, unreadable: 0, strays: [], written: [], first: [], format: .None })
+    if !normal && b.y.domain is .None && b.y.kind is .Linear { b.y.domain = .Some((0.0, 1.0)) }
 }

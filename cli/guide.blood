@@ -241,6 +241,7 @@ priv const STATS: str = """
   On a log axis the line is straight on the page. For one trend over all colors, give
   it a constant color: `{"geom": "trend", "set": {"color": "ink"}}`.
 - **Empirical cumulative distributions** use `"geom":"ecdf"` with x. Ties share the fraction at or below x per panel and group.
+- **Normal QQ plots** use `"geom":"qq"` with y. The horizontal axis uses standard normal quantiles at (rank − 0.5) / n.
 - **Step lines** use `"geom":"step"` to hold each value until the next x.
 - **Paired tests** use `"paired_by":"subject_id"` on a bracket. Each subject must occur once per group. The paired t-test uses within-subject differences.
 - **Effects** follow pair order. Welch reports `mean_difference` (first minus second), Mann–Whitney reports `rank_biserial` from −1 to 1.

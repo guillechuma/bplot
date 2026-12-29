@@ -56,6 +56,13 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
     // Special geometries reuse the channels and scale planning of a primitive.
     for i in 0..spec.layers.len() {
         match asked.layers[i].geom {
+            .Qq => {
+                let aes = spec.layers[i].aes.clone() ?? Aes {}
+                let sample = aes.y.clone() ?? spec.aes.y.clone() ?? fail one(Problem { code: "missing_key", at: "aes.y", message: "qq needs a sample column" })
+                aes.x = .Some(sample)
+                spec.layers[i].aes = .Some(aes)
+                spec.layers[i].geom = .Point
+            }
             .Ecdf => {
                 let aes = spec.layers[i].aes.clone() ?? Aes {}
                 let sample = aes.x.clone() ?? spec.aes.x.clone() ?? fail one(Problem { code: "missing_key", at: "aes.x", message: "ecdf needs a sample column" })
@@ -98,7 +105,7 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
         }
     }
     for i in 0..b.layers.len() {
-        if b.layers[i].special is .Some(.Ecdf) { rank_axis(mut b, i, usable[i].drawn)? }
+        if b.layers[i].special is .Some(.Ecdf) | .Some(.Qq) { rank_axis(mut b, i, usable[i].drawn)? }
     }
     cut_tiles(mut b, spec, usable)?
     work_out_tiles(mut b, spec, usable)?
@@ -239,7 +246,7 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
             if v.is_nan() || v == 0.0 { why = if v.is_nan() { "missing weight" } else { "zero weight" }; column = b.columns[w].name.clone() }
         }
         if b.grid.of(row) == b.grid.count { why = "missing"; column = b.grid.by.clone() }
-        if why == "" { if u.x is .Some(c) { why = reject(b.columns[c], b.x, row, line || (computed && u.flat && !u.tile)); column = b.columns[c].name.clone() } }
+        if why == "" && !(u.special is .Some(.Qq)) { if u.x is .Some(c) { why = reject(b.columns[c], b.x, row, line || (computed && u.flat && !u.tile)); column = b.columns[c].name.clone() } }
         if why == "" && !(u.special is .Some(.Ecdf)) { if u.y is .Some(c) { why = reject(b.columns[c], b.y, row, line || (computed && !u.flat && !u.tile)); column = b.columns[c].name.clone() } }
         if why == "" { if u.high is .Some(c) { if u.low is .Some(_) { why = reject(b.columns[c], if u.flat { b.x } else { b.y }, row, true); column = b.columns[c].name.clone() } } }
         if why == "" { if u.size is .Some(c) { if b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
@@ -546,6 +553,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
             }
             .Step => {}
             .Ecdf => {}
+            .Qq => {}
             .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box | .Bracket => {}
             .Density => {
                 let on_bars = for l in spec.layers { if l.stat is .Some(.Bin) { break true } } else { false }
@@ -592,6 +600,7 @@ priv fn over_fills(layers: [Layer], i: u64) -> bool {
         match layers[j].geom {
             .Step => {}
             .Ecdf => {}
+            .Qq => {}
             .Tile => return true
             .Bar | .Histogram | .Box | .Density | .Band => if !words { return true }
             .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range | .Bracket => {}
