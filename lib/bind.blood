@@ -60,8 +60,10 @@ struct Grid {
 fn Grid.of(g: Grid, row: u64) -> u64 { if g.panel.len() == 0 { 0 } else { g.panel[row] } }
 
 struct Bound {
-    /// How many rows of the file each row stands for, or empty when each is one.
-    times: Vec<u64> = []
+    /// The rows of the file that each row stands for, or empty when each is one.
+    tallies: Vec<Tally> = []
+    /// For each row the tally of its name in all colors, or empty. See [[Table.wholes]].
+    wholes: Vec<Tally> = []
     columns: Vec<Column>
     layers: Vec<Uses>
     x: Side
@@ -77,7 +79,7 @@ struct Bound {
 }
 
 /// How many rows of the file this row stands for.
-fn Bound.times_of(b: Bound, row: u64) -> u64 { if b.times.is_empty() { 1 } else { b.times[row] } }
+fn Bound.times_of(b: Bound, row: u64) -> u64 { if b.tallies.is_empty() { 1 } else { b.tallies[row].rows } }
 
 fn Bound.color(b: Bound) -> Option<u64> {
     for l in b.layers { if l.color is .Some(c) { return .Some(c) } }

@@ -43,7 +43,7 @@ priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Ma
     if worked || position is .Dodge || shaded {
         cells = gather(b, u, rows, positions, if u.flat { u.x } else { u.y }, shaded)
     } else {
-        for k in 0..rows.len() { cells.push(Cell { panel: b.grid.of(rows[k]), split: split_of(b, u, rows[k]), at: positions[k], color: if u.color is .Some(c) { b.columns[c].values[rows[k]] } else { std.f64.NAN }, row: rows[k], values: [0.0], rows: 1 }) }
+        for k in 0..rows.len() { cells.push(Cell { panel: b.grid.of(rows[k]), split: split_of(b, u, rows[k]), at: positions[k], color: if u.color is .Some(c) { b.columns[c].values[rows[k]] } else { std.f64.NAN }, row: rows[k], values: [0.0], tally: Tally {} }) }
     }
     let m = Marks.new()
     m.across = u.flat

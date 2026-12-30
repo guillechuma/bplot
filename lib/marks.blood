@@ -112,17 +112,44 @@ priv struct Cell {
     color: f64
     row: u64
     values: Vec<f64>
-    /// How many rows of the file there are. A row can stand for several.
-    rows: u64
+    tally: Tally
 }
 
-/// One number for many. `rows` is how many rows of the file they are from. See [[Bound.times_of]].
-priv fn summary(stat: Stat, move values: Vec<f64>, rows: u64) -> f64 {
+/// How many rows of the file there are and what their values add up to. `lost` is what rounding took from the sum. Adding
+/// it back in keeps the order of rows from changing the last digits much.
+@derive(Copy)
+struct Tally { rows: u64 = 0, sum: f64 = 0.0, lost: f64 = 0.0 }
+
+fn Tally.add(mut t: Tally, x: f64) {
+    let next = t.sum + x
+    t.lost += if t.sum.abs() >= x.abs() { (t.sum - next) + x } else { (x - next) + t.sum }
+    t.sum = next
+    t.rows += 1
+}
+
+fn Tally.total(t: Tally) -> f64 { t.sum + t.lost }
+
+fn tally_of(values: [f64]) -> Tally {
+    let t = Tally {}
+    for x in values { t.add(x) }
+    t
+}
+
+/// Adds the row `row` with this value. In a reduced table that can be many rows, whose sum only stays exact if all rows
+/// that share a mark are one. [[Reducer]] checks that.
+priv fn Tally.take(mut t: Tally, b: Bound, row: u64, value: f64) {
+    if b.tallies.is_empty() { t.add(value); return }
+    let more = b.tallies[row]
+    t = Tally { rows: t.rows + more.rows, sum: t.sum + more.sum, lost: t.lost + more.lost }
+}
+
+/// One number for many. A reduced table has fewer values than its tally has rows, enough only for these stats.
+priv fn summary(stat: Stat, move values: Vec<f64>, tally: Tally) -> f64 {
     let n = values.len()
     match stat {
-        .Count | .Bin => rows.to_f64()
-        .Identity | .Sum => sum_of(values)
-        .Mean => sum_of(values) / n.to_f64()
+        .Count | .Bin => tally.rows.to_f64()
+        .Identity | .Sum => tally.total()
+        .Mean => tally.total() / tally.rows.to_f64()
         .Median | .Quartiles | .Density | .Linear | .Smooth | .Welch | .MannWhitney | .PairedT => {
             std.slice.sort_f64(mut values)
             if n % 2 == 1 { values[n / 2] } else { (values[n / 2 - 1] + values[n / 2]) / 2.0 }
@@ -130,17 +157,7 @@ priv fn summary(stat: Stat, move values: Vec<f64>, rows: u64) -> f64 {
     }
 }
 
-/// Adds the small leftovers back in, so the order of rows doesn't change the last digits much.
-priv fn sum_of(values: [f64]) -> f64 {
-    let sum: f64 = 0.0
-    let lost: f64 = 0.0
-    for x in values {
-        let next = sum + x
-        lost += if sum.abs() >= x.abs() { (sum - next) + x } else { (x - next) + sum }
-        sum = next
-    }
-    sum + lost
-}
+priv fn sum_of(values: [f64]) -> f64 { tally_of(values).total() }
 
 /// The marks of layer `i`, from the rows that can be drawn.
 priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails { Problems } {
@@ -208,8 +225,8 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         m.panel.push(c.panel)
         m.split.push(c.split)
         m.color.push(c.color)
-        m.count.push(c.rows)
-        let result = if c.weights.is_empty() { summary(stat, c.values.clone(), c.rows) } else { weighted_summary(stat, c.values, c.weights) }
+        m.count.push(c.tally.rows)
+        let result = if c.weights.is_empty() { summary(stat, c.values.clone(), c.tally) } else { weighted_summary(stat, c.values, c.weights) }
         if !c.weights.is_empty() && (!result.is_finite() || result.abs() > LARGEST) { fail one(Problem { code: "too_large", at: "layers[$i].weight", message: "weighted result exceeds plot range" }) }
         m.value.push(result)
         if stat is .Identity { m.row.push(c.row) }
@@ -450,7 +467,7 @@ priv fn work_out_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails 
         if at == groups.len() { place.insert(tile, at); groups.push([]) }
         groups[at].push(if u.color is .Some(c) { b.columns[c].values[r] } else { 1.0 })
     }
-    let results: Vec<f64> = [summary(stat, g.clone(), g.len()) for g in groups]
+    let results: Vec<f64> = [summary(stat, g.clone(), tally_of(g)) for g in groups]
     let values = Vec.filled<f64>(b.columns[0].values.len(), std.f64.NAN)
     for r in usable[i].drawn { values[r] = results[place.lookup(tile_of(b, u, r)) ?? 0] }
     let meaning: Meaning = if u.color is .Some(c) { b.columns[c].meaning } else { .Count }
@@ -522,12 +539,14 @@ priv fn gather(b: Bound, u: Uses, rows: Vec<u64>, at: Vec<f64>, measure: Option<
         match seen.lookup(key) {
             .Some(i) => {
                 cells[i].values.push(value)
-                cells[i].rows += b.times_of(r)
+                cells[i].tally.take(b, r, value)
                 if u.weight is .Some(w) { cells[i].weights.push(b.columns[w].values[r]) }
             }
             .None => {
                 seen.insert(key, cells.len())
-                cells.push(Cell { weights: if u.weight is .Some(w) { [b.columns[w].values[r]] } else { [] }, panel, split, at: at[k], color: if u.color is .Some(c) { b.columns[c].values[r] } else { std.f64.NAN }, row: r, values: [value], rows: b.times_of(r) })
+                let tally = Tally {}
+                tally.take(b, r, value)
+                cells.push(Cell { weights: if u.weight is .Some(w) { [b.columns[w].values[r]] } else { [] }, panel, split, at: at[k], color: if u.color is .Some(c) { b.columns[c].values[r] } else { std.f64.NAN }, row: r, values: [value], tally })
             }
         }
     }
@@ -700,7 +719,7 @@ priv fn order_by_value(b: Bound, spec: Spec, names: u64, rows: Vec<Vec<u64>>, so
     let n = b.columns[names].levels.len()
     let groups: Vec<Vec<f64>> = [[] for _ in 0..n]
     let weights: Vec<Vec<f64>> = [[] for _ in 0..n]
-    let counts = Vec.filled<u64>(n, 0)
+    let tallies = Vec.filled<Tally>(n, Tally {})
     let stat: Stat = .Count
     for i in 0..b.layers.len() {
         let u = b.layers[i]
@@ -712,12 +731,13 @@ priv fn order_by_value(b: Bound, spec: Spec, names: u64, rows: Vec<Vec<u64>>, so
         for r in rows[i] {
             let at = b.columns[names].values[r].to_u64()
             if u.weight is .Some(w) { weights[at].push(b.columns[w].values[r]) }
-            counts[at] += b.times_of(r)
-            groups[at].push(if other is .Some(c) { b.columns[c].values[r] } else { 1.0 })
+            let value = if other is .Some(c) { b.columns[c].values[r] } else { 1.0 }
+            if b.wholes.is_empty() { tallies[at].take(b, r, value) } else { tallies[at] = b.wholes[r] }
+            groups[at].push(value)
         }
         break
     }
-    let sizes: Vec<f64> = [if groups[j].is_empty() { std.f64.NAN } else if weights[j].is_empty() { summary(stat, groups[j].clone(), counts[j]) } else { weighted_summary(stat, groups[j], weights[j]) } for j in 0..n]
+    let sizes: Vec<f64> = [if groups[j].is_empty() { std.f64.NAN } else if weights[j].is_empty() { summary(stat, groups[j].clone(), tallies[j]) } else { weighted_summary(stat, groups[j], weights[j]) } for j in 0..n]
     let order: Vec<u64> = [i for i in 0..n]
     order.sort_by({ (p: u64, q: u64) -> std.Ordering =>
         if sizes[p].is_nan() || sizes[q].is_nan() { return sizes[p].is_nan().cmp(sizes[q].is_nan()) }

@@ -1,7 +1,7 @@
-/// Files larger than memory. A histogram or a chart of counts needs few of its rows, so a file is read in pieces that
-/// leave one row for each bin or name, with how many rows it stands for. Bins need the whole column first, so a
-/// histogram reads the file twice. The plot is the same as if every row had been kept. Whatever isn't sure to be is given up, and the
-/// caller reads the whole file.
+/// Files larger than memory. A histogram, or a layer of counts, sums or means, needs few of its rows. So a file is read
+/// in pieces that leave one row for each mark, with a [[Tally]] of the rows it stands for. Bins need the whole column
+/// first, so a histogram reads the file twice. The plot is the same as if every row had been kept. Whatever isn't sure to
+/// be is given up, and the caller reads the whole file.
 namespace bplot
 
 /// What a [[Reducer]] needs next.
@@ -28,16 +28,32 @@ priv struct Kept {
     seen: Map<str, u64>
 }
 
-/// A row that has to stay by itself, because it alone decides something about its column.
+/// A number that alone decides something about its column, such as the only one that isn't whole. The table gets a row for
+/// it that stands for no rows of the file, beside row `at`, which does.
 @derive(Copy)
-priv struct Telling { row: Option<u64>, value: f64 }
+priv struct Telling { value: f64, row: u64, at: Option<u64> }
+
+/// The numbers that decide what a column of numbers is.
+priv struct Numbers {
+    known: u64 = 0
+    lowest: Option<Telling> = .None
+    highest: Option<Telling> = .None
+    /// The first that isn't whole, and the first like `007`.
+    broken: Option<Telling> = .None
+    padded: Option<Telling> = .None
+    /// How the first like `007` is written.
+    code: str = ""
+}
+
+/// A row that is left, for all rows of one mark.
+priv struct Left { slot: u64, place: str, color: str, number: str, tally: Tally }
 
 pub struct Reducer {
-    priv layer: Layer
-    priv place: str
-    priv color: Option<str>
-    /// Whether this is the time that keeps rows.
-    priv second: bool
+    priv spec: Spec
+    priv stat: Stat
+    /// Whether this is the time that keeps rows. Before it, a histogram looks for its bins, and a sum or mean for the
+    /// column it is of.
+    priv keeping: bool
     /// The first bytes, until they have the whole header.
     priv head: Vec<u8>
     priv reader: csv.StreamReader
@@ -47,19 +63,19 @@ pub struct Reducer {
     priv places: Kept
     /// Only used with a `color`.
     priv colors: Kept
+    /// The column that a sum or mean is of.
+    priv measured: Option<u64>
+    /// Those of the measured column, or of the column that is cut into bins.
+    priv numbers: Numbers
     priv row: u64
     priv rows: u64
-    /// How many numbers there are, and the lowest, the highest, the first that isn't whole and the first like `007`.
-    priv known: u64
-    priv lowest: Telling
-    priv highest: Telling
-    priv broken: Telling
-    priv padded: Telling
     priv bins: Option<Bins>
     /// Where the row for a place and color is.
     priv kept: Map<u64, u64>
-    priv cells: Vec<(str, str)>
-    priv times: Vec<u64>
+    priv left: Vec<Left>
+    /// The tally of each place in all colors, by its number in `places`. Only used when names are sorted by it.
+    priv wholes: Vec<Tally>
+    priv sorts: bool
 }
 
 /// More names than this can't be drawn anyway, and would take the memory that this saves.
@@ -68,23 +84,28 @@ priv const MOST_KEPT: u64 = 100_000
 /// A header longer than this isn't one.
 priv const LONGEST_HEADER: u64 = 1 << 20
 
-/// A reducer for a histogram or a chart of counts, or nothing for a plot that needs its rows.
+/// A reducer for a histogram, or a layer of counts, sums or means. Nothing for a plot that needs its rows.
 pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
     if spec.layers.len() != 1 || spec.query != "" || !spec.facts.is_empty() || !spec.plots.is_empty() || spec.facet is .Some(_) || !spec.fields.is_empty() { return .None }
     let layer = spec.layers[0]
-    if !(layer.geom is .Bar) || !(layer.stat is .None | .Some(.Bin) | .Some(.Count)) { return .None }
     if layer.aes is .Some(_) || layer.weight is .Some(_) || layer.missing is .Some(_) || layer.paired_by is .Some(_) { return .None }
     if !is_whole_axis(spec.scales.x) || !is_whole_axis(spec.scales.y) { return .None }
-    // Only one of x and y, and no channel that would need more of a row.
-    if spec.aes != (Aes { x: spec.aes.x.clone(), y: spec.aes.y.clone(), color: spec.aes.color.clone() }) || spec.aes.x.is_some() == spec.aes.y.is_some() { return .None }
-    let binned = layer.stat is .Some(.Bin)
-    let none = Telling { row: .None, value: 0.0 }
+    // No channel that would need more of a row.
+    if spec.aes != (Aes { x: spec.aes.x.clone(), y: spec.aes.y.clone(), color: spec.aes.color.clone() }) { return .None }
+    let stat = layer.stat ?? .Count
+    let sides: u64 = if spec.aes.x is .Some(_) && spec.aes.y is .Some(_) { 2 } else { 1 }
+    let fits = match stat {
+        .Count | .Bin => layer.geom is .Bar && sides == 1 && spec.aes.x.is_some() != spec.aes.y.is_some()
+        .Sum | .Mean => layer.geom is .Bar | .Point | .Line | .Dash && sides == 2
+        _ => false
+    }
+    if !fits { return .None }
     .Some(Reducer {
-        layer: layer.clone(), place: (spec.aes.x ?? spec.aes.y ?? "").clone(), color: spec.aes.color.clone(), head: []
-        reader: csv.StreamReader.new(csv.Options {}), started: false, second: !binned, names: [], header_read: false
-        places: Kept { at: 0, kind: .None, seen: Map.new() }, colors: Kept { at: 0, kind: .None, seen: Map.new() }, row: 0, rows: 0
-        known: 0, lowest: none, highest: none, broken: none, padded: none, bins: .None
-        kept: Map.new(), cells: [], times: []
+        spec: spec.clone(), stat, keeping: stat is .Count, head: []
+        reader: csv.StreamReader.new(csv.Options {}), started: false, names: [], header_read: false
+        places: Kept { at: 0, kind: .None, seen: Map.new() }, colors: Kept { at: 0, kind: .None, seen: Map.new() }
+        measured: .None, numbers: Numbers {}, row: 0, rows: 0, bins: .None, kept: Map.new(), left: [], wholes: [Tally {}]
+        sorts: sides == 2 && spec.aes.color is .Some(_) && (spec.scales.x.sort is .Some(_) || spec.scales.y.sort is .Some(_))
     })
 }
 
@@ -113,29 +134,43 @@ pub fn Reducer.push(mut r: Reducer, piece: [u8]) -> ReduceStep {
         }
         if !(step is .Row { .. }) { break }
         if !r.take(mut spans) { return .GiveUp }
+        // One row can tell what a sum is of.
+        if !r.keeping && r.measured is .Some(_) { r.start_again(); return .Again }
     }
     if piece.len() > 0 { return .More }
     if r.names.is_empty() { return .GiveUp }
-    if r.bins is .None && r.second { return .Done }
-    if r.second { return if r.row == r.rows { .Done } else { .GiveUp } }
-    if !r.finish_first() { return .GiveUp }
-    r.second = true
-    r.started = false
-    r.header_read = false
+    if r.keeping { return if r.is_sure() { .Done } else { .GiveUp } }
+    if !(r.stat is .Bin) || !r.choose() { return .GiveUp }
     r.rows = r.row
-    r.row = 0
+    r.start_again()
     .Again
 }
 
-/// The rows that are left, in the order of the file, each with how many it stands for.
+/// Gets ready to keep rows.
+priv fn Reducer.start_again(mut r: Reducer) {
+    r.keeping = true
+    r.started = false
+    r.header_read = false
+    r.row = 0
+}
+
+/// The rows that are left, in the order of the file, each with the rows it stands for. Rows for telling numbers follow.
 pub fn Reducer.table(r: Reducer) -> Table {
     let t = Table.new([n.clone() for n in r.names])
-    let hue = if r.color is .None { r.names.len() } else { r.colors.at }
-    for (place, color) in r.cells {
-        for i in 0..r.names.len() { t.push(if i == r.places.at { place } else if i == hue { color } else { "" }) }
+    for l in r.left { r.put(mut t, l, l.number, l.tally) }
+    for n in [r.numbers.lowest, r.numbers.highest, r.numbers.broken] {
+        if n is .Some(telling) { if telling.at is .Some(at) { r.put(mut t, r.left[at], "${telling.value}", Tally {}) } }
     }
-    t.times = r.times.clone()
+    if r.numbers.padded is .Some(telling) { if telling.at is .Some(at) { r.put(mut t, r.left[at], r.numbers.code, Tally {}) } }
     t
+}
+
+priv fn Reducer.put(r: Reducer, mut t: Table, l: Left, number: str, tally: Tally) {
+    let hue = if r.spec.aes.color is .None { r.names.len() } else { r.colors.at }
+    let numbers = if r.stat is .Bin { r.places.at } else { r.measured ?? r.names.len() }
+    for i in 0..r.names.len() { t.push(if i == numbers { number } else if i == r.places.at { l.place } else if i == hue { l.color } else { "" }) }
+    t.tallies.push(tally)
+    if r.sorts { t.wholes.push(r.wholes[l.slot]) }
 }
 
 /// Whether there is a line end outside quotes, as [[delimiter_of]] looks for.
@@ -149,14 +184,16 @@ priv fn has_line(data: [u8]) -> bool {
 }
 
 /// Chooses the bins once the whole column is known.
-priv fn Reducer.finish_first(mut r: Reducer) -> bool {
-    if r.known == 0 { return false }
+priv fn Reducer.choose(mut r: Reducer) -> bool {
+    let layer = r.spec.layers[0]
+    let known = r.numbers.known
+    if known == 0 { return false }
     // With fewer rows, the number of bins depends on the quartiles.
-    if r.layer.bins is .None && r.layer.bin_width is .None && r.known < ALWAYS_MOST_BINS { return false }
-    let telling: Vec<f64> = [r.lowest.value, r.highest.value]
-    if r.broken.row is .Some(_) { telling.push(r.broken.value) }
+    if layer.bins is .None && layer.bin_width is .None && known < ALWAYS_MOST_BINS { return false }
+    let telling: Vec<f64> = []
+    for n in [r.numbers.lowest, r.numbers.highest, r.numbers.broken] { if n is .Some(t) { telling.push(t.value) } }
     let c = Column { name: "", meaning: .Number, guessed: true, unit: "", values: [], levels: [], missing: 0, unreadable: 0, strays: [], written: [], first: [], format: .None }
-    r.bins = .Some(try { choose_bins(telling, r.layer, c, .Linear, "", r.known)? } catch { Problems { .. } => return false })
+    r.bins = .Some(try { choose_bins(telling, layer, c, .Linear, "", known)? } catch { Problems { .. } => return false })
     true
 }
 
@@ -170,35 +207,49 @@ priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
     if is_blank(mut spans, r.names.len()) { return true }
     if spans.len() != r.names.len() { return false }
     let data = r.reader.buffer()
-    let place = plain_cell(data, spans[r.places.at]) ?? return false
     let row = r.row
     r.row += 1
-    if !r.second { return is_missing(place) || r.measure(place, row) }
+    if !r.keeping && !(r.stat is .Bin) { return r.find_measured(data, spans) }
+    let place = plain_cell(data, spans[r.places.at]) ?? return false
+    if !r.keeping { return is_missing(place) || r.numbers.take(place, row, .None) }
     let slot: u64 = 0
-    let own = false
     if !is_missing(place) {
         if r.bins is .Some(bins) {
             let x = read_number(place)
-            // Only a file that changed since the first pass has others.
-            if !(x >= r.lowest.value && x <= r.highest.value) { return false }
+            // Only a file that changed since the first time has others.
+            if !r.numbers.reach(x) { return false }
             slot = bin_at(bins, x) + 1
-            own = for t in [r.lowest.row, r.highest.row, r.broken.row, r.padded.row] { if t == .Some(row) { break true } } else { false }
         } else { slot = r.places.slot(place) ?? return false }
+        // Names are numbered in the order they come, from 1.
+        if r.sorts && slot == r.wholes.len() { r.wholes.push(Tally {}) }
     }
     let color: [u8] = b""
     let hue: u64 = 0
-    if r.color is .Some(_) {
+    if r.spec.aes.color is .Some(_) {
         color = plain_cell(data, spans[r.colors.at]) ?? return false
         if !is_missing(color) { hue = r.colors.slot(color) ?? return false }
     }
-    let key = hue << 32 | slot
-    if !own {
-        if r.kept.lookup(key) is .Some(at) { r.times[at] += 1; return true }
-        r.kept.insert(key, r.times.len())
+    let number = place
+    if r.measured is .Some(c) { number = plain_cell(data, spans[c]) ?? return false }
+    // Rows without a number aren't drawn, so they have a row of their own.
+    let none = is_missing(number)
+    let key = (hue << 32 | slot) << 1 | if none { 1 } else { 0 }
+    let at = r.kept.lookup(key) ?? r.left.len()
+    if at == r.left.len() {
+        if at == MOST_KEPT { return false }
+        r.kept.insert(key, at)
+        r.left.push(Left { slot, place: std.text.from_utf8_lossy(place), color: std.text.from_utf8_lossy(color), number: std.text.from_utf8_lossy(number), tally: Tally {} })
     }
-    r.cells.push((std.text.from_utf8_lossy(place), std.text.from_utf8_lossy(color)))
-    r.times.push(1)
-    r.times.len() <= MOST_KEPT
+    if r.measured is .Some(_) && !none {
+        if !r.numbers.take(number, row, .Some(at)) { return false }
+        let x = read_number(number)
+        r.left[at].tally.add(x)
+        if r.sorts { r.wholes[slot].add(x) }
+    } else {
+        r.left[at].tally.rows += 1
+        if r.stat is .Bin { r.numbers.place(row, at) }
+    }
+    true
 }
 
 priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
@@ -209,27 +260,84 @@ priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
         r.names.push(name)
     }
     try { check_names(r.names)? } catch { Problem { .. } => return false }
-    r.places.at = r.names.find_index({ n => n == r.place }) ?? return false
-    if r.color is .Some(name) {
-        let at = r.names.find_index({ n => n == name }) ?? return false
+    r.places.at = r.find(r.spec.aes.x ?? r.spec.aes.y ?? "") ?? return false
+    if r.spec.aes.color is .Some(name) {
+        r.colors.at = r.find(name) ?? return false
         // The color of numbers in a bin is a mistake that needs all of them.
-        if at == r.places.at && r.layer.stat is .Some(.Bin) { return false }
-        r.colors.at = at
+        if r.colors.at == r.places.at && r.stat is .Bin { return false }
     }
     true
 }
 
-/// What the first pass learns from a number. False for anything else.
-priv fn Reducer.measure(mut r: Reducer, cell: [u8], row: u64) -> bool {
-    let x = read_number(cell)
-    if x.is_nan() { return false }
-    r.known += 1
-    if r.lowest.row is .None || x < r.lowest.value { r.lowest = Telling { row: .Some(row), value: x } }
-    if r.highest.row is .None || x > r.highest.value { r.highest = Telling { row: .Some(row), value: x } }
-    if r.broken.row is .None && x != x.floor() { r.broken = Telling { row: .Some(row), value: x } }
-    if r.padded.row is .None && is_padded(cell) { r.padded = Telling { row: .Some(row), value: x } }
+priv fn Reducer.find(r: Reducer, name: str) -> Option<u64> { r.names.find_index({ n => n == name }) }
+
+/// Finds out whether a sum is of x or y, from the first row that has both. [[Reducer.is_sure]] checks it with all rows.
+priv fn Reducer.find_measured(mut r: Reducer, data: [u8], spans: Vec<csv.FieldSpan>) -> bool {
+    let (x, y) = (r.find(r.spec.aes.x ?? "") ?? return false, r.find(r.spec.aes.y ?? "") ?? return false)
+    let (across, up) = (plain_cell(data, spans[x]) ?? return false, plain_cell(data, spans[y]) ?? return false)
+    if is_missing(across) || is_missing(up) { return true }
+    let of = if !read_number(up).is_nan() { y } else if !read_number(across).is_nan() { x } else { return false }
+    if x == y || (r.spec.aes.color is .Some(_) && r.colors.at == of) { return false }
+    r.measured = .Some(of)
+    r.places.at = if of == x { y } else { x }
     true
 }
+
+/// Whether the rows that are left draw what all rows would. For bins that is so if the file is still the same. A sum only
+/// is right if the binder reads the columns as they were read here, and no two rows are for one mark.
+priv fn Reducer.is_sure(r: Reducer) -> bool {
+    if r.stat is .Bin { return r.row == r.rows }
+    let c = r.measured ?? return r.stat is .Count
+    if r.numbers.known == 0 { return false }
+    let table = r.table()
+    let spec = r.spec.clone()
+    let b = try { bind(mut spec, table)? } catch { Problems { .. } => return false }
+    let u = b.layers[0]
+    let (of, place) = if u.flat { (u.x ?? return false, u.y ?? return false) } else { (u.y ?? return false, u.x ?? return false) }
+    if b.columns[of].name != r.names[c] || !b.columns[of].meaning.is_numeric() { return false }
+    let seen: Map<(u64, u64), bool> = Map.new()
+    for row in 0..table.rows {
+        let x = b.columns[of].values[row]
+        if x.is_nan() != table.is_missing(row, c) || (!x.is_nan() && x != read_number(table.raw(row, c))) { return false }
+        let at = b.columns[place].values[row]
+        if x.is_nan() || at.is_nan() || table.tallies[row].rows == 0 { continue }
+        let mark = (place_key(at), split_of(b, u, row))
+        if seen.contains(mark) { return false }
+        seen.insert(mark, true)
+    }
+    true
+}
+
+/// Takes the next number. `at` is the row that is left for it, if that is known. False for anything else.
+priv fn Numbers.take(mut n: Numbers, cell: [u8], row: u64, at: Option<u64>) -> bool {
+    let x = read_number(cell)
+    if x.is_nan() { return false }
+    n.known += 1
+    let it = Telling { value: x, row, at }
+    if (if n.lowest is .Some(t) { x < t.value } else { true }) { n.lowest = .Some(it) }
+    if (if n.highest is .Some(t) { x > t.value } else { true }) { n.highest = .Some(it) }
+    if n.broken is .None && x != x.floor() { n.broken = .Some(it) }
+    if n.padded is .None && is_padded(cell) { n.padded = .Some(it); n.code = std.text.from_utf8_lossy(cell) }
+    true
+}
+
+/// Whether `x` is between the lowest and the highest.
+priv fn Numbers.reach(n: Numbers, x: f64) -> bool {
+    if n.lowest is .Some(lo) { if n.highest is .Some(hi) { return x >= lo.value && x <= hi.value } }
+    false
+}
+
+/// Remembers that row `row` of the file is part of the row left at `at`.
+priv fn Numbers.place(mut n: Numbers, row: u64, at: u64) {
+    if is_row(n.lowest, row) { n.lowest = placed_at(n.lowest, at) }
+    if is_row(n.highest, row) { n.highest = placed_at(n.highest, at) }
+    if is_row(n.broken, row) { n.broken = placed_at(n.broken, at) }
+    if is_row(n.padded, row) { n.padded = placed_at(n.padded, at) }
+}
+
+priv fn is_row(t: Option<Telling>, row: u64) -> bool { if t is .Some(found) { found.row == row } else { false } }
+
+priv fn placed_at(t: Option<Telling>, at: u64) -> Option<Telling> { if t is .Some(found) { .Some(Telling { at: .Some(at), ..found }) } else { .None } }
 
 /// The number of a name from 1, or nothing when the names are too many or of more than one kind. Among those, how
 /// many there are of each decides what the column is.

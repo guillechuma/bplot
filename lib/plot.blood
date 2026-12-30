@@ -86,7 +86,8 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
         }
     }
     let b = bind(mut spec, table, shared)?
-    b.times = table.times.clone()
+    b.tallies = table.tallies.clone()
+    b.wholes = table.wholes.clone()
     for i in 0..spec.layers.len() {
         if spec.layers[i].geom != asked.layers[i].geom { b.layers[i].special = .Some(asked.layers[i].geom) }
     }

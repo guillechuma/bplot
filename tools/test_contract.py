@@ -284,7 +284,8 @@ class Contract(unittest.TestCase):
                 out.write(f"{i * 7919 % 100003 / 8},group {i * i % 7},some more text\n")
         os.mkfifo(self.cwd / "fifo.csv")
         for flags in (["--x", "value", "--geom", "histogram"], ["--x", "value", "--geom", "histogram", "--bins", "9", "--color", "kind"],
-                      ["--y", "kind", "--geom", "bar"]):
+                      ["--y", "kind", "--geom", "bar"], ["--x", "kind", "--y", "value", "--geom", "bar", "--stat", "sum"],
+                      ["--x", "value", "--y", "kind", "--geom", "point", "--stat", "mean"]):
             reports, pictures, memory = [], [], []
             for file in ("large.csv", "-", "fifo.csv"):
                 feeder = subprocess.Popen(["cp", "large.csv", "fifo.csv"], cwd=self.cwd) if file == "fifo.csv" else None

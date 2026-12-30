@@ -17,8 +17,8 @@ bplot draw mass.json -o mass.png
 ![Penguin body mass by species with individual observations over boxes](penguin-mass.png)
 
 1. [Read the table](../lib/table.blood). For a CSV, bplot stores bytes and compact field locations.
-   For a histogram or bars that count rows, a [reducer](../lib/reduce.blood) goes through a large CSV in pieces
-   instead. It keeps a row for each bin or name, with how many rows that stands for, and the steps below don't change.
+   For a histogram, counts, sums or means, a [reducer](../lib/reduce.blood) goes through a large CSV in pieces
+   instead. It keeps a row for each mark, with the count and sum of its rows, and the steps below don't change.
    With a query, [the CLI](../cli/query.blood) runs SQL first. Typed file readers produce the same table interface.
 2. [Bind the spec](../lib/bind.blood). The x channel refers to a categorical column and y to a number.
    [Column inference](../lib/column.blood) uses the name and values. Field overrides take precedence.

@@ -7,10 +7,11 @@ GitHub come from its section here.
 
 ### Files larger than memory
 
-Histograms and bars that count rows no longer read a large CSV or TSV file into memory. The plot and the report are the same, and there is nothing to set.
+Histograms and bars that count rows no longer read a large CSV or TSV file into memory. Neither do bars, points, lines and dashes with `"stat": "sum"` or `"mean"`. The plot and the report are the same, and there is nothing to set.
 
 - For now this is for a single plot with one layer, without `query`, `facet`, `fields`, `domain` or a log scale, from a file of 8 MB or more. A histogram without `bins` or `bin_width` needs 520,000 numbers.
-- Other plots, compressed files and standard input are still read whole. So is a file with dates or words in the column of a histogram.
+- Other plots, compressed files and standard input are still read whole. So is a file with dates or words in the column of a histogram, or words or units in the column of a sum or mean.
+  So are sums and means where one place is written in two ways, such as `1` and `1.0`.
 
 ### Data from a pipe
 

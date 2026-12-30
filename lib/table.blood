@@ -7,8 +7,10 @@ pub struct Table {
     pub rows: u64
     /// What was rewritten to make sense of it. See [[Table.tidy]].
     pub notes: Vec<Problem>
-    /// How many rows of the file each row stands for, or empty when each is one. See [[Reducer]].
-    times: Vec<u64> = []
+    /// The rows of the file that each row stands for, or empty when each is one. See [[Reducer]].
+    tallies: Vec<Tally> = []
+    /// For names that are split by color and sorted: for each row, the tally of its name in all colors. Otherwise empty.
+    wholes: Vec<Tally> = []
     priv data: Vec<u8>
     /// Row by row, `names.len()` fields each.
     priv fields: Vec<CellSpan>
@@ -94,7 +96,7 @@ priv fn Table.not_utf8(t: Table) -> Option<Problem> {
 pub fn Table.new(move names: Vec<str>) -> Table { Table { names: move names, rows: 0, notes: [], data: [], fields: [] } }
 
 /// How many rows the file has.
-fn Table.total(t: Table) -> u64 { if t.times.is_empty() { t.rows } else { let n: u64 = 0; for k in t.times { n += k }; n } }
+fn Table.total(t: Table) -> u64 { if t.tallies.is_empty() { t.rows } else { let n: u64 = 0; for k in t.tallies { n += k.rows }; n } }
 
 /// Adds the next cell, row by row. An empty cell is a missing value.
 pub fn Table.push(mut t: Table, cell: [u8]) {

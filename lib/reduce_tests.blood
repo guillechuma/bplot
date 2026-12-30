@@ -41,7 +41,7 @@ priv fn histogram(more: str, aes: str = "\"x\":\"v\"") -> str { "{\"data\":\"d\"
 /// `count` rows of a number, a name and a text that nothing uses.
 priv fn rows_of(count: u64, name: str = "v") -> str {
     let out = "$name,kind,text\n"
-    for i in 0..count { out.push("${(i * 7919 % 1009).to_f64() / 8.0},${["b", "a", "c d"][i * i % 3]},\"x, \"\"y\"\"\nz\"\n") }
+    for i in 0..count { out.push("${(i * 7919 % 1009).to_f64() / 8.0},${["b", "a", "c d"][i / 2 % 3]},\"x, \"\"y\"\"\nz\"\n") }
     out
 }
 
@@ -56,6 +56,67 @@ test "histograms and counts are reduced, in pieces of any size" {
     let table = reduced(Spec.parse(histogram("\"bins\":9"))?, data, 61) ?? return
     // The bins, and the lowest, highest and first broken number by themselves.
     assert table.rows <= 12 && table.total() == 300
+}
+
+/// A layer that works out one number for each place.
+priv fn one_each(geom: str, stat: str, aes: str, more: str = "") -> str { "{\"data\":\"d\",\"aes\":{$aes},\"layers\":[{\"geom\":\"$geom\",\"stat\":\"$stat\"}]$more}" }
+
+test "sums and means are reduced for every geometry, in both directions" {
+    let data = std.bytes.of_str(rows_of(300))
+    for (geom, stat) in [("bar", "sum"), ("bar", "mean"), ("point", "mean"), ("point", "sum"), ("line", "mean"), ("line", "sum"), ("dash", "mean")] {
+        for aes in ["\"x\":\"kind\",\"y\":\"v\"", "\"x\":\"v\",\"y\":\"kind\"", "\"x\":\"kind\",\"y\":\"v\",\"color\":\"kind\""] {
+            for size in [13u64, 1 << 20] { assert is_reduced(one_each(geom, stat, aes), data, size)? }
+        }
+    }
+    let table = reduced(Spec.parse(one_each("bar", "sum", "\"x\":\"kind\",\"y\":\"v\""))?, data, 61) ?? return
+    // A row for each name, and the lowest, the highest and the first broken number.
+    assert table.rows == 6 && table.total() == 300
+}
+
+test "sums of a reduced file have the digits of the whole one" {
+    // What rounding loses only comes back in the order of the file.
+    for cells in ["0.1 0.2 0.3 0.4 0.5 0.6 0.7", "1e16 1 -1e16 1", "1 1e100 1 -1e100", "0.1 -0.1 1e-20", "-0 0", "5e-324 5e-324", "1e15 0.3 0.3 0.3 -1e15"] {
+        let rows: Vec<str> = []
+        for c in cells.split(" ") { rows.push("a,$c,p"); rows.push("b,$c,q"); rows.push("b,$c,p") }
+        let data = std.bytes.of_str("k,v,z\n${std.text.join(rows, "\n")}")
+        for stat in ["sum", "mean"] {
+            assert is_reduced(one_each("point", stat, "\"x\":\"k\",\"y\":\"v\""), data, 8)?
+            assert is_reduced(one_each("point", stat, "\"x\":\"k\",\"y\":\"v\",\"color\":\"z\""), data, 8)?
+        }
+    }
+}
+
+test "lines over numbers and dates are reduced, and rows without a number are counted" {
+    let data = std.bytes.of_str("day,n,v\n2024-01-02,2,5\n2024-01-01,1,\n,3,4\n2024-01-01,1,7.5\n2024-01-02,,NA\n,,\n2024-01-04,2,-1\n")
+    for x in ["day", "n"] { for stat in ["sum", "mean"] { assert is_reduced(one_each("line", stat, "\"x\":\"$x\",\"y\":\"v\""), data, 6)? } }
+}
+
+test "sums that can't be told apart from the rows that are left are given up" {
+    let of_v = "\"x\":\"k\",\"y\":\"v\""
+    // Two ways to write one place, whose rows would be added in another order.
+    for data in ["k,v\n1,1\n1.0,2\n", "k,v\nJan,1\nJanuary,2\n", "k,v\n2024-01,1\n2024-01-01,2\n"] { assert !is_reduced(one_each("point", "sum", of_v), std.bytes.of_str(data), 7)? }
+    // Numbers that are something else, no numbers, and a column on both axes.
+    for data in ["k,v\na,007\nb,8\n", "k,v\na,1 mm\nb,2 mm\n", "k,v\na,b\n", "k,v\na,\n", "k,v\n", "k,v\na,1\nb,x\n", "k,v\na,1e101\n"] { assert !is_reduced(one_each("point", "sum", of_v), std.bytes.of_str(data), 7)? }
+    let data = std.bytes.of_str("k,v,year\na,1,2020\nb,2,2021\na,3,2022\n")
+    assert !is_reduced(one_each("bar", "sum", "\"x\":\"v\",\"y\":\"v\""), data, 7)? && !is_reduced(one_each("bar", "sum", "\"x\":\"k\",\"y\":\"v\",\"color\":\"v\""), data, 7)?
+    // Years go up the side, which only the whole column tells.
+    assert !is_reduced(one_each("bar", "sum", "\"x\":\"v\",\"y\":\"year\""), data, 7)?
+}
+
+test "names split by color are sorted by the sum of all their rows, in the order of the file" {
+    // Adding up the sums of the colors gives another order here, because of rounding.
+    let rows = "b,1,p c,0.2,q a,1,q a,1,q a,1e16,q d,1,q b,0.2,q c,1,p c,1e16,p b,1,q a,0.2,q c,1,p d,1,p d,0.2,p d,1e16,q b,1e16,p"
+    let data = std.bytes.of_str("k,v,c\n${std.text.join(rows.split(" "), "\n")}\nb,,p\n,4,q\nd,2,\n")
+    for sort in ["ascending", "descending"] {
+        for (geom, stat) in [("bar", "sum"), ("bar", "mean"), ("point", "mean")] {
+            assert is_reduced(one_each(geom, stat, "\"x\":\"k\",\"y\":\"v\"", ",\"scales\":{\"x\":{\"sort\":\"$sort\"}}"), data, 7)?
+            assert is_reduced(one_each(geom, stat, "\"x\":\"k\",\"y\":\"v\",\"color\":\"c\"", ",\"scales\":{\"x\":{\"sort\":\"$sort\"}}"), data, 7)?
+            assert is_reduced(one_each(geom, stat, "\"x\":\"v\",\"y\":\"k\",\"color\":\"c\"", ",\"scales\":{\"y\":{\"sort\":\"$sort\"}}"), data, 7)?
+        }
+    }
+    // Rows without a number for their color aren't drawn, so they aren't in the sum of their name either.
+    let numbers = std.bytes.of_str("k,v,c\na,1,5\nb,2,6\na,9,\nc,3,7.5\n")
+    assert !is_reduced(one_each("point", "sum", "\"x\":\"k\",\"y\":\"v\",\"color\":\"c\"", ",\"scales\":{\"x\":{\"sort\":\"descending\"}}"), numbers, 7)?
 }
 
 test "names of every kind are reduced, if a column has only one kind" {
@@ -108,7 +169,7 @@ test "files and plots that need every row are left to the usual way" {
     // Few rows need their quartiles for the number of bins.
     assert !is_reduced(r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"histogram"}]}"#, data, 50)?
     for spec in [
-        r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"density"}]}"#, bars("\"x\":\"kind\",\"y\":\"v\"", ",\"stat\":\"sum\""), bars("\"x\":\"kind\"", ",\"weight\":\"v\"")
+        r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"density"}]}"#, bars("\"x\":\"kind\",\"y\":\"v\"", ",\"stat\":\"median\""), bars("\"x\":\"kind\",\"y\":\"v\""), bars("\"x\":\"kind\"", ",\"weight\":\"v\"")
         r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"}],"facet":{"wrap":"kind"}}"#, r#"{"data":"d","query":"SELECT * FROM data","aes":{"x":"kind"},"layers":[{"geom":"bar"}]}"#
         r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"}],"fields":{"kind":{"type":"ordered","levels":["a","b"]}}}"#, r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar","aes":{"color":"v"}}]}"#
         scaled("\"x\":\"v\"", "\"x\":{\"domain\":[0,5]}"), scaled("\"x\":\"v\"", "\"y\":{\"domain\":[0,5]}"), scaled("\"x\":\"v\"", "\"x\":{\"type\":\"log\"}")
@@ -161,14 +222,16 @@ test "random files draw the same reduced and whole" (seed: u64, mut random: std.
     let at = if random.bool() { "x" } else { "y" }
     let color = ["", ",\"color\":\"k\""][random.pick(2)].clone()
     let position = ["", ",\"position\":\"dodge\"", ",\"position\":\"fill\""][random.pick(3)].clone()
-    let which = random.pick(3)
+    let which = random.pick(5)
     let order = ["", ",\"sort\":\"ascending\"", ",\"sort\":\"descending\""][random.pick(3)].clone()
     let spec = match which {
         0 => histogram("\"bins\":${random.pick(30) + 1}$position", "\"$at\":\"$name\"$color")
         1 => histogram("\"bin_width\":${["1", "0.5", "10"][random.pick(3)]}$position", "\"$at\":\"$name\"$color")
+        3 | 4 => one_each(["bar", "point", "line", "dash"][random.pick(4)].clone(), ["sum", "mean"][random.pick(2)].clone(), if at == "x" { "\"x\":\"k\",\"y\":\"$name\"$color" } else { "\"x\":\"$name\",\"y\":\"k\"$color" })
         _ => bars("\"$at\":\"${if random.bool() { "k" } else { name.clone() }}\"$color", position)
     }
-    spec = "${spec[0..spec.len() - 1]},\"scales\":{\"$at\":{\"reverse\":${random.bool()}$order}}}"
-    // Only bins without a number are left to the usual way.
-    assert is_reduced(spec, std.bytes.of_str(text), random.pick(90) + 1)? == (filled > 0 || which == 2)
+    spec = "${spec[0..spec.len() - 1]},\"scales\":{\"${if which > 2 { if at == "x" { "x" } else { "y" } } else { at.clone() }}\":{\"reverse\":${random.bool()}$order}}}"
+    let done = is_reduced(spec, std.bytes.of_str(text), random.pick(90) + 1)?
+    // Only bins without a number are left to the usual way. For sums that depends on more.
+    assert which > 2 || done == (filled > 0 || which == 2)
 }
