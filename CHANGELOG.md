@@ -5,7 +5,7 @@ GitHub come from its section here.
 
 ## Unreleased
 
-## 0.4.1
+## 0.4.1 - 2026-12-30
 
 bplot 0.4.1 fixes three results that could be wrong in 0.4.0 and adds correlations to SQL.
 
