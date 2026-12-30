@@ -197,7 +197,7 @@ priv fn spec_for(p: PlotArgs, input: FileInput) -> bplot.Spec needs { std.sys.Fs
 }
 
 priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
-    let input = classify(d.plot.file)?
+    let input = classify(d.plot.file, d.plot.describes_plot())?
     let from_spec = input.spec.is_some()
     try { drawn(d, json, move input)? } catch { bplot.Problems { list } => fail d.plot.in_flags(list, from_spec) }
 }
@@ -358,10 +358,13 @@ struct FileInput {
     base: str = ""
 }
 
-priv fn classify(file: str) -> FileInput needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
-    if !file.ends_with(".json") && file != "-" { return FileInput {} }
-    let bytes = if file == "-" { spec_bytes(file)? } else { read(file)? }
-    if file != "-" && is_data(bytes) { return FileInput { rows: move bytes } }
+/// Standard input has no name that tells, so it holds data only if `plotted`: flags say what to plot. A spec in it is
+/// still a spec, which refuses those flags.
+priv fn classify(file: str, plotted: bool = false) -> FileInput needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+    let piped = file == "-"
+    if !file.ends_with(".json") && !piped { return FileInput {} }
+    let bytes = if piped && !plotted { spec_bytes(file)? } else { read(file)? }
+    if is_data(bytes) || (piped && plotted && !bplot.is_json(bytes)) { return FileInput { rows: move bytes } }
     let (spec, base) = parsed_spec(file, bytes)?
     FileInput { spec: .Some(move spec), base: move base }
 }
@@ -376,10 +379,10 @@ priv fn only(move p: bplot.Problem) -> bplot.Problems { bplot.Problems { list: [
 
 // ---- Files
 
-priv fn read(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+priv fn read(path: str, most: u64 = LARGEST_DATA) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
     try {
-        if path == "-" { std.sys.Stdio.read_all_bytes(LARGEST_DATA)?.view_of().to_vec() } else { std.sys.Fs.read(path)? }
-    } catch { _ => fail only(bplot.Problem { code: "cannot_read", message: "can't read `$path`", suggest: "check the path and its permissions" }) }
+        if path == "-" { std.sys.Stdio.read_all_bytes(most)?.into_vec() } else { std.sys.Fs.read(path)? }
+    } catch { std.sys.IoError { kind, .. } => fail if path == "-" && kind is .Invalid { only(bplot.Problem { code: "too_much_data", message: "standard input holds more than 4 GB", suggest: "send only the rows and columns to plot" }) } else { only(bplot.Problem { code: "cannot_read", message: "can't read `$path`", suggest: "check the path and its permissions" }) } }
 }
 
 priv fn save(path: str, bytes: Vec<u8>, at: str) needs { std.sys.Fs } fails { bplot.Problems } {
@@ -389,12 +392,14 @@ priv fn save(path: str, bytes: Vec<u8>, at: str) needs { std.sys.Fs } fails { bp
     }
 }
 
+/// How to plot a file that turned out to hold data.
+priv fn draw_command(path: str) -> str { "bplot draw $path --x COLUMN --y COLUMN -o plot.png" }
+
 /// The contents of a spec's file. Data gets an answer that says how to plot it.
 priv fn spec_bytes(path: str) -> Vec<u8> needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
     let bytes = read(path)?
     if is_data(bytes) {
-        let file = if path == "-" { "data.json" } else { path }
-        fail only(bplot.Problem { code: "not_a_spec", at: "SPEC", message: "${if path == "-" { "standard input" } else { "`$path`" }} holds data, not a spec", suggest: "bplot draw $file --x COLUMN --y COLUMN -o plot.png" })
+        fail only(bplot.Problem { code: "not_a_spec", at: "SPEC", message: "${if path == "-" { "standard input" } else { "`$path`" }} holds data, not a spec", suggest: draw_command(path) })
     }
     move bytes
 }
@@ -407,7 +412,16 @@ priv fn load_spec(path: str) -> (bplot.Spec, str) needs { std.sys.Fs, std.sys.St
 priv fn parsed_spec(path: str, bytes: [u8]) -> (bplot.Spec, str) fails { bplot.Problems } {
     let text = std.text.from_utf8_lossy(bytes)
     let folder_end = if path.contains("/") { (path.rfind("/") ?? 0) + 1 } else { 0 }
-    (bplot.Spec.parse(text)?, path[0..folder_end].clone())
+    let spec = try { bplot.Spec.parse(text)? } catch { bplot.Problems { list } => {
+        // Text that doesn't even start like a spec, its comment or its frame in Markdown may be a CSV file.
+        let start = text.replace("\u{FEFF}", "").trim()
+        let like_spec = for mark in ["{", "```", "//"] { if start.starts_with(mark) { break true } } else { false }
+        if path == "-" && list[0].code == "bad_json" && list[0].suggest == "" && start != "" && !like_spec {
+            list[0].suggest = "to plot data from standard input: ${draw_command("-")}"
+        }
+        fail bplot.Problems { list }
+    } }
+    (move spec, path[0..folder_end].clone())
 }
 
 /// The plot of a spec whose paths start at `base`. With `room`, it is laid out to fit in it. With `hover`, it says

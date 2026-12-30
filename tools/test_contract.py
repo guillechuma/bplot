@@ -1,6 +1,7 @@
 """Exercise the installed-style CLI in an isolated working directory."""
 import json
 import math
+import os
 import statistics
 import subprocess
 import tempfile
@@ -261,6 +262,19 @@ class Contract(unittest.TestCase):
         self.assertEqual([p["rows"]["drawn"] for p in panels], [3, 2, 3, 3, 2])
         self.assertEqual([bool(p.get("facts")) for p in panels], [False, False, True, False, False])
         self.assertEqual(panels[1]["tables"], panels[4]["tables"])
+
+    def test_piped_data(self):
+        flags = ["--x", "flipper_length_mm", "--y", "body_mass_g", "--color", "species"]
+        file = json.loads(self.cli("draw", "examples/penguins.csv", *flags, "-o", "file.png"))
+        piped = json.loads(self.cli("draw", "-", *flags, "-o", "piped.png", stdin=(ROOT / "examples/penguins.csv").read_text()))
+        self.assertEqual({**file, "output": ""}, {**piped, "output": ""})
+        self.assertEqual((self.cwd / "file.png").read_bytes(), (self.cwd / "piped.png").read_bytes())
+
+        # Only too much data is too much data.
+        folder = os.open(self.cwd, os.O_RDONLY)
+        self.addCleanup(os.close, folder)
+        failed = subprocess.run([BINARY, "draw", "-", *flags], stdin=folder, cwd=self.cwd, capture_output=True, text=True)
+        self.assertEqual(json.loads(failed.stdout)["errors"][0]["code"], "cannot_read")
 
     def test_help_and_pipes(self):
         self.assertEqual(self.cli("help", "draw"), self.cli("draw", "--help"))

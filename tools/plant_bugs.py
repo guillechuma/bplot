@@ -23,6 +23,8 @@ BUGS = [
     ("dropped rows aren't counted", "lib/plot.blood", "plot", "        out[at].count += 1\n", ""),
     ("dropped rows give no warning", "lib/plot.blood", "plot", "    if rows.dropped.len() > 0 {\n        let why", "    if false {\n        let why"),
     ("unknown keys are ignored", "lib/spec.blood", "plot", "        if !known.contains(key) {\n            r.problems.push(Problem { code: \"unknown_key\"", "        if false {\n            r.problems.push(Problem { code: \"unknown_key\""),
+    ("a zero in one part of a union hides zeros worked out in the other", "lib/zeros.blood", "zeros", 'if small is "union" | "intersect" | "except" { return false }', ""),
+    ("a zero inside brackets counts as the column's", "lib/zeros.blood", "zeros", "if depth == 0 { out.push(std.text", "if true { out.push(std.text"),
     ("lost letters give no warning", "lib/table.blood", "table", "    if table.not_utf8() is .Some(p) { table.notes.push(p) }\n", ""),
     # Refuse rather than fake
     ("several rows for one bar are drawn over each other", "lib/marks.blood", "plot", "            if c.values.len() > 1 {\n                let name", "            if false {\n                let name"),

@@ -724,7 +724,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         for c in 0..b.columns.len() {
             if b.worked == .Some(c) || !b.columns[c].meaning.is_numeric() || !(for u in b.layers { if u.x == .Some(c) || u.y == .Some(c) { break true } } else { false }) { continue }
             let known = [v for v in b.columns[c].values if !v.is_nan()]
-            if known.len() < 2 || (for v in known { if v != 0.0 { break true } } else { false }) { continue }
+            if known.len() < 2 || (for v in known { if v != 0.0 { break true } } else { false }) || writes_zero(spec.query, b.columns[c].name) { continue }
             warnings.push(Problem { code: "all_zero", at: "query", message: "every value of `${b.columns[c].name}` is 0", suggest: if spec.query.contains("/") { "if the query divides whole numbers, multiply by 1.0 first, because SQL drops the remainder" } else { "" } })
         }
     }

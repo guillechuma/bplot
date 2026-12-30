@@ -5,6 +5,21 @@ GitHub come from its section here.
 
 ## Unreleased
 
+### Data from a pipe
+
+`bplot draw -` and `bplot show -` now plot data from standard input when flags say what to plot. A JSON spec on standard input works as before. From the repository root, try
+
+```sh
+grep -v Gentoo examples/penguins.csv | bplot draw - --x species --y body_mass_g --geom box -o mass.png
+```
+
+- Data on standard input without such flags gets an error with a command that draws it. Before, a CSV file only got "not JSON", and other data a command for a file that doesn't exist.
+- More than 4 GB on standard input says so, instead of "check the path and its permissions".
+
+### Fewer false warnings
+
+A plain zero in the outermost `SELECT` of a `query`, such as `0 AS zero` for the lower edge of an area, no longer gives an `all_zero` warning. Zeros that the query works out still do, and so do zeros in a `UNION` or a subquery.
+
 ## 0.4.1 - 2026-12-30
 
 bplot 0.4.1 fixes three results that could be wrong in 0.4.0 and adds correlations to SQL.

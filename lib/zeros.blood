@@ -1,0 +1,79 @@
+/// Columns of zeros that a query writes on purpose, such as `0 AS zero` for the lower edge of an area.
+namespace bplot
+
+/// Whether the outermost `SELECT` gives this column a plain zero in every row. Anything this can't tell for sure counts
+/// as worked out, because a needless warning costs less than a missing one.
+priv fn writes_zero(query: str, column: str) -> bool {
+    let listing = false
+    let found = false
+    let item: Vec<str> = []
+    let words = outer_words(query)
+    words.push(",")
+    for word in words {
+        let small = std.text.ascii_lower_str(word)
+        // The rows of the other part can have anything in the column.
+        if small is "union" | "intersect" | "except" { return false }
+        if small == "select" { listing = true; item = []; continue }
+        if !listing { continue }
+        if small is "distinct" | "all" && item.is_empty() { continue }
+        if small != "," && small != "from" { item.push(word.clone()); continue }
+        if is_named_zero(item, column) { found = true }
+        item = []
+        if small == "from" { listing = false }
+    }
+    found
+}
+
+/// Whether these words are `0 AS column` or `0 column`.
+priv fn is_named_zero(item: Vec<str>, column: str) -> bool {
+    let n = item.len()
+    if n != 2 && !(n == 3 && std.text.ascii_lower_str(item[1]) == "as") { return false }
+    if !(item[0] is "0" | "0.0" | "0.00") { return false }
+    let name = item[n - 1]
+    name == column || name == "\"$column\"" || name == "`$column`" || name == "[$column]"
+}
+
+/// The words, quoted names and signs of a query that are in no brackets, without comments. Each pair of brackets with
+/// what is in it is one `()`.
+priv fn outer_words(query: str) -> Vec<str> {
+    let b: [u8] = query
+    let out: Vec<str> = []
+    let depth: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        let next: u8 = if i + 1 < b.len() { b[i + 1] } else { ' ' }
+        let start = i
+        i += 1
+        if c <= ' ' { continue }
+        if c == '-' && next == '-' {
+            while i < b.len() && b[i] != '\n' { i += 1 }
+            continue
+        }
+        if c == '/' && next == '*' {
+            i += 1
+            while i < b.len() && !(b[i] == '/' && b[i - 1] == '*' && i > start + 2) { i += 1 }
+            i += 1
+            continue
+        }
+        if c == '\'' || c == '"' || c == '`' || c == '[' {
+            let close: u8 = if c == '[' { ']' } else { c }
+            // A doubled quote ends one text and starts the next, which leaves the same words outside.
+            while i < b.len() && b[i] != close { i += 1 }
+            i = std.num.min(i + 1, b.len())
+        } else if c == '(' {
+            if depth == 0 { out.push("()") }
+            depth += 1
+            continue
+        } else if c == ')' {
+            if depth > 0 { depth -= 1 }
+            continue
+        } else if is_word_byte(c) {
+            while i < b.len() && is_word_byte(b[i]) { i += 1 }
+        }
+        if depth == 0 { out.push(std.text.from_utf8_lossy(b[start..i])) }
+    }
+    out
+}
+
+priv fn is_word_byte(c: u8) -> bool { is_letter(c) || (c >= '0' && c <= '9') || c == '_' || c == '.' || c >= 128 }

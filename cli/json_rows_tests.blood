@@ -34,6 +34,61 @@ test "JSON rows can be drawn, described, piped and named in a spec, and specs st
     }
 }
 
+test "flags draw data from standard input, and a spec there refuses them" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        let csv = "day,n\n2024-03-01,3\n2024-03-02,5\n"
+        std.sys.Fs.write("d.csv", std.bytes.of_str(csv))?
+        assert bplot_with(["draw", "d.csv", "--x", "day", "--y", "n", "-o", "file.svg"])?.0 == 0
+        for data in [std.bytes.of_str(csv), std.bytes.of_str(ROWS), std.compress.gzip.compress(std.bytes.of_str(csv))] {
+            std.sys.Stdio.Capture.feed(data)
+            let (code, out) = bplot_with(["draw", "-", "--x", "day", "--y", "n", "-o", "piped.svg"])?
+            assert code == 0 && out.contains(r#""drawn":2"#)
+            assert std.sys.Fs.read("piped.svg")? == std.sys.Fs.read("file.svg")?
+        }
+        std.sys.Stdio.Capture.feed_text(csv)
+        assert bplot_with(["show", "-", "--x", "day", "--y", "n", "--style", "characters"])?.0 == 0
+        // A saved spec can't name the data, so nothing is written.
+        std.sys.Stdio.Capture.feed_text(csv)
+        assert refusal(["draw", "-", "--x", "day", "--y", "n", "-o", "no.png", "--save-spec", "no.json"])?.contains("not_reusable") && !std.sys.Fs.exists("no.png")?
+        std.sys.Stdio.Capture.feed_text("")
+        assert refusal(["draw", "-", "--x", "day"])?.contains("empty_data")
+        // A flag for a unit is for data too, and needs its column.
+        std.sys.Stdio.Capture.feed_text(csv)
+        assert refusal(["draw", "-", "--y-unit", "m"])?.contains("missing_axis")
+        let spec = r#"{"data":"d.csv","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}]}"#
+        std.sys.Stdio.Capture.feed_text(spec)
+        assert bplot_with(["draw", "-", "--title", "Days"])?.0 == 0
+        for flags in ["--x day", "--y-unit m"] {
+            std.sys.Stdio.Capture.feed_text(spec)
+            let args: Vec<str> = ["draw", "-"]
+            for word in flags.split(" ") { args.push(word.clone()) }
+            assert refusal(args)?.contains("needs_data")
+        }
+    }
+}
+
+test "data on standard input without flags gets a command that draws it" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        for (data, code) in [("day,n\n1,3\n", "bad_json"), (ROWS, "not_a_spec")] {
+            for command in ["draw", "check"] {
+                std.sys.Stdio.Capture.feed_text(data)
+                let said = refusal([command.clone(), "-"])?
+                assert said.contains("\"$code\"") && said.contains("bplot draw - --x COLUMN --y COLUMN")
+            }
+        }
+        // A spec with a slip in it isn't data.
+        for text in ["{\"data\": \"d.csv\" \"aes\": {}}", "{data: 1}", "", "\u{FEFF}{\"data\": 1 \"aes\": 2}", "```json\n{\"data\":1}\n```", "// my, plot\n{}"] {
+            std.sys.Stdio.Capture.feed_text(text)
+            assert !refusal(["draw", "-"])?.contains("--x COLUMN")
+        }
+        std.sys.Stdio.Capture.feed_text("a,b\n1")
+        assert read("-", 5)?.len() == 5
+        std.sys.Stdio.Capture.feed_text("a,b\n1,2\n")
+        let why = try { let _ = read("-", 5)?; "" } catch { bplot.Problems { list } => "${list[0].code} ${list[0].message}" }
+        assert why == "too_much_data standard input holds more than 4 GB"
+    }
+}
+
 test "classification keeps JSON rows and specs even if the file changes before plotting" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         std.sys.Fs.write("rows.json", std.bytes.of_str(ROWS))?

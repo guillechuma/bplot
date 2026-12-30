@@ -73,7 +73,7 @@ priv fn show(s: ShowArgs, t: Terminal) -> str needs { std.sys.Fs, std.sys.Stdio,
         fail only(bplot.Problem { code: "no_terminal", message: "there is no terminal to show the plot in", suggest: "bplot draw ${s.plot.file} -o plot.png, or add --style characters for plain text" })
     } else if t.images { ShowStyle.Image } else { ShowStyle.Characters }
     if t.columns < LEAST_COLUMNS { fail only(bplot.Problem { code: "small_terminal", message: "the terminal is ${t.columns} characters wide, and a plot needs $LEAST_COLUMNS", suggest: "make it wider, or use `bplot draw`" }) }
-    let input = classify(s.plot.file)?
+    let input = classify(s.plot.file, s.plot.describes_plot())?
     let from_spec = input.spec.is_some()
     try { shown(s, t, style, move input)? } catch { bplot.Problems { list } => fail s.plot.in_flags(list, from_spec) }
 }

@@ -4,7 +4,7 @@ namespace bplot_cli
 /// The same for `draw` and `show`.
 @derive(cli.Command)
 pub struct PlotArgs {
-    @cli.Command(positional: true, value_name: "FILE", help: "A CSV, TSV, JSON, Parquet or Arrow file, with --x and --y, or a JSON spec (.json, or - for standard input), which takes --theme, --title, --legend and --query")
+    @cli.Command(positional: true, value_name: "FILE", help: "A CSV, TSV, JSON, Parquet or Arrow file, with --x and --y, or a JSON spec (.json), which takes --theme, --title, --legend and --query. Use - for either from standard input")
     pub file: str
     @cli.Command(value_name: "SQL", help: "SELECT that makes the rows to plot. The file is the table `data`") pub query: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column for the x axis") pub x: Option<str>
@@ -54,6 +54,13 @@ fn PlotArgs.flags(p: PlotArgs) -> Vec<Flag> {
 
 priv fn PlotArgs.units(p: PlotArgs) -> Vec<(str, Option<str>, Option<str>, Option<str>)> {
     [("x", p.x.clone(), p.x_unit.clone(), p.x_display_unit.clone()), ("y", p.y.clone(), p.y_unit.clone(), p.y_display_unit.clone())]
+}
+
+/// Whether some flag says what to plot, which only data needs.
+fn PlotArgs.describes_plot(p: PlotArgs) -> bool {
+    for f in p.flags() { if f.json is .Some(_) { return true } }
+    for (_, _, source, target) in p.units() { if source is .Some(_) || target is .Some(_) { return true } }
+    false
 }
 
 /// The spec that the flags describe. It is read like a file, so flags can't say what a spec can't.

@@ -1,0 +1,30 @@
+namespace bplot
+
+test "a zero that the outermost select writes is known, however it is written" {
+    for sql in [
+        "SELECT k, 0 AS v FROM data", "select k,0.0 as v from data", "SELECT 0 AS v, k FROM (SELECT k FROM data)"
+        "SELECT k,\n\t0 AS \"v\"\nFROM data", "SELECT DISTINCT 0 AS v, k FROM data", "SELECT k, 0 v FROM data", "SELECT k, 0 AS [v] FROM data"
+        "SELECT k, 0 /* the edge */ AS v -- done\nFROM data", "WITH t AS (SELECT k, a / b AS v FROM data) SELECT k, 0 AS v FROM t"
+        "SELECT k, (SELECT max(a) FROM data) AS m, 0 AS `v` FROM data", "SELECT k, 'it''s, a / b AS v' AS s, 0 AS v FROM data", "SELECT 0 AS v"
+    ] { assert writes_zero(sql, "v") }
+    assert writes_zero("SELECT 0 AS \"my, (zero\" FROM data", "my, (zero")
+}
+
+test "a column that the query works out isn't a written zero, even where one with its name is near" {
+    for sql in [
+        "SELECT k, a / b AS v FROM data", "SELECT k, v FROM data", "SELECT k, a * 0 AS v FROM data", "SELECT k, a / 0 AS v FROM data", "SELECT k, 10 AS v FROM data"
+        "SELECT k, - 0 + a AS v FROM data", "SELECT k, a / b AS v, 0 AS w FROM data", "SELECT k, 0 + a AS v FROM data", "SELECT * FROM (SELECT k, 0 AS v FROM data)"
+        "SELECT k, 0 AS v UNION ALL SELECT k, a / b AS v FROM data", "SELECT k, a / b AS v FROM data UNION SELECT 9, 0 AS v", "SELECT 9 AS k, 0 AS v UNION ALL VALUES (1, 1 / 10)"
+        "SELECT k, a / b AS v FROM (SELECT k, a, b, 0 AS v FROM data)", "WITH t AS (SELECT k, a, b, 0 AS v FROM data) SELECT k, a / b AS v FROM t"
+        "SELECT k, a / b AS v FROM data WHERE EXISTS (SELECT 0 AS v)", "SELECT k, a / b AS v, 0 AS w FROM data JOIN (SELECT 1 AS q, 0 AS v) ON 1 = 1"
+        "SELECT k, a / b AS v FROM data -- was , 0 AS v", "SELECT k, a / b AS v /* , 0 AS v */ FROM data", "SELECT k, a / b AS v /*/ , 0 AS v, */ FROM data"
+        "SELECT k, 'a, 0 AS v , b' AS s, a / b AS v FROM data", "SELECT k, 'it''s , 0 AS v ,' AS s, a / b AS v FROM data", "SELECT k, 0 AS V, a / b AS v FROM data", "", "0 AS v"
+    ] { assert !writes_zero(sql, "v") }
+}
+
+test "reading the words of any text ends" {
+    for text in ["(", ")", "))((", "'", "\"", "[", "/*", "/*/", "--", "-", "/", "SELECT 0 AS 'v", "SELECT ((0 AS v", "é 0 AS é", "\0"] {
+        let _ = writes_zero(text, "v")
+    }
+    assert writes_zero("SELECT 0 AS é", "é")
+}

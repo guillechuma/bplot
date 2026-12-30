@@ -91,6 +91,12 @@ test "a query that makes only zeros is reported" {
     assert !says_zero(query, "k,v\na,0\nb,0.1\n")? && !says_zero("", "k,v\na,0\nb,0\n")?
 }
 
+test "zeros that the query writes on purpose aren't reported, and zeros it works out are" {
+    let zeros = "k,v\na,0\nb,0\n"
+    assert !says_zero("\"query\":\"SELECT k, 0 AS v FROM data\",", zeros)?
+    assert says_zero("\"query\":\"SELECT 0 AS k, 0 AS v UNION ALL SELECT k, a / b AS v FROM data\",", zeros)?
+}
+
 test "a height that bplot chooses has the unit of the width" {
     for (width, unit) in [("3.5in", "in"), ("12cm", "cm"), ("85mm", "mm")] {
         assert std.json.encode(doses("none", width)?.report.size).ends_with("$unit\"]")

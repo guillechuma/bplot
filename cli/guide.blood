@@ -158,6 +158,7 @@ the picture itself in Kitty, Ghostty, WezTerm and Rex, and dots, blocks and lett
 characters leave out faint grid lines, and points that are close together blur. Agents see little of it, because
 their commands have no terminal.
 
+With flags such as `--x`, `-` reads the data from standard input: `grep -v test runs.csv | bplot draw - --x day --y ms -o plot.png`.
 When drawing from flags, add `--spec` to print the JSON instead of drawing. To draw and save a reusable spec, use
 `--save-spec reports/plot.json`. The folder must exist. Data paths are relative to the saved spec.
 
