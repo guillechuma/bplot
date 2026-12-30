@@ -55,8 +55,7 @@ pub fn Table.parse(move data: Vec<u8>) -> Table fails { Problem } {
     let fields: Vec<CellSpan> = []
     let rows: u64 = 0
     while next_row(mut cursor, data, options, mut spans)? is .Some(row) {
-        let blank = spans.len() == 1 && spans[0].start == spans[0].end
-        if blank && names.len() > 1 { continue }
+        if is_blank(mut spans, names.len()) { continue }
         if spans.len() != names.len() {
             fail Problem {
                 code: "uneven_row"
@@ -119,6 +118,14 @@ priv fn next_row(mut cursor: csv.Cursor, data: [u8], options: csv.Options, mut s
         csv.Error.FieldTooLarge { line, .. } => fail unreadable(line, "a field is too long")
         csv.Error.TooManyFields { line, .. } => fail unreadable(line, "there are too many fields")
     }
+}
+
+/// Whether a line has nothing in it, and isn't a row. In a file with one column it is a row with an empty cell, which
+/// the reader leaves out.
+priv fn is_blank(mut spans: Vec<csv.FieldSpan>, columns: u64) -> bool {
+    if columns > 1 { return spans.is_empty() || (spans.len() == 1 && spans[0].start == spans[0].end) }
+    if spans.is_empty() { spans.push(csv.FieldSpan { start: 0, end: 0, quoting: .Plain }) }
+    false
 }
 
 priv fn unreadable(line: u64, why: str) -> Problem {

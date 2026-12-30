@@ -20,6 +20,10 @@ grep -v Gentoo examples/penguins.csv | bplot draw - --x species --y body_mass_g 
 
 A plain zero in the outermost `SELECT` of a `query`, such as `0 AS zero` for the lower edge of an area, no longer gives an `all_zero` warning. Zeros that the query works out still do, and so do zeros in a `UNION` or a subquery.
 
+### Blank lines in a CSV file
+
+A blank line, also at the end of a file, no longer stops with `uneven_row`. It is left out. In a file with one column it is a missing value.
+
 ## 0.4.1 - 2026-12-30
 
 bplot 0.4.1 fixes three results that could be wrong in 0.4.0 and adds correlations to SQL.
