@@ -64,7 +64,8 @@ If the guide or gallery changes, rebuild and regenerate the affected files befor
 ## Release checklist
 
 1. Confirm the CLI version in `cli/main.blood` agrees with the package versions in `cli/`, `lib/` and `view/`.
-   Review the changelog and run the checks above.
+   In `CHANGELOG.md`, move what is under Unreleased to a section for the version, such as `## 0.4.1 - 2026-12-30`.
+   Preview its release notes with `python3 tools/release_notes.py 0.4.1`. Run the checks above.
 2. Run the tests and builds workflows on the release branch. Use `gh workflow run release.yml --ref BRANCH`
    to rehearse packaging without publishing. Check the three archives, installer, source commit and SHA-256 manifest.
    Check live reload in `bplot view` after an edit, pointer and keyboard tooltips in an HTML export,
@@ -73,7 +74,8 @@ If the guide or gallery changes, rebuild and regenerate the affected files befor
    on Ubuntu and Rocky Linux. Each smoke test installs into a temporary directory, suggests a chart, checks the
    spec and draws a PNG. A failure must be investigated before publishing.
 4. After release approval, tag the exact tested commit with `v` followed by the version. The tag workflow verifies
-   the version, packages and tests downloads, verifies the source commit and checksums, and creates the release.
+   the version, packages and tests downloads, verifies the source commit and checksums, and creates the release
+   with the notes from `CHANGELOG.md`. It stops before building if the version has none.
 5. Verify the public installer in an empty directory with `BPLOT_INSTALL_DIR` set there. Check `bplot --version`
    and run the chart example from the README.
 

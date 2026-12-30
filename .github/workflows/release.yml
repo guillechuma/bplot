@@ -14,7 +14,25 @@ concurrency:
   group: release-${{ github.ref }}
 
 jobs:
+  # First, because a release without notes shouldn't take the time of a build.
+  notes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 tools/test_release_notes.py
+      - run: |
+          python3 tools/release_notes.py > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+
   build:
+    needs: notes
     strategy:
       fail-fast: false
       matrix:
@@ -125,11 +143,15 @@ jobs:
         with:
           name: downloads
           path: downloads
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+          path: notes
       - run: |
           cd downloads
           test "$(cat SOURCE_COMMIT.txt)" = "$GITHUB_SHA"
           sha256sum -c SHA256SUMS.txt
-      - run: gh release create "$GITHUB_REF_NAME" downloads/* --verify-tag --title "bplot ${GITHUB_REF_NAME#v}" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" downloads/* --verify-tag --title "bplot ${GITHUB_REF_NAME#v}" --notes-file notes/notes.md
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

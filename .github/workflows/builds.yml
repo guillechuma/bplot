@@ -4,7 +4,7 @@ name: builds
 on:
   pull_request:
   push:
-    paths: ["lib/**", "cli/**", "view/**", "examples/**", "docs/guide/**", "skills/**", "tools/**", "workspace.blood", "package.lock", ".github/**"]
+    paths: ["lib/**", "cli/**", "view/**", "examples/**", "docs/guide/**", "skills/**", "tools/**", "CHANGELOG.md", "workspace.blood", "package.lock", ".github/**"]
   workflow_dispatch:
 
 permissions:
@@ -30,6 +30,7 @@ jobs:
       - run: python3 tools/test_help.py
       - run: python3 tools/test_contract.py
       - run: python3 tools/test_html.py
+      - run: python3 tools/test_release_notes.py
       - name: Validate recommendation responses and render all choices
         run: |
           python3 -m pip install --target "$RUNNER_TEMP/validator" jsonschema==4.25.1
