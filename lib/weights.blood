@@ -6,9 +6,11 @@ priv fn weighted_summary(stat: Stat, xs: [f64], weights: [f64]) -> f64 {
         let order: Vec<u64> = [i for i in 0..xs.len()]
         order.sort_by({ (i: u64, j: u64) -> std.Ordering => xs[i].cmp(xs[j]) })
         let running: f64 = 0.0
+        // Adding weights like 0.1 misses half of the total by a few last digits.
+        let rounding = std.f64.EPSILON * total * xs.len().to_f64()
         for k in 0..order.len() {
             running += weights[order[k]]
-            if running == total / 2.0 && k + 1 < order.len() { return (xs[order[k]] + xs[order[k + 1]]) / 2.0 }
+            if (running - total / 2.0).abs() <= rounding && k + 1 < order.len() { return (xs[order[k]] + xs[order[k + 1]]) / 2.0 }
             if running >= total / 2.0 { return xs[order[k]] }
         }
     }

@@ -10,3 +10,16 @@ test "weighted means medians sums and intervals respect relative weights" {
     let why = try { let _ = plot_of(spec, "g,v,w\nA,2,-1\nA,5,2\n")?; "" } catch { Problems { list } => list[0].code.clone() }
     assert why == "invalid_weight"
 }
+
+test "a median with equal weights is the plain median, whatever the weight" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let n = random.pick(60) + 1
+    let weight = [0.1f64, 0.3, 0.7, 1.0, 1.0e-9, 3.3e7][random.pick(6)]
+    let values: Vec<f64> = [random.pick(1000).to_f64() for _ in 0..n]
+    assert weighted_summary(.Median, values, Vec.filled<f64>(n, weight)) == summary(.Median, values.clone())
+}
+
+test "a small difference in weight still decides a median" {
+    assert weighted_summary(.Median, [1.0, 5.0], [1.0, 1.000001]) == 5.0
+    assert weighted_summary(.Median, [1.0, 5.0], [1.000001, 1.0]) == 1.0
+}
