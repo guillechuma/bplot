@@ -1,11 +1,14 @@
 """Measure how often an agent that only has the guide draws the plot it was asked for: goal 2 of the project.
 
-    python3 tools/first_try.py [--binary target/bplot] [--runs 1] [-k TEXT] [--model NAME] [--keep FOLDER]
+    python3 tools/first_try.py [-k TEXT] [--budget 1] [--runs 1] [--binary target/bplot] [--model NAME] [--keep FOLDER]
 
 Each request goes to a new agent, `claude -p` without skills, memory or this repository. A stand-in for bplot keeps
 every plot it draws. A try is a drawing saved as plot.png, or a `check` or `draw` that fails. The checks work out the answers from the
-data themselves and leave open whatever the request does. It costs about as much as a dozen short agent sessions, so
-it isn't part of CI. Look at the pictures of --keep before trusting a number that changed. After a change to
+data themselves and leave open whatever the request does.
+
+Agents cost money, about $0.25 for each request, so no release needs this and it isn't part of CI. It stops before it
+spends more than --budget. That is enough for a few requests, picked at random without -k, which show what agents get
+wrong but not how often. Look at the pictures of --keep before trusting a number that changed. After a change to
 the checks, --again judges what --keep kept, without new agents.
 """
 import argparse
@@ -15,13 +18,40 @@ import csv
 import json
 import os
 from pathlib import Path
+import random
 import shutil
 import statistics
 import subprocess
 import sys
 import tempfile
+import threading
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# The most that one agent can spend, in dollars. They usually need half of it.
+EACH = 0.5
+
+
+class Purse:
+    """Lets an agent start only if all that are running could spend their most without passing the budget."""
+
+    def __init__(self, budget):
+        self.left, self.running, self.change = budget + 1e-9, 0, threading.Condition()
+
+    def take(self):
+        with self.change:
+            self.change.wait_for(lambda: self.left >= EACH or self.running == 0)
+            if self.left < EACH:
+                return False
+            self.left -= EACH
+            self.running += 1
+            return True
+
+    def give_back(self, spent):
+        with self.change:
+            self.left += EACH - spent
+            self.running -= 1
+            self.change.notify_all()
 
 # Stands in for bplot, and draws everything once more for the checks. Its last lines pass the real answer on.
 STAND_IN = '''#!/usr/bin/env python3
@@ -230,6 +260,19 @@ def ask(request, run, args):
     if args.again:
         tries = tries_in(args.again / kept)
         return name, [judge(check, t) for t in answers(tries)], "" if tries else f"nothing is in {args.again / kept}", 0.0, {"kept tries": {}}
+    if not args.purse.take():
+        return None
+    # An agent that is stopped doesn't say what it spent.
+    spent = EACH
+    try:
+        result = hire(name, file, words, check, kept, args)
+        spent = result[3]
+        return result
+    finally:
+        args.purse.give_back(spent)
+
+
+def hire(name, file, words, check, kept, args):
     with tempfile.TemporaryDirectory(prefix="plot-") as folder:
         work, tools, log = (Path(folder) / part for part in ("work", "bin", "log"))
         for part in (work, tools, log):
@@ -238,7 +281,7 @@ def ask(request, run, args):
         (tools / "bplot").write_text(STAND_IN.replace("BINARY", repr(str(args.binary.resolve())), 1).replace("LOG", repr(str(log)), 1))
         (tools / "bplot").chmod(0o755)
         prompt = f"{words}\n\nThe data is {file}.csv. Draw it with the command bplot and save it as plot.png. You don't know bplot yet: read `bplot guide quick` first."
-        command = ["claude", "-p", prompt, "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json",
+        command = ["claude", "-p", prompt, "--safe-mode", "--strict-mcp-config", "--no-session-persistence", "--output-format", "json", "--max-budget-usd", str(EACH),
                    "--tools", "Bash,Read,Write,Edit", "--allowedTools", "Bash(bplot *)", "Read(./**)", "Write(./**)", "Edit(./**)"]
         if args.model:
             command += ["--model", args.model]
@@ -252,12 +295,13 @@ def ask(request, run, args):
         tries = answers(tries_in(log))
         if args.keep:
             shutil.copytree(log, args.keep / kept, dirs_exist_ok=True)
-    return name, [judge(check, t) for t in tries], problem, answer.get("total_cost_usd") or 0.0, answer.get("modelUsage", {})
+    return name, [judge(check, t) for t in tries], problem, answer.get("total_cost_usd", EACH), answer.get("modelUsage", {})
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--binary", type=Path, default=ROOT / "target/bplot")
+    parser.add_argument("--budget", type=float, default=1.0, metavar="DOLLARS", help="stop before spending more, 1 if left out")
     parser.add_argument("--runs", type=int, default=1, help="agents for each request")
     parser.add_argument("-k", default="", metavar="TEXT", help="only requests with this in their name")
     parser.add_argument("--model", help="the model of claude if left out")
@@ -268,11 +312,20 @@ def main():
     args = parser.parse_args()
     if not args.again and not args.binary.exists():
         parser.error(f"there is no {args.binary}. CONTRIBUTING.md says how to build it")
+    if not args.again and args.budget < EACH:
+        parser.error(f"--budget must be at least {EACH}, the most that one agent can spend")
     todo = [(r, run) for run in range(args.runs) for r in REQUESTS if args.k in r[0]]
-    first = second = last = lost = 0
+    if not args.again:
+        random.shuffle(todo)
+    args.purse = Purse(args.budget)
+    first = second = last = lost = skipped = 0
     cost, models, tokens = 0.0, set(), defaultdict(int)
     with ThreadPoolExecutor(args.jobs) as pool:
-        for name, tries, problem, spent, used in pool.map(lambda t: ask(*t, args), todo):
+        for done in pool.map(lambda t: ask(*t, args), todo):
+            if done is None:
+                skipped += 1
+                continue
+            name, tries, problem, spent, used = done
             cost, models = cost + spent, models | set(used)
             for usage in used.values():
                 for kind in ("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens", "outputTokens"):
@@ -289,15 +342,17 @@ def main():
             for n, wrong in enumerate(tries[:2]):
                 for w in wrong:
                     print(f"        try {n + 1}: {w}", flush=True)
-    ran = len(todo) - lost
+    ran = len(todo) - lost - skipped
     print(f"\n{', '.join(sorted(models))}: {ran} requests, ${cost:.2f}")
+    if skipped:
+        print(f"{skipped} of {len(todo)} requests weren't asked, to stay within --budget {args.budget:g}")
     if any(tokens.values()):
         print("tokens: " + ", ".join(f"{what} {tokens[kind]:,}" for what, kind in [
             ("new", "inputTokens"), ("written to the cache", "cacheCreationInputTokens"), ("read from it", "cacheReadInputTokens"), ("answered", "outputTokens")]))
     if ran:
         print(f"right on the first try {first} ({first / ran:.0%}, goal 90%), within one fix {second} ({second / ran:.0%}, goal 98%), in the end {last} ({last / ran:.0%})")
         if ran < 30:
-            print("fewer than 30 requests only show large differences: use --runs 3")
+            print("fewer than 30 requests show what goes wrong, not how often")
     sys.exit(1 if lost else 0)
 
 

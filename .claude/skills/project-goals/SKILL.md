@@ -10,7 +10,7 @@ Agents are the main users. People use bplot directly too. A higher goal is never
 | | Goal | Measured by | Bar |
 |---|---|---|---|
 | 1 | Plots and numbers are true | `blood test`, the weekly random tests, `tools/plant_bugs.py` | All pass, and every planted bug is caught |
-| 2 | An agent with only the guide gets the plot it was asked for | `tools/first_try.py --runs 3`, about $8 | 90% on the first try, 98% after one fix. On 2026-12-29 with Opus 5.6, two rounds of 36: 32 and 33 on the first try, 36 and 34 after one fix |
+| 2 | An agent with only the guide gets the plot it was asked for | Errors that agents meet in real work, which are free. `tools/first_try.py` for one kind of request, at most $1. Ask before spending more | 90% on the first try, 98% after one fix. On 2026-12-29 with Opus 5.6, two rounds of 36: 32 and 33 on the first try, 36 and 34 after one fix |
 | 3 | An error or warning is enough to fix the spec | Every problem code has a test. The second number of goal 2 | 98% after one fix |
 | 4 | The report tells what is in the plot without looking at it | Numbers that agents quote and the report has | **Not measured lately.** 107 of 163 in 22 early figures |
 | 5 | The default look is good enough to publish | Someone looks at each gallery picture that changes | No picture gets worse |

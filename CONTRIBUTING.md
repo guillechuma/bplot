@@ -43,8 +43,9 @@ If the guide or gallery changes, rebuild and regenerate the affected files befor
   rule about what a plot shows gets a planted bug there.
 - To compare the speed and memory of two builds on Linux or macOS, run
   `python3 tools/bench.py /path/to/old/bplot target/bplot`. Build both with the same flags.
-- To see how often agents draw the right plot with only the guide, run `python3 tools/first_try.py --runs 3 --keep FOLDER`
-  before and after a change to the guide, the spec or the errors. It starts 36 agents with `claude`, which costs about $8.
+- To see what agents get wrong with only the guide, run `python3 tools/first_try.py -k relation --runs 3` with part of the
+  name of a request. It starts agents with `claude`, which costs money, and stops before it spends $1. No change or release needs it.
+  It is for something that agents struggled with. All 12 requests need `--budget 4`.
 - The `gates` workflow plants the bugs on each push that changes the program, and compares its speed with the commit
   before the push.
 - Decisions follow the [principles](.claude/skills/design-principles/SKILL.md) and
