@@ -38,6 +38,8 @@ jobs:
       - name: Build this commit and the one before the push
         env:
           BEFORE: ${{ github.event.before }}
+          # The commit before can need an older Blood.
+          BLOOD_TOOLCHAIN_AUTO: 1
         run: |
           # A new branch, a forced push and a run by hand have no commit before them that is still here.
           git cat-file -e "$BEFORE^{commit}" 2> /dev/null || BEFORE=$(git rev-parse HEAD^)
