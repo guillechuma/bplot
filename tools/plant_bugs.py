@@ -31,7 +31,11 @@ BUGS = [
     ("bars don't start at zero", "lib/marks.blood", "plot", "        m.from.push(0.0)\n        m.to.push(m.value[k])", "        m.from.push(m.value[k] / 2.0)\n        m.to.push(m.value[k])"),
     ("stacked parts overlap", "lib/marks.blood", "plot", "                up += v\n                m.to[k] = up", "                m.to[k] = up + v"),
     # Statistics
-    ("the interval of a mean has a degree of freedom too many", "lib/ranges.blood", "ranges", "t_95(values.len() - 1)", "t_95(values.len())"),
+    ("the interval of a mean has a degree of freedom too many", "lib/ranges.blood", "ranges", "critical_value(values.len() - 1, level)", "critical_value(values.len(), level)"),
+    ("`in` before a unit is read as inches", "lib/column.blood", "units", 'before == "in" || ', ""),
+    ("a count per day is in days", "lib/column.blood", "units", 'if before == "per" { return "" }', ""),
+    ("equal weights move a median", "lib/weights.blood", "weights", "(running - total / 2.0).abs() <= rounding", "running == total / 2.0"),
+    ("pairs that differ only by rounding are tested", "lib/compare.blood", "compare", "high - low <= 4.0 * std.f64.EPSILON * largest", "high == low"),
     ("the interval of a share is off center", "lib/ranges.blood", "ranges", "(mean + zz / (2.0 * n))", "(mean + zz / n)"),
     ("quartiles are between other values", "lib/spread.blood", "spread", "let at = p * (sorted.len() - 1).to_f64()", "let at = p * sorted.len().to_f64()"),
     ("whiskers reach too far", "lib/spread.blood", "spread", "let reach = 1.5 * (q3 - q1)", "let reach = 2.0 * (q3 - q1)"),
