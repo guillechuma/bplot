@@ -306,7 +306,7 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
         }
     }
     if m.versus.len() == 0 {
-        fail one(Problem { code: "too_few_rows", at: "layers[$i]", message: "a test needs at least two rows in each group, and some difference between them", suggest: "use the rows behind the means, or write a result you have with `set.label`" })
+        fail one(Problem { code: "too_few_rows", at: "layers[$i]", message: if layer.stat is .Some(.PairedT) { "a paired test needs at least two subjects that don't all change by the same amount" } else { "a test needs at least two rows in each group, and some difference between them" }, suggest: "use the rows behind the means, or write a result you have with `set.label`" })
     }
     if !(layer.stat is .Some(.Identity)) {
         let ps = holm([c.alone ?? 1.0 for c in m.compared])
@@ -544,13 +544,18 @@ priv fn paired_test(ids: [f64], values: [f64], a: [u64], b: [u64], i: u64) -> Op
         left.insert(ids[r].to_u64(), values[r])
     }
     let diffs: Vec<f64> = []
+    let largest: f64 = 0.0
     for r in b {
         if ids[r].is_nan() { fail one(bad) }
         let x = left.lookup(ids[r].to_u64()) ?? fail one(bad)
         diffs.push(x - values[r])
+        largest = largest.max(x.abs() + values[r].abs())
         left.remove(ids[r].to_u64())
     }
-    if a.len() < 2 || is_constant(diffs) { return .None }
+    // 1.1 - 0.1 and 1.2 - 0.2 differ in their last digits, which says nothing about the subjects.
+    if a.len() < 2 { return .None }
+    let (low, high) = extent(diffs)
+    if high - low <= 4.0 * std.f64.EPSILON * largest { return .None }
     let n = a.len().to_f64()
     let mean = sum_of(diffs) / n
     let variance = sum_of([(v - mean) * (v - mean) for v in diffs]) / (n - 1.0)

@@ -1159,7 +1159,7 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "mean has" } else { "means have" }} only one observation and no interval: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
     }
     if layer.geom is .Bracket && m.skipped.len() > 0 {
-        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "pair has" } else { "pairs have" }} no test because a group has a single row or no value differs: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
+        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "pair has" } else { "pairs have" }} no test because ${if layer.stat is .Some(.PairedT) { "there is a single subject or all change by the same amount" } else { "a group has a single row or no value differs" }}: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
     }
     if layer.geom is .Bracket && m.paired.len() > 0 {
         warnings.push(Problem {
