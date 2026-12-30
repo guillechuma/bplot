@@ -72,3 +72,14 @@ test "names and errors are about the SQL as it was written" {
         assert wrong == "the SQL can't be read from `) 1`"
     }
 }
+
+test "a random sample is the same each time, and still random" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let rows = std.text.join(["a,$i,0\n" for i in 0..200], "")
+        let sample = over("SELECT x FROM t ORDER BY random() LIMIT 20", rows)
+        assert sample.split(";").len() == 20 && sample == over("SELECT x FROM t ORDER BY random() LIMIT 20", rows)
+        assert sample != over("SELECT x FROM t LIMIT 20", rows)
+        // Each row gets a number of its own.
+        assert over("SELECT count(DISTINCT random()) AS n FROM t", rows) == "200"
+    }
+}

@@ -37,6 +37,8 @@ priv fn ask(query: str, facts: Map<str, str>, sources: Vec<Source>) -> Asked nee
     // Without this, 'now' would be a fixed day.
     db.set_clock_wall_ns(std.sys.Clock.wall().ns)
     try {
+        // The same for every plot, so that a spec with `random()` always draws the same rows.
+        db.set_random_seed([7u8; 32])?
         let _ = db.exec("BEGIN")?
         for s in sources { load(mut db, s, asked)? }
         let _ = db.exec("COMMIT")?

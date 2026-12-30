@@ -1,6 +1,6 @@
 # Contributing to bplot
 
-Use Blood 0.0.26, which `workspace.blood` pins, to match [CI](.github/actions/blood/action.yml). Run commands from the repo root.
+Use Blood 0.0.28, which `workspace.blood` pins, to match [CI](.github/actions/blood/action.yml). Run commands from the repo root.
 See [how the engine works](docs/architecture.md) before changing chart behavior.
 
 ## Build and test

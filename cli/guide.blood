@@ -446,6 +446,7 @@ the table `data`. To use several, name them:
 - To sort by something else, end with `ORDER BY`: names keep the order they come in.
 - Days between dates are `julianday(b) - julianday(a)`.
 - For one value per month of each year, use `strftime('%Y-%m', day)`. For the hour, `strftime('%H', time)`.
+- For a sample of a large file, end with `ORDER BY random() LIMIT 500`. It is the same sample each time.
 - Name worked-out columns with `AS`. Put names with spaces, or that are SQL words, in double quotes.
 - `printf('%.1f', x)`, `sqrt(x)` and window functions work, such as `sum(n) OVER (ORDER BY day)` for a running total.
 - Leave plain sums, means and counts to `stat`. It knows about colors and stacking.
