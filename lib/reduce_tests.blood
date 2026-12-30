@@ -1,0 +1,174 @@
+/// A reduced file has to draw the same as a whole one. Its picture is right either way, so these tests also count how
+/// many really were reduced.
+namespace bplot
+
+/// The rows that a reducer keeps of a file read in pieces of `size` bytes, or nothing if it gives up.
+priv fn reduced(spec: Spec, data: [u8], size: u64) -> Option<Table> {
+    let r = Reducer.new(spec)?
+    let at: u64 = 0
+    while true {
+        let end = std.num.min(at + size, data.len())
+        match r.push(data[at..end]) {
+            .More => { at = end }
+            .Again => { at = 0 }
+            .Done => return .Some(r.table())
+            .GiveUp => return .None
+        }
+    }
+    .None
+}
+
+/// Everything that a plot shows and says, or its mistakes.
+priv fn seen_in(spec: Spec, move table: Table) -> str fails { svg.Error, image.Error } {
+    let p = try { draw(spec, move table, [], .None, true)? } catch { Problems { list } => return std.json.encode(list) }
+    "${std.json.encode(p.report)}${std.json.encode(p.resolved)}${std.text.from_utf8_lossy(p.scene.to_html()?)}"
+}
+
+/// Whether the file is reduced. Fails if it then draws anything else.
+priv fn is_reduced(spec: str, data: [u8], size: u64) -> bool fails { Problems, Problem, svg.Error, image.Error } {
+    let s = Spec.parse(spec)?
+    let table = reduced(s, data, size) ?? return false
+    let whole = Table.parse(data.to_vec())?
+    assert table.total() == whole.rows
+    assert seen_in(s, move table)? == seen_in(s, move whole)?
+    true
+}
+
+priv fn bars(aes: str, more: str = "") -> str { "{\"data\":\"d\",\"aes\":{$aes},\"layers\":[{\"geom\":\"bar\"$more}]}" }
+
+priv fn histogram(more: str, aes: str = "\"x\":\"v\"") -> str { "{\"data\":\"d\",\"aes\":{$aes},\"layers\":[{\"geom\":\"histogram\",$more}]}" }
+
+/// `count` rows of a number, a name and a text that nothing uses.
+priv fn rows_of(count: u64, name: str = "v") -> str {
+    let out = "$name,kind,text\n"
+    for i in 0..count { out.push("${(i * 7919 % 1009).to_f64() / 8.0},${["b", "a", "c d"][i * i % 3]},\"x, \"\"y\"\"\nz\"\n") }
+    out
+}
+
+test "histograms and counts are reduced, in pieces of any size" {
+    let data = std.bytes.of_str(rows_of(300))
+    for size in [1u64, 7, 61, 1 << 20] {
+        for spec in [
+            histogram("\"bins\":9"), histogram("\"bin_width\":10"), histogram("\"bins\":9", "\"y\":\"v\""), histogram("\"bins\":9", "\"x\":\"v\",\"color\":\"kind\"")
+            bars("\"x\":\"kind\""), bars("\"y\":\"kind\"", ",\"stat\":\"count\""), bars("\"x\":\"kind\",\"color\":\"kind\""), bars("\"x\":\"v\""), bars("\"x\":\"v\",\"color\":\"kind\"", ",\"position\":\"fill\"")
+        ] { assert is_reduced(spec, data, size)? }
+    }
+    let table = reduced(Spec.parse(histogram("\"bins\":9"))?, data, 61) ?? return
+    // The bins, and the lowest, highest and first broken number by themselves.
+    assert table.rows <= 12 && table.total() == 300
+}
+
+test "names of every kind are reduced, if a column has only one kind" {
+    for names in ["10 9 010", "2020 2021 2020", "2024-01-05 2024-01-09 2024-01-05", "2024-01-05T10:30 2024-01-06", "5:30 6:45 5:30", "Jan Mar", "Mon Fri Mon", "Ünï é", "NA a", "a", "0.5 1e3 0.50"] {
+        let data = "k,z\n${std.text.join(["$n,1" for n in names.split(" ")], "\n")}"
+        assert is_reduced(bars("\"x\":\"k\""), std.bytes.of_str(data), 5)?
+    }
+    for names in ["10 a", "2024-01-05 a", "25/12/2024 24/12/2024", "25.12.2024 24.12.2024", "5mm 6mm", "Jan x", "\"a\"\"b\" c", "\u{FFFD} a"] {
+        let data = "k,z\n${std.text.join(["$n,1" for n in names.split(" ")], "\n")}"
+        assert !is_reduced(bars("\"x\":\"k\""), std.bytes.of_str(data), 5)?
+    }
+}
+
+test "what one number decides about its column is kept" {
+    // The only fraction, the only code like 007 and the names that guess a meaning.
+    for (name, cells) in [("v", "1 2 3 4 5 6 6.5 7 8 9 9"), ("v", "1 2 3 007 4 5 6 7 8"), ("v", "1 2 6 7 007 8 9"), ("year", "1990 1991 2001 2020"), ("share", "0.5 0.25 1 0"), ("change", "5 6 -1 7"), ("n", "1 2 3"), ("month", "1 5 12"), ("temp_C", "3.5 4 9"), ("v", "5 5 5"), ("v", "1e13 1e13"), ("v", "-0 0 0")] {
+        let data = std.bytes.of_str("$name,z\n${std.text.join(["$c,1" for c in cells.split(" ")], "\n")}\n")
+        for more in ["\"bins\":2", "\"bin_width\":1", "\"bins\":7"] { assert is_reduced(histogram(more, "\"x\":\"$name\""), data, 9)? }
+    }
+}
+
+/// Bars with scales of their own.
+priv fn scaled(aes: str, scales: str) -> str { "{\"data\":\"d\",\"aes\":{$aes},\"layers\":[{\"geom\":\"bar\"}],\"scales\":{$scales}}" }
+
+test "names sorted by their counts are sorted by the rows of the file" {
+    // `b` is first in the file, and `a` has more rows.
+    let data = std.bytes.of_str("k,z\nb,u\na,v\na,v\na,v\nc,u\nc,v\nb,u\nb,w\nb,u\nb,u\n")
+    for sort in ["ascending", "descending"] {
+        assert is_reduced(scaled("\"x\":\"k\"", "\"x\":{\"sort\":\"$sort\"}"), data, 9)?
+        assert is_reduced(scaled("\"y\":\"k\",\"color\":\"z\"", "\"y\":{\"sort\":\"$sort\"}"), data, 9)?
+    }
+}
+
+test "a column without a name can be the color of a reduced file" {
+    let data = std.bytes.of_str("k,\na,p\nb,q\na,q\na,q\n")
+    assert is_reduced(bars("\"x\":\"k\",\"color\":\"\""), data, 4)? && is_reduced(bars("\"x\":\"\""), data, 4)?
+}
+
+test "blank lines are left out of a reduced file too" {
+    for text in ["k,z\na,1\n\nb,1\n\n", "k\na\n\nb\n\n", "k\r\na\r\n\r\nb"] { assert is_reduced(bars("\"x\":\"k\""), std.bytes.of_str(text), 3)? }
+}
+
+test "files and plots that need every row are left to the usual way" {
+    let fine = histogram("\"bins\":4")
+    for data in ["v;k\n1,5;a\n", "v,k\n1,a\nx,b\n", "v,k\n1,a\n2\n", "v,v\n1,2\n", "w,k\n1,2\n", "", "v,k\n", "v,k\n,a\n", "[v],v\n1,2\n", "{\"v\":1}\n", "v,k\n\"1\"\"\",a\n", "v,k\n5 mm,a\n", "\"v,k\n1,2\n"] {
+        assert !is_reduced(fine, std.bytes.of_str(data), 4)?
+    }
+    assert !is_reduced(fine, b"v,k\xF1\n1,2\n", 4)? && !is_reduced(bars("\"x\":\"k\""), b"v,k\n1,\xF1\n", 4)?
+    let data = std.bytes.of_str(rows_of(20))
+    // Few rows need their quartiles for the number of bins.
+    assert !is_reduced(r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"histogram"}]}"#, data, 50)?
+    for spec in [
+        r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"density"}]}"#, bars("\"x\":\"kind\",\"y\":\"v\"", ",\"stat\":\"sum\""), bars("\"x\":\"kind\"", ",\"weight\":\"v\"")
+        r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"}],"facet":{"wrap":"kind"}}"#, r#"{"data":"d","query":"SELECT * FROM data","aes":{"x":"kind"},"layers":[{"geom":"bar"}]}"#
+        r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"}],"fields":{"kind":{"type":"ordered","levels":["a","b"]}}}"#, r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar","aes":{"color":"v"}}]}"#
+        scaled("\"x\":\"v\"", "\"x\":{\"domain\":[0,5]}"), scaled("\"x\":\"v\"", "\"y\":{\"domain\":[0,5]}"), scaled("\"x\":\"v\"", "\"x\":{\"type\":\"log\"}")
+        r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"},{"geom":"bar"}]}"#
+    ] { assert Reducer.new(Spec.parse(spec)?) is .None }
+}
+
+test "from many rows on, a histogram asks for the most bins whatever its values" {
+    // The values that ask for the fewest are half at each end, where the quartiles are the ends.
+    let values = Vec.filled<f64>(ALWAYS_MOST_BINS, 0.0)
+    for i in ALWAYS_MOST_BINS / 2..ALWAYS_MOST_BINS { values[i] = 1.0 }
+    assert bin_count(values, 1.0) == MOST_BINS
+}
+
+test "a file that changes between the two times is given up" {
+    let r = Reducer.new(Spec.parse(histogram("\"bins\":3"))?) ?? return
+    assert r.push(b"v\n1\n2\n3\n") == .More && r.push(b"") == .Again
+    assert r.push(b"v\n1\n9\n3\n") == .GiveUp
+    let s = Reducer.new(Spec.parse(histogram("\"bins\":3"))?) ?? return
+    assert s.push(b"v\n1\n2\n") == .More && s.push(b"") == .Again && s.push(b"v\n1\n") == .More && s.push(b"") == .GiveUp
+    // Names are only read once.
+    let once = Reducer.new(Spec.parse(bars("\"x\":\"v\""))?) ?? return
+    assert once.push(b"v\na\nb\n") == .More && once.push(b"") == .Done
+}
+
+test "random files draw the same reduced and whole" (seed: u64, mut random: std.Tape) {
+    let kind = random.pick(7)
+    let gaps = random.pick(3) * 4
+    let names: Vec<str> = [["a", "b", "c"], ["10", "9", "010"], ["Mar", "Jan", "Feb"], ["x y", "\"z,1\"", " é "], ["2024-01-02", "2024-03-01", "2023-05-05"]][random.pick(5)].to_vec()
+    let name = ["v", "year", "n", "share", "change", "temp_C", "id"][random.pick(7)].clone()
+    let end = ["\n", "\r\n"][random.pick(2)].clone()
+    let text = "${if random.bool() { "\u{FEFF}" } else { "" }}$name,k,t$end"
+    let filled: u64 = 0
+    for _ in 0..random.pick(80) + 1 {
+        let cell = if random.pick(20) < gaps { ["", "NA", " "][random.pick(3)].clone() } else {
+            match kind {
+                0 => "${random.pick(40)}"
+                1 => "${random.pick(4000).to_f64() / 100.0 - 20.0}"
+                2 => "${1990 + random.pick(40)}"
+                3 => "${1000000.0 + random.pick(100).to_f64() / 1000.0}"
+                4 => "${random.pick(9)}e-${random.pick(9)}"
+                5 => "00${random.pick(20)}"
+                _ => "${random.pick(1000).to_f64() / 999.0}"
+            }
+        }
+        if !is_missing(std.bytes.of_str(cell.trim())) { filled += 1 }
+        text.push("$cell,${if random.pick(20) < gaps { "" } else { names[random.pick(names.len())].clone() }},${["", "\"a\n\"\"b\"\", c\"", "word"][random.pick(3)]}$end")
+        if random.pick(30) == 0 { text.push(end) }
+    }
+    let at = if random.bool() { "x" } else { "y" }
+    let color = ["", ",\"color\":\"k\""][random.pick(2)].clone()
+    let position = ["", ",\"position\":\"dodge\"", ",\"position\":\"fill\""][random.pick(3)].clone()
+    let which = random.pick(3)
+    let order = ["", ",\"sort\":\"ascending\"", ",\"sort\":\"descending\""][random.pick(3)].clone()
+    let spec = match which {
+        0 => histogram("\"bins\":${random.pick(30) + 1}$position", "\"$at\":\"$name\"$color")
+        1 => histogram("\"bin_width\":${["1", "0.5", "10"][random.pick(3)]}$position", "\"$at\":\"$name\"$color")
+        _ => bars("\"$at\":\"${if random.bool() { "k" } else { name.clone() }}\"$color", position)
+    }
+    spec = "${spec[0..spec.len() - 1]},\"scales\":{\"$at\":{\"reverse\":${random.bool()}$order}}}"
+    // Only bins without a number are left to the usual way.
+    assert is_reduced(spec, std.bytes.of_str(text), random.pick(90) + 1)? == (filled > 0 || which == 2)
+}

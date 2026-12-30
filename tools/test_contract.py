@@ -276,6 +276,56 @@ class Contract(unittest.TestCase):
         failed = subprocess.run([BINARY, "draw", "-", *flags], stdin=folder, cwd=self.cwd, capture_output=True, text=True)
         self.assertEqual(json.loads(failed.stdout)["errors"][0]["code"], "cannot_read")
 
+    def test_large_files(self):
+        """A large file is read in pieces, and a pipe isn't, so both have to draw the same."""
+        with (self.cwd / "large.csv").open("w") as out:
+            out.write("value,kind,text\n")
+            for i in range(600_000):
+                out.write(f"{i * 7919 % 100003 / 8},group {i * i % 7},some more text\n")
+        os.mkfifo(self.cwd / "fifo.csv")
+        for flags in (["--x", "value", "--geom", "histogram"], ["--x", "value", "--geom", "histogram", "--bins", "9", "--color", "kind"],
+                      ["--y", "kind", "--geom", "bar"]):
+            reports, pictures, memory = [], [], []
+            for file in ("large.csv", "-", "fifo.csv"):
+                feeder = subprocess.Popen(["cp", "large.csv", "fifo.csv"], cwd=self.cwd) if file == "fifo.csv" else None
+                with (self.cwd / "large.csv").open() as data, tempfile.TemporaryFile() as out:
+                    child = subprocess.Popen([BINARY, "draw", file, *flags, "-o", "p.svg", "--json"], cwd=self.cwd, stdin=data, stdout=out)
+                    _, status, usage = os.wait4(child.pid, 0)
+                    child.returncode = os.waitstatus_to_exitcode(status)
+                    self.assertEqual(child.returncode, 0)
+                    out.seek(0)
+                    reports.append(json.load(out))
+                if feeder:
+                    self.assertEqual(feeder.wait(30), 0)
+                pictures.append((self.cwd / "p.svg").read_bytes())
+                memory.append(usage.ru_maxrss)
+            self.assertEqual(reports[0]["rows"]["drawn"], 600_000)
+            self.assertEqual(reports[0], reports[1])
+            self.assertEqual(reports[0], reports[2])
+            self.assertEqual(len(set(pictures)), 1)
+            # Otherwise it was read whole, which draws the same.
+            self.assertLess(memory[0] * 2, memory[1], flags)
+        # Opening a pipe twice can lose what is in it, but only now and then.
+        os.mkfifo(self.cwd / "small.csv")
+        small = json.dumps({"data": "small.csv", "aes": {"x": "k"}, "layers": [{"geom": "bar"}]})
+        for _ in range(100):
+            # The shell writes as soon as the pipe is open.
+            feeder = subprocess.Popen(["sh", "-c", "printf 'v,k\\n1,a\\n2,b\\n' > small.csv"], cwd=self.cwd)
+            try:
+                self.assertEqual(json.loads(self.cli("check", "-", stdin=small))["rows"]["drawn"], 2)
+                self.assertEqual(feeder.wait(10), 0)
+            finally:
+                feeder.kill()
+                feeder.wait()
+        # A spec that is described or shared by the plots of a figure isn't reduced for one of its charts.
+        histogram = {"data": "large.csv", "aes": {"x": "value"}, "layers": [{"geom": "histogram", "bins": 9}]}
+        (self.cwd / "h.json").write_text(json.dumps(histogram))
+        described = json.loads(self.cli("describe", "h.json"))
+        self.assertEqual((described["rows"], described["columns"][2]["missing"]), (600_000, 0))
+        plots = [{k: v for k, v in histogram.items() if k != "data"}, {"aes": {"x": "kind"}, "layers": [{"geom": "bar"}]}]
+        figure = json.loads(self.cli("check", "-", stdin=json.dumps({"data": "large.csv", "plots": plots})))
+        self.assertEqual([p["rows"]["drawn"] for p in figure["plots"]], [600_000] * 2)
+
     def test_help_and_pipes(self):
         self.assertEqual(self.cli("help", "draw"), self.cli("draw", "--help"))
         self.assertEqual(json.loads(self.cli("help", "fake", status=2))["errors"][0]["code"], "wrong_usage")

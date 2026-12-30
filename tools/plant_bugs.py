@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # The code has to be there exactly once.
 BUGS = [
     # Nothing silent
-    ("dropped rows aren't counted", "lib/plot.blood", "plot", "        out[at].count += 1\n", ""),
+    ("dropped rows aren't counted", "lib/plot.blood", "plot", "        out[at].count += b.times_of(row)\n", ""),
     ("dropped rows give no warning", "lib/plot.blood", "plot", "    if rows.dropped.len() > 0 {\n        let why", "    if false {\n        let why"),
     ("unknown keys are ignored", "lib/spec.blood", "plot", "        if !known.contains(key) {\n            r.problems.push(Problem { code: \"unknown_key\"", "        if false {\n            r.problems.push(Problem { code: \"unknown_key\""),
     ("a zero in one part of a union hides zeros worked out in the other", "lib/zeros.blood", "zeros", 'if small is "union" | "intersect" | "except" { return false }', ""),
@@ -32,6 +32,13 @@ BUGS = [
     # Bars and tiles
     ("bars don't start at zero", "lib/marks.blood", "plot", "        m.from.push(0.0)\n        m.to.push(m.value[k])", "        m.from.push(m.value[k] / 2.0)\n        m.to.push(m.value[k])"),
     ("stacked parts overlap", "lib/marks.blood", "plot", "                up += v\n                m.to[k] = up", "                m.to[k] = up + v"),
+    # Files read in pieces
+    ("a reduced file forgets how many rows a row stands for", "lib/reduce.blood", "reduce", "r.times[at] += 1; return true", "return true"),
+    ("a reduced file sorts names by the rows that are left", "lib/marks.blood", "reduce", "counts[at] += b.times_of(r)", "counts[at] += 1"),
+    ("a reduced file loses the code that shows it isn't of numbers", "lib/reduce.blood", "reduce", "r.broken.row, r.padded.row]", "r.broken.row]"),
+    ("a reduced file loses the number that shows it isn't of whole numbers", "lib/reduce.blood", "reduce", "r.highest.row, r.broken.row, r.padded.row]", "r.highest.row, r.padded.row]"),
+    ("a reduced file mixes numbers and names", "lib/reduce.blood", "reduce", "if k.kind is .Some(other) && other != kind { return .None }", ""),
+    ("a file that got shorter between its two passes is drawn", "lib/reduce.blood", "reduce", "if r.row == r.rows { .Done } else { .GiveUp }", ".Done"),
     # Statistics
     ("the interval of a mean has a degree of freedom too many", "lib/ranges.blood", "ranges", "critical_value(values.len() - 1, level)", "critical_value(values.len(), level)"),
     ("`in` before a unit is read as inches", "lib/column.blood", "units", 'before == "in" || ', ""),

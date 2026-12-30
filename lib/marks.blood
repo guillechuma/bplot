@@ -112,13 +112,15 @@ priv struct Cell {
     color: f64
     row: u64
     values: Vec<f64>
+    /// How many rows of the file there are. A row can stand for several.
+    rows: u64
 }
 
-/// One number for many.
-priv fn summary(stat: Stat, move values: Vec<f64>) -> f64 {
+/// One number for many. `rows` is how many rows of the file they are from. See [[Bound.times_of]].
+priv fn summary(stat: Stat, move values: Vec<f64>, rows: u64) -> f64 {
     let n = values.len()
     match stat {
-        .Count | .Bin => n.to_f64()
+        .Count | .Bin => rows.to_f64()
         .Identity | .Sum => sum_of(values)
         .Mean => sum_of(values) / n.to_f64()
         .Median | .Quartiles | .Density | .Linear | .Smooth | .Welch | .MannWhitney | .PairedT => {
@@ -178,7 +180,9 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     let positions: Vec<f64> = [along.even(b.columns[place].values[r]) for r in rows]
     let bins: Option<Bins> = .None
     if stat is .Bin {
-        let found = choose_bins(positions, layer, b.columns[place], along, "layers[$i]")?
+        let count: u64 = 0
+        for r in rows { count += b.times_of(r) }
+        let found = choose_bins(positions, layer, b.columns[place], along, "layers[$i]", count)?
         for p in mut positions {
             p = bin_at(found, p).to_f64()
         }
@@ -204,8 +208,8 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         m.panel.push(c.panel)
         m.split.push(c.split)
         m.color.push(c.color)
-        m.count.push(c.values.len())
-        let result = if c.weights.is_empty() { summary(stat, c.values.clone()) } else { weighted_summary(stat, c.values, c.weights) }
+        m.count.push(c.rows)
+        let result = if c.weights.is_empty() { summary(stat, c.values.clone(), c.rows) } else { weighted_summary(stat, c.values, c.weights) }
         if !c.weights.is_empty() && (!result.is_finite() || result.abs() > LARGEST) { fail one(Problem { code: "too_large", at: "layers[$i].weight", message: "weighted result exceeds plot range" }) }
         m.value.push(result)
         if stat is .Identity { m.row.push(c.row) }
@@ -446,7 +450,7 @@ priv fn work_out_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails 
         if at == groups.len() { place.insert(tile, at); groups.push([]) }
         groups[at].push(if u.color is .Some(c) { b.columns[c].values[r] } else { 1.0 })
     }
-    let results: Vec<f64> = [summary(stat, g.clone()) for g in groups]
+    let results: Vec<f64> = [summary(stat, g.clone(), g.len()) for g in groups]
     let values = Vec.filled<f64>(b.columns[0].values.len(), std.f64.NAN)
     for r in usable[i].drawn { values[r] = results[place.lookup(tile_of(b, u, r)) ?? 0] }
     let meaning: Meaning = if u.color is .Some(c) { b.columns[c].meaning } else { .Count }
@@ -518,11 +522,12 @@ priv fn gather(b: Bound, u: Uses, rows: Vec<u64>, at: Vec<f64>, measure: Option<
         match seen.lookup(key) {
             .Some(i) => {
                 cells[i].values.push(value)
+                cells[i].rows += b.times_of(r)
                 if u.weight is .Some(w) { cells[i].weights.push(b.columns[w].values[r]) }
             }
             .None => {
                 seen.insert(key, cells.len())
-                cells.push(Cell { weights: if u.weight is .Some(w) { [b.columns[w].values[r]] } else { [] }, panel, split, at: at[k], color: if u.color is .Some(c) { b.columns[c].values[r] } else { std.f64.NAN }, row: r, values: [value] })
+                cells.push(Cell { weights: if u.weight is .Some(w) { [b.columns[w].values[r]] } else { [] }, panel, split, at: at[k], color: if u.color is .Some(c) { b.columns[c].values[r] } else { std.f64.NAN }, row: r, values: [value], rows: b.times_of(r) })
             }
         }
     }
@@ -541,7 +546,12 @@ priv fn gather(b: Bound, u: Uses, rows: Vec<u64>, at: Vec<f64>, measure: Option<
 
 priv const DAY_WIDTHS: [f64; 8] = [1.0, 2.0, 7.0, 14.0, 28.0, 91.0, 182.0, 364.0]
 
-priv fn choose_bins(values: Vec<f64>, layer: Layer, c: Column, kind: ScaleKind, at: str) -> Bins fails { Problems } {
+/// From this many rows on, [[bin_count]] is always its most. It asks for 0.75 bins times the cube root of the rows, and
+/// more if the middle half of the values is closer together than all of them.
+const ALWAYS_MOST_BINS: u64 = 520_000
+
+/// The bins for `values`, which can be fewer than the `rows` of the file. See [[Reducer]].
+priv fn choose_bins(values: Vec<f64>, layer: Layer, c: Column, kind: ScaleKind, at: str, rows: u64) -> Bins fails { Problems } {
     let (lo, hi) = extent(values)
     let span = if kind.is_same_place(lo, hi) || hi - lo < 1.0e-300 { 0.0 } else { hi - lo }
     let whole = c.meaning.is_whole() || (for x in values { if x != x.floor() { break false } } else { true })
@@ -553,7 +563,7 @@ priv fn choose_bins(values: Vec<f64>, layer: Layer, c: Column, kind: ScaleKind, 
         if kind is .Log { fail Problems { list: [Problem { code: "not_for_scale", at: "$at.bin_width", message: "bins on a log scale have no fixed width", suggest: "use `bins`" }] } }
         width = if kind is .Time { w * DAY } else { w }
     } else if span > 0.0 {
-        let most = bin_count(values, span)
+        let most = if rows >= ALWAYS_MOST_BINS { MOST_BINS } else { bin_count(values, span) }
         width = if kind is .Time { time_width(span, most) } else { if c.meaning is .Duration && !(kind is .Log) { duration_step(span, most) } else { tick_step(span, most, whole && !(kind is .Log)) } }
     } else if kind is .Time { width = DAY } else if lo.abs() > 1.0e12 { return one_bin(lo) }
     bins_of(lo, hi, width, whole, kind, "$at.bin_width", layer.bin_width is .Some(_))?
@@ -588,6 +598,9 @@ priv fn bins_of(lo: f64, hi: f64, width: f64, whole: bool, kind: ScaleKind, at: 
 /// A bin around a single value, wide enough to tell its two ends apart.
 priv fn one_bin(x: f64) -> Bins { let width = std.f64.max(1.0, 0.1 * if x.abs() > 1.0e12 { x.abs() } else { 0.0 }); Bins { start: x - width / 2.0, width, count: 1 } }
 
+/// How many bins to ask for at most.
+priv const MOST_BINS: u64 = 60
+
 /// Freedman and Diaconis's rule: narrower bins for more rows, and for values that sit close together.
 priv fn bin_count(values: Vec<f64>, span: f64) -> u64 {
     let sorted = values.clone()
@@ -597,7 +610,7 @@ priv fn bin_count(values: Vec<f64>, span: f64) -> u64 {
     let width = 2.0 * middle / n.to_f64().cbrt()
     let count = if width > 0.0 { span / width } else { n.to_f64().sqrt() }
     // Rounding the width up leaves fewer bins than asked for, so ask for some more.
-    (count * 1.5).max(12.0).min(60.0).to_u64()
+    (count * 1.5).max(12.0).min(MOST_BINS.to_f64()).to_u64()
 }
 
 priv fn time_width(span: f64, most: u64) -> f64 {
@@ -687,6 +700,7 @@ priv fn order_by_value(b: Bound, spec: Spec, names: u64, rows: Vec<Vec<u64>>, so
     let n = b.columns[names].levels.len()
     let groups: Vec<Vec<f64>> = [[] for _ in 0..n]
     let weights: Vec<Vec<f64>> = [[] for _ in 0..n]
+    let counts = Vec.filled<u64>(n, 0)
     let stat: Stat = .Count
     for i in 0..b.layers.len() {
         let u = b.layers[i]
@@ -698,11 +712,12 @@ priv fn order_by_value(b: Bound, spec: Spec, names: u64, rows: Vec<Vec<u64>>, so
         for r in rows[i] {
             let at = b.columns[names].values[r].to_u64()
             if u.weight is .Some(w) { weights[at].push(b.columns[w].values[r]) }
+            counts[at] += b.times_of(r)
             groups[at].push(if other is .Some(c) { b.columns[c].values[r] } else { 1.0 })
         }
         break
     }
-    let sizes: Vec<f64> = [if groups[j].is_empty() { std.f64.NAN } else if weights[j].is_empty() { summary(stat, groups[j].clone()) } else { weighted_summary(stat, groups[j], weights[j]) } for j in 0..n]
+    let sizes: Vec<f64> = [if groups[j].is_empty() { std.f64.NAN } else if weights[j].is_empty() { summary(stat, groups[j].clone(), counts[j]) } else { weighted_summary(stat, groups[j], weights[j]) } for j in 0..n]
     let order: Vec<u64> = [i for i in 0..n]
     order.sort_by({ (p: u64, q: u64) -> std.Ordering =>
         if sizes[p].is_nan() || sizes[q].is_nan() { return sizes[p].is_nan().cmp(sizes[q].is_nan()) }

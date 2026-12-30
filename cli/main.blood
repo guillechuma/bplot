@@ -428,11 +428,51 @@ priv fn parsed_spec(path: str, bytes: [u8]) -> (bplot.Spec, str) fails { bplot.P
 /// what its marks are, for a web page.
 priv fn plot_from(spec: bplot.Spec, base: str, room: Option<bplot.Room> = .None, hover: bool = false, move raw: Vec<u8> = []) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     if !spec.plots.is_empty() { return figure_from(spec, base, room, hover)? }
-    let data = load_data(spec, base, mut Shelf { keeps: false, paths: [], tables: [] }, move raw)?
+    let few: Option<Loaded> = if raw.is_empty() { if reduced(spec, base) is .Some(table) { .Some(Loaded { table: move table, rows: Map.new() }) } else { .None } } else { .None }
+    let data = few ?? load_data(spec, base, mut Shelf { keeps: false, paths: [], tables: [] }, move raw)?
     let plot = bplot.draw(themed(spec, base)?, data.table, data.facts, room, hover)?
     plot.report.tables = data.rows
     for w in data.warnings { plot.report.warnings.push(w.clone()) }
     move plot
+}
+
+/// Files smaller than this are read whole, because reading them in pieces can take longer and saves little.
+priv const LEAST_TO_REDUCE: u64 = 8 << 20
+
+priv const PIECE: u64 = 1 << 20
+
+/// The rows that decide the plot of a large CSV file, which is read in pieces. Nothing when the plot needs every
+/// row, or when anything is wrong, so that the usual way says what.
+priv fn reduced(spec: bplot.Spec, base: str) -> Option<bplot.Table> needs { std.sys.Fs } {
+    let r = bplot.Reducer.new(spec)?
+    let path = spec.files()[0].1.clone()
+    if path == "-" { return .None }
+    try {
+        // A pipe loses what is in it when it is opened and closed, so this has to be known before.
+        if !(std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(beside(path, base)))?.kind is .File) { return .None }
+        let file = std.sys.Fs.open(beside(path, base), .Read)?
+        defer std.sys.Fs.close(move file) ?? ()
+        let before = std.sys.Fs.stat_fd(file)?
+        if before.len < LEAST_TO_REDUCE { return .None }
+        let piece = std.bytes.Bytes.with_capacity(PIECE)
+        let at: u64 = 0
+        while true {
+            piece.clear()
+            let got = std.sys.Fs.read_at(file, at, PIECE, mut piece)?
+            if at == 0 && (piece.view_of().starts_with(b"\x1F\x8B") || not_text(piece, path) is .Some(_)) { return .None }
+            at += got
+            match r.push(piece) {
+                .More => {}
+                .Again => { at = 0 }
+                .Done => {
+                    let after = std.sys.Fs.stat_fd(file)?
+                    return if after.len == before.len && after.modified == before.modified { .Some(r.table()) } else { .None }
+                }
+                .GiveUp => return .None
+            }
+        }
+        .None
+    } catch { std.sys.IoError { .. } => .None }
 }
 
 /// The rows to plot, the answers to the facts, and how many rows each file had when a query made the rows.

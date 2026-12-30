@@ -142,7 +142,7 @@ priv fn mann_whitney(a: [f64], b: [f64]) -> Option<Outcome> {
     }
     let (na, nb, n) = (a.len().to_f64(), b.len().to_f64(), all.len().to_f64())
     let u = above - na * (na + 1.0) / 2.0
-    let middles = (summary(.Median, a.to_vec()), summary(.Median, b.to_vec()))
+    let middles = (summary(.Median, a.to_vec(), a.len()), summary(.Median, b.to_vec(), b.len()))
     if ties == 0.0 && a.len() < EXACT_LIMIT && b.len() < EXACT_LIMIT { return .Some(Outcome { middles, statistic: u, df: .None, p: orders_beyond(u.to_u64(), a.len(), b.len()) }) }
     let spread = (na * nb / 12.0 * (n + 1.0 - ties / (n * (n - 1.0)))).sqrt()
     if !(spread > 0.0) { return .None }

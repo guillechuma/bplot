@@ -165,7 +165,7 @@ priv fn density_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
     let bins: Option<Bins> = .None
     for l in spec.layers {
         if named || !(l.stat is .Some(.Bin)) { continue }
-        bins = .Some(choose_bins([kind.even(b.columns[number].values[r]) for r in rows], l, b.columns[number], kind, "layers[$i]")?)
+        bins = .Some(choose_bins([kind.even(b.columns[number].values[r]) for r in rows], l, b.columns[number], kind, "layers[$i]", rows.len())?)
     }
     let tallest: f64 = 0.0
     for c in cells {

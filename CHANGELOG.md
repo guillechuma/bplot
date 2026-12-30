@@ -5,6 +5,13 @@ GitHub come from its section here.
 
 ## Unreleased
 
+### Files larger than memory
+
+Histograms and bars that count rows no longer read a large CSV or TSV file into memory. The plot and the report are the same, and there is nothing to set.
+
+- For now this is for a single plot with one layer, without `query`, `facet`, `fields`, `domain` or a log scale, from a file of 8 MB or more. A histogram without `bins` or `bin_width` needs 520,000 numbers.
+- Other plots, compressed files and standard input are still read whole. So is a file with dates or words in the column of a histogram.
+
 ### Data from a pipe
 
 `bplot draw -` and `bplot show -` now plot data from standard input when flags say what to plot. A JSON spec on standard input works as before. From the repository root, try

@@ -1,0 +1,269 @@
+/// Files larger than memory. A histogram or a chart of counts needs few of its rows, so a file is read in pieces that
+/// leave one row for each bin or name, with how many rows it stands for. Bins need the whole column first, so a
+/// histogram reads the file twice. The plot is the same as if every row had been kept. Whatever isn't sure to be is given up, and the
+/// caller reads the whole file.
+namespace bplot
+
+/// What a [[Reducer]] needs next.
+@derive(Copy, Eq, Show)
+pub enum ReduceStep {
+    /// The next piece.
+    More
+    /// The file from its start again.
+    Again
+    /// Nothing. [[Reducer.table]] has the rows.
+    Done
+    /// It can't do this file. Read all of it instead.
+    GiveUp
+}
+
+/// What the cells of a column are. If all of them are the same, a few tell as much about the column as all.
+@derive(Copy, Eq)
+priv enum CellKind { Number, Time, Clock, Month, Weekday, Name }
+
+/// A column of names, or of numbers and times that stand for themselves.
+priv struct Kept {
+    at: u64
+    kind: Option<CellKind>
+    seen: Map<str, u64>
+}
+
+/// A row that has to stay by itself, because it alone decides something about its column.
+@derive(Copy)
+priv struct Telling { row: Option<u64>, value: f64 }
+
+pub struct Reducer {
+    priv layer: Layer
+    priv place: str
+    priv color: Option<str>
+    /// Whether this is the time that keeps rows.
+    priv second: bool
+    /// The first bytes, until they have the whole header.
+    priv head: Vec<u8>
+    priv reader: csv.StreamReader
+    priv started: bool
+    priv names: Vec<str>
+    priv header_read: bool
+    priv places: Kept
+    /// Only used with a `color`.
+    priv colors: Kept
+    priv row: u64
+    priv rows: u64
+    /// How many numbers there are, and the lowest, the highest, the first that isn't whole and the first like `007`.
+    priv known: u64
+    priv lowest: Telling
+    priv highest: Telling
+    priv broken: Telling
+    priv padded: Telling
+    priv bins: Option<Bins>
+    /// Where the row for a place and color is.
+    priv kept: Map<u64, u64>
+    priv cells: Vec<(str, str)>
+    priv times: Vec<u64>
+}
+
+/// More names than this can't be drawn anyway, and would take the memory that this saves.
+priv const MOST_KEPT: u64 = 100_000
+
+/// A header longer than this isn't one.
+priv const LONGEST_HEADER: u64 = 1 << 20
+
+/// A reducer for a histogram or a chart of counts, or nothing for a plot that needs its rows.
+pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
+    if spec.layers.len() != 1 || spec.query != "" || !spec.facts.is_empty() || !spec.plots.is_empty() || spec.facet is .Some(_) || !spec.fields.is_empty() { return .None }
+    let layer = spec.layers[0]
+    if !(layer.geom is .Bar) || !(layer.stat is .None | .Some(.Bin) | .Some(.Count)) { return .None }
+    if layer.aes is .Some(_) || layer.weight is .Some(_) || layer.missing is .Some(_) || layer.paired_by is .Some(_) { return .None }
+    if !is_whole_axis(spec.scales.x) || !is_whole_axis(spec.scales.y) { return .None }
+    // Only one of x and y, and no channel that would need more of a row.
+    if spec.aes != (Aes { x: spec.aes.x.clone(), y: spec.aes.y.clone(), color: spec.aes.color.clone() }) || spec.aes.x.is_some() == spec.aes.y.is_some() { return .None }
+    let binned = layer.stat is .Some(.Bin)
+    let none = Telling { row: .None, value: 0.0 }
+    .Some(Reducer {
+        layer: layer.clone(), place: (spec.aes.x ?? spec.aes.y ?? "").clone(), color: spec.aes.color.clone(), head: []
+        reader: csv.StreamReader.new(csv.Options {}), started: false, second: !binned, names: [], header_read: false
+        places: Kept { at: 0, kind: .None, seen: Map.new() }, colors: Kept { at: 0, kind: .None, seen: Map.new() }, row: 0, rows: 0
+        known: 0, lowest: none, highest: none, broken: none, padded: none, bins: .None
+        kept: Map.new(), cells: [], times: []
+    })
+}
+
+/// Whether an axis is linear or of names, from end to end of the data.
+priv fn is_whole_axis(axis: Axis) -> bool { axis.kind is .None && axis.domain is .None && axis.secondary_unit is .None }
+
+/// Takes the next piece of the file. An empty one ends it.
+pub fn Reducer.push(mut r: Reducer, piece: [u8]) -> ReduceStep {
+    if !r.started {
+        r.head.push_bytes(piece)
+        if piece.len() > 0 && !has_line(r.head) { return if r.head.len() > LONGEST_HEADER { .GiveUp } else { .More } }
+        let from = csv.bom_len(r.head)
+        let delimiter = delimiter_of(r.head[from..r.head.len()])
+        // Those files may have decimal commas. JSON, Parquet and Arrow have readers of their own.
+        if delimiter == ';' || is_parquet(r.head) || is_arrow(r.head) || first_marks(r.head).0 is '{' | '[' { return .GiveUp }
+        r.reader = csv.StreamReader.new(csv.Options { delimiter })
+        r.reader.feed(r.head[from..r.head.len()])
+        r.head = []
+        r.started = true
+    } else { r.reader.feed(piece) }
+    if piece.len() == 0 { r.reader.finish() }
+    let spans: Vec<csv.FieldSpan> = []
+    while true {
+        let step = try { r.reader.next_row(mut spans)? } catch {
+            csv.Error.UnclosedQuote { .. } | csv.Error.BareQuote { .. } | csv.Error.TrailingAfterQuote { .. } | csv.Error.FieldTooLarge { .. } | csv.Error.TooManyFields { .. } => return .GiveUp
+        }
+        if !(step is .Row { .. }) { break }
+        if !r.take(mut spans) { return .GiveUp }
+    }
+    if piece.len() > 0 { return .More }
+    if r.names.is_empty() { return .GiveUp }
+    if r.bins is .None && r.second { return .Done }
+    if r.second { return if r.row == r.rows { .Done } else { .GiveUp } }
+    if !r.finish_first() { return .GiveUp }
+    r.second = true
+    r.started = false
+    r.header_read = false
+    r.rows = r.row
+    r.row = 0
+    .Again
+}
+
+/// The rows that are left, in the order of the file, each with how many it stands for.
+pub fn Reducer.table(r: Reducer) -> Table {
+    let t = Table.new([n.clone() for n in r.names])
+    let hue = if r.color is .None { r.names.len() } else { r.colors.at }
+    for (place, color) in r.cells {
+        for i in 0..r.names.len() { t.push(if i == r.places.at { place } else if i == hue { color } else { "" }) }
+    }
+    t.times = r.times.clone()
+    t
+}
+
+/// Whether there is a line end outside quotes, as [[delimiter_of]] looks for.
+priv fn has_line(data: [u8]) -> bool {
+    let quoted = false
+    for b in data {
+        if b == '"' { quoted = !quoted }
+        if b == '\n' && !quoted { return true }
+    }
+    false
+}
+
+/// Chooses the bins once the whole column is known.
+priv fn Reducer.finish_first(mut r: Reducer) -> bool {
+    if r.known == 0 { return false }
+    // With fewer rows, the number of bins depends on the quartiles.
+    if r.layer.bins is .None && r.layer.bin_width is .None && r.known < ALWAYS_MOST_BINS { return false }
+    let telling: Vec<f64> = [r.lowest.value, r.highest.value]
+    if r.broken.row is .Some(_) { telling.push(r.broken.value) }
+    let c = Column { name: "", meaning: .Number, guessed: true, unit: "", values: [], levels: [], missing: 0, unreadable: 0, strays: [], written: [], first: [], format: .None }
+    r.bins = .Some(try { choose_bins(telling, r.layer, c, .Linear, "", r.known)? } catch { Problems { .. } => return false })
+    true
+}
+
+/// Takes the header or a row. False when the file has to be read whole, also for its mistakes, which the usual way
+/// reports.
+priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
+    if !r.header_read {
+        r.header_read = true
+        return !r.names.is_empty() || r.take_header(spans)
+    }
+    if is_blank(mut spans, r.names.len()) { return true }
+    if spans.len() != r.names.len() { return false }
+    let data = r.reader.buffer()
+    let place = plain_cell(data, spans[r.places.at]) ?? return false
+    let row = r.row
+    r.row += 1
+    if !r.second { return is_missing(place) || r.measure(place, row) }
+    let slot: u64 = 0
+    let own = false
+    if !is_missing(place) {
+        if r.bins is .Some(bins) {
+            let x = read_number(place)
+            // Only a file that changed since the first pass has others.
+            if !(x >= r.lowest.value && x <= r.highest.value) { return false }
+            slot = bin_at(bins, x) + 1
+            own = for t in [r.lowest.row, r.highest.row, r.broken.row, r.padded.row] { if t == .Some(row) { break true } } else { false }
+        } else { slot = r.places.slot(place) ?? return false }
+    }
+    let color: [u8] = b""
+    let hue: u64 = 0
+    if r.color is .Some(_) {
+        color = plain_cell(data, spans[r.colors.at]) ?? return false
+        if !is_missing(color) { hue = r.colors.slot(color) ?? return false }
+    }
+    let key = hue << 32 | slot
+    if !own {
+        if r.kept.lookup(key) is .Some(at) { r.times[at] += 1; return true }
+        r.kept.insert(key, r.times.len())
+    }
+    r.cells.push((std.text.from_utf8_lossy(place), std.text.from_utf8_lossy(color)))
+    r.times.push(1)
+    r.times.len() <= MOST_KEPT
+}
+
+priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
+    let data = r.reader.buffer()
+    for s in spans {
+        let name = std.text.from_utf8_lossy(plain_cell(data, s) ?? return false).trim().clone()
+        if name.contains("\u{FFFD}") { return false }
+        r.names.push(name)
+    }
+    try { check_names(r.names)? } catch { Problem { .. } => return false }
+    r.places.at = r.names.find_index({ n => n == r.place }) ?? return false
+    if r.color is .Some(name) {
+        let at = r.names.find_index({ n => n == name }) ?? return false
+        // The color of numbers in a bin is a mistake that needs all of them.
+        if at == r.places.at && r.layer.stat is .Some(.Bin) { return false }
+        r.colors.at = at
+    }
+    true
+}
+
+/// What the first pass learns from a number. False for anything else.
+priv fn Reducer.measure(mut r: Reducer, cell: [u8], row: u64) -> bool {
+    let x = read_number(cell)
+    if x.is_nan() { return false }
+    r.known += 1
+    if r.lowest.row is .None || x < r.lowest.value { r.lowest = Telling { row: .Some(row), value: x } }
+    if r.highest.row is .None || x > r.highest.value { r.highest = Telling { row: .Some(row), value: x } }
+    if r.broken.row is .None && x != x.floor() { r.broken = Telling { row: .Some(row), value: x } }
+    if r.padded.row is .None && is_padded(cell) { r.padded = Telling { row: .Some(row), value: x } }
+    true
+}
+
+/// The number of a name from 1, or nothing when the names are too many or of more than one kind. Among those, how
+/// many there are of each decides what the column is.
+priv fn Kept.slot(mut k: Kept, cell: [u8]) -> Option<u64> {
+    let text = try { cell.to_str()? } catch { std.Malformed { .. } => return .None }
+    if k.seen.lookup(text) is .Some(at) { return .Some(at) }
+    // It looks like a letter that was lost, which other columns may have too.
+    if text.contains("\u{FFFD}") { return .None }
+    let kind = cell_kind(cell)?
+    if k.kind is .Some(other) && other != kind { return .None }
+    k.kind = .Some(kind)
+    let next = k.seen.len() + 1
+    if next > MOST_KEPT { return .None }
+    k.seen.insert(text.clone(), next)
+    .Some(next)
+}
+
+/// What a cell is, in the order in which [[guess_meaning]] asks. Nothing for dates that [[Table.tidy]] would write
+/// differently and for numbers with a unit.
+priv fn cell_kind(cell: [u8]) -> Option<CellKind> {
+    if !read_number(cell).is_nan() { return .Some(.Number) }
+    if split_date(cell) is .Some(_) { return .None }
+    if !read_time(cell).is_nan() { return .Some(.Time) }
+    if !read_clock(cell).is_nan() { return .Some(.Clock) }
+    if !read_named(cell, MONTH_NAMES.to_vec()).is_nan() { return .Some(.Month) }
+    if !read_named(cell, WEEKDAY_NAMES.to_vec()).is_nan() { return .Some(.Weekday) }
+    if quantity(std.text.from_utf8_lossy(cell), false) is .Some(_) { .None } else { .Some(.Name) }
+}
+
+/// A cell without outer spaces, as [[Table.raw]] has it. Nothing for one with doubled quotes.
+priv fn plain_cell(data: [u8], span: csv.FieldSpan) -> Option<[u8]> {
+    if span.quoting is .Escaped { return .None }
+    let (from, to) = (span.start, span.end)
+    while from < to && data[from] <= ' ' { from += 1 }
+    while to > from && data[to - 1] <= ' ' { to -= 1 }
+    .Some(data[from..to])
+}

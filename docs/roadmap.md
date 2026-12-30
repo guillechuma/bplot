@@ -18,8 +18,8 @@ A figure that takes too long moves to the next version.
 
 - [x] **1. Pipes.** `bplot draw - --x a` plots data from standard input. More than 4 GB there says so. No false
   `all_zero` warning for the `0 AS zero` column that the guide recommends.
-- [ ] **2. Streaming.** Histograms and counted bars from CSV and TSV first. Then sums and means, straight trends, and
-  tiles and hexbins that count or average. Then facets, `domain`, log scales, dates and `fields`.
+- [ ] **2. Streaming.** Histograms and counted bars from CSV and TSV work. Next are sums and means, straight trends, and
+  tiles and hexbins that count or average. Then facets, `domain`, log scales, dates, `fields` and figures.
 - [ ] **3. Less memory for the rest.** Medians, boxes, densities, points and lines need every value. Keep only the
   columns that a plot uses, as numbers, instead of the file and the place of every cell. Then gzip, and Parquet by row
   group if that isn't enough for it.
@@ -33,8 +33,8 @@ A figure that takes too long moves to the next version.
 
 ### How streaming works
 
-A reducer in `lib/` gets a file twice, in pieces. The first pass finds what a whole column decides: its type, its ends,
-whether it holds whole numbers, and how many rows it has. The second keeps one row for each bin or name, and how many rows
+A reducer in `lib/` gets a file in pieces. For numbers there are two passes. The first finds what a whole column decides:
+its type, its ends, whether it holds whole numbers, and how many rows it has. The other keeps one row for each bin or name, and how many rows
 it stands for. Binding, layout, legends, reports and renderers then work as they do now.
 
 - No new flag or spec key. A chart that can be reduced is, and any other takes the usual way.

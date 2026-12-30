@@ -51,7 +51,7 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
     let spec = asked.clone()
     let (labels, about_facts) = filled(asked, facts)?
     spec.labels = labels
-    let read = table.rows
+    let read = table.total()
     let read_as = table.notes.clone()
     // Special geometries reuse the channels and scale planning of a primitive.
     for i in 0..spec.layers.len() {
@@ -86,11 +86,12 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
         }
     }
     let b = bind(mut spec, table, shared)?
+    b.times = table.times.clone()
     for i in 0..spec.layers.len() {
         if spec.layers[i].geom != asked.layers[i].geom { b.layers[i].special = .Some(asked.layers[i].geom) }
     }
     check_constants(spec, b)?
-    let usable: Vec<UsableRows> = [usable_rows(b, i, spec.layers[i], read) for i in 0..spec.layers.len()]
+    let usable: Vec<UsableRows> = [usable_rows(b, i, spec.layers[i], table.rows) for i in 0..spec.layers.len()]
     for i in 0..usable.len() {
         if spec.layers[i].missing is .Some(.Gap) && !(spec.layers[i].geom is .Line && spec.layers[i].stat is .Some(.Identity)) {
             fail one(Problem { code: "not_for_geom", at: "layers[$i].missing", message: "gap requires an identity line" })
@@ -277,7 +278,7 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
         let at: u64 = 0
         while at < out.len() && (out[at].why != why || out[at].column != column) { at += 1 }
         if at == out.len() { out.push(Dropped { count: 0, why: why.clone(), column: column.clone() }) }
-        out[at].count += 1
+        out[at].count += b.times_of(row)
     }
     UsableRows { drawn: move drawn, dropped: move out }
 }
@@ -911,7 +912,9 @@ priv fn axis_report(channel: str, spec: Spec, b: Bound, panels: Vec<Scale>, is_x
 
 /// A row counts as drawn when any layer shows it.
 priv fn count_rows(usable: Vec<UsableRows>, read: u64) -> Rows {
-    let seen = Vec.filled<bool>(read, false)
+    let most: u64 = 0
+    for u in usable { for r in u.drawn { most = std.num.max(most, r + 1) } }
+    let seen = Vec.filled<bool>(most, false)
     let data: Vec<u64> = [i for i in 0..usable.len() if usable[i].drawn.len() + usable[i].dropped.len() > 0]
     // Rows that only leave a gap in a line are listed as dropped.
     for i in data { for r in usable[i].drawn { seen[r] = true } }

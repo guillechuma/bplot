@@ -20,6 +20,7 @@ MOST_TIME = 1.2
 MOST_MEMORY = 1.1
 
 ROWS = 200_000
+LARGE_ROWS = 800_000
 
 
 def write_data(folder):
@@ -30,6 +31,11 @@ def write_data(folder):
     with (folder / "long.csv").open("w") as out:
         out.write("x,y,name\n")
         for i in range(ROWS):
+            out.write(f"{i * 7919 % 10007 / 10},{i * 104729 % 9973 / 7:.3f},group {i % 7}\n")
+    # Large enough to be read in pieces.
+    with (folder / "large.csv").open("w") as out:
+        out.write("x,y,name\n")
+        for i in range(LARGE_ROWS):
             out.write(f"{i * 7919 % 10007 / 10},{i * 104729 % 9973 / 7:.3f},group {i % 7}\n")
 
 
@@ -42,6 +48,7 @@ def cases(folder):
         ("tiles", ["draw", long, "--x", "x", "--y", "y", "--geom", "tile", "-o", picture], ROWS),
         ("boxes", ["draw", long, "--x", "name", "--y", "y", "--geom", "box", "-o", picture], ROWS),
         ("query", ["draw", long, "--query", "SELECT name, y FROM data WHERE x >= 0", "--x", "name", "--y", "y", "--geom", "bar", "--stat", "mean", "-o", picture], ROWS),
+        ("large histogram", ["draw", str(folder / "large.csv"), "--x", "x", "--geom", "histogram", "-o", picture], LARGE_ROWS),
         ("suggest", ["suggest", wide, "--x", "x", "--y", "y"], ROWS // 4),
     ]
 
@@ -82,7 +89,7 @@ def main():
             slower = time > MOST_TIME and min(new)[0] > min(old)[0] * MOST_TIME
             if slower or memory > MOST_MEMORY:
                 worse.append(name)
-            print(f"{'WORSE' if name in worse else 'ok':5} {name:13} {old_time * 1000:6.0f} -> {new_time * 1000:6.0f} ms ({time:.2f}x), "
+            print(f"{'WORSE' if name in worse else 'ok':5} {name:15} {old_time * 1000:6.0f} -> {new_time * 1000:6.0f} ms ({time:.2f}x), "
                   f"new runs {min(new)[0] * 1000:.0f} to {max(new)[0] * 1000:.0f} ms, {old_memory:5.0f} -> {new_memory:5.0f} MiB ({memory:.2f}x)", flush=True)
     if worse:
         sys.exit(f"slower or bigger than before: {', '.join(worse)}")

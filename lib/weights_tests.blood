@@ -16,7 +16,7 @@ test "a median with equal weights is the plain median, whatever the weight" (see
     let n = random.pick(60) + 1
     let weight = [0.1f64, 0.3, 0.7, 1.0, 1.0e-9, 3.3e7][random.pick(6)]
     let values: Vec<f64> = [random.pick(1000).to_f64() for _ in 0..n]
-    assert weighted_summary(.Median, values, Vec.filled<f64>(n, weight)) == summary(.Median, values.clone())
+    assert weighted_summary(.Median, values, Vec.filled<f64>(n, weight)) == summary(.Median, values.clone(), n)
 }
 
 test "a small difference in weight still decides a median" {
