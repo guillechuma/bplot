@@ -19,6 +19,7 @@ flags work with x and with `show`. In a spec, put units on the column in `fields
 
 - `unit` describes bare input numbers. With no declaration, bplot looks for a
   case-sensitive suffix like `_mL`, `_kWh`, `_mg_L`, `_km_h` or `temp_C`.
+  Names like `visits_per_day`, `group_B` or `energy_J` get none, so declare it if they have one.
   It also reads separated values such as `250 ms` and `0.5 s` in one column.
   Without a header unit, the first recognized reading sets the source.
   Declare a source for compact readings like `250ms`.

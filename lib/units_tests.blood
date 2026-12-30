@@ -94,3 +94,21 @@ test "secondary scales convert primary ticks without changing observations" {
     let why = try { let _ = plot_of(spec.replace("°F", "m"), rows)?; "" } catch { Problems { list } => list[0].code.clone() }
     assert why == "incompatible_units"
 }
+
+test "words before a unit aren't part of it, and names that only look like units have none" {
+    for (name, symbol, title) in [
+        ("height_in_m", "m", "Height (m)"), ("time_in_s", "s", "Time (s)"), ("length_in", "in", "Length (in)")
+        ("depth_min_m", "m", "Depth min (m)"), ("pace_min_km", "min/km", "Pace (min/km)")
+        ("visits_per_day", "", "Visits per day"), ("speed_m_per_s", "", "Speed m per s"), ("birth_day", "", "Birth day")
+        ("group_B", "", "Group b"), ("vitamin_K", "", "Vitamin k"), ("temp_K", "K", "Temp (K)")
+    ] {
+        assert unit_in_name(name) == symbol
+        assert title_for(name, symbol) == title
+    }
+    assert title_for("energy_J", "J") == "Energy (J)"
+}
+
+test "layers with units after `in` share an axis" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"run","y":"height_in_m"},"layers":[{"geom":"point"},{"geom":"line","aes":{"y":"width_cm"}}]}"#, "run,height_in_m,width_cm\n1,1.5,90\n2,1.7,95\n")?
+    assert p.report.scales[1].unit == "m"
+}

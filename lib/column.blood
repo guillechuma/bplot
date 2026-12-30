@@ -368,21 +368,31 @@ priv fn is_padded(cell: [u8]) -> bool {
     true
 }
 
-/// Keep case-sensitive symbols intact before splitting camel case.
+/// Names that end like this are seldom measured in it: `group_B`, `plan_J`, `birth_day`. A wrong unit is worse than
+/// none, which `fields` can add.
+priv const DOUBTFUL: [str; 4] = ["B", "J", "W", "day"]
+
+/// The unit a name ends with, or `""`. Keep case-sensitive symbols intact before splitting camel case.
 priv fn unit_in_name(name: str) -> str {
     let parts = name.replace("-", "_").replace(".", "_").replace(" ", "_").split("_")
     let n = parts.len()
     if n < 2 { return "" }
     let last = parts[n - 1].clone()
-    if n > 2 {
+    let before = std.text.ascii_lower_str(parts[n - 2])
+    // `visits_per_day` isn't in days, and what it counts isn't a unit.
+    if before == "per" { return "" }
+    // In `height_in_m` and `depth_min_m` these are words. Only a pace is in minutes per distance.
+    let is_word = before == "in" || (before == "min" && !std.text.ascii_lower_str(name).contains("pace"))
+    if n > 2 && !is_word {
         let money = currency_code(parts[n - 2])
         let rate = "${if money == "" { parts[n - 2].clone() } else { money.clone() }}/$last"
         if parse_unit(rate) is .Some(_) { return rate }
     }
-    if last == "C" || last == "F" || last == "c" || last == "f" {
-        for w in parts { if std.text.ascii_lower_str(w).starts_with("temp") { return if last == "C" || last == "c" { "°C" } else { "°F" } } }
+    if last is "C" | "F" | "c" | "f" | "K" {
+        for w in parts { if std.text.ascii_lower_str(w).starts_with("temp") { return if last == "K" { "K" } else if last is "C" | "c" { "°C" } else { "°F" } } }
         return ""
     }
+    if DOUBTFUL.to_vec().contains(last) { return "" }
     if parse_unit(last) is .Some(_) { last } else { "" }
 }
 
@@ -410,6 +420,8 @@ pub fn title_for(name: str, unit: str) -> str {
     let cut = if suffix == "" { 0 } else if suffix.starts_with("°") && !name.ends_with(suffix) { 1 } else { suffix.len() }
     let words = name_words(name[0..name.len() - cut])
     if cut == 0 && words.len() > 1 && std.text.ascii_lower_str(words[words.len() - 1]) == std.text.ascii_lower_str(unit.replace("°", "")) { words.truncate(words.len() - 1) }
+    // `height_in_m` is `Height (m)`.
+    if cut > 0 && words.len() > 1 && std.text.ascii_lower_str(words[words.len() - 1]) == "in" { words.truncate(words.len() - 1) }
     for i in 0..words.len() {
         let bytes: [u8] = words[i]
         let acronym = bytes.len() > 1 && std.text.is_ascii_upper(bytes[1])
