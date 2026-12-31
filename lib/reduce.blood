@@ -45,8 +45,51 @@ priv struct Numbers {
     code: str = ""
 }
 
+/// The columns of a `facet`: one for `wrap`, and up to two for `rows` and `cols`.
+struct Panels { columns: Vec<Kept> = [], texts: Vec<Vec<str>> = [] }
+
+/// More ways to write the names of panels than this are given up, because a plot can have [[MOST_PANELS]].
+priv const MOST_PANEL_NAMES: u64 = 63
+
+/// The number of a row's panel, or of the kind of panel it misses. It has a digit up to [[MOST_PANEL_NAMES]] for each
+/// column, 0 for a missing name.
+fn Panels.read(mut p: Panels, data: [u8], spans: [csv.FieldSpan]) -> Option<u64> {
+    let out: u64 = 0
+    for i in 0..p.columns.len() {
+        let cell = plain_cell(data, spans[p.columns[i].at])?
+        let slot: u64 = if is_missing(cell) { 0 } else { p.columns[i].slot(cell)? }
+        if slot > MOST_PANEL_NAMES { return .None }
+        if slot > p.texts[i].len() { p.texts[i].push(std.text.from_utf8_lossy(cell)) }
+        out = out * (MOST_PANEL_NAMES + 1) + slot
+    }
+    .Some(out)
+}
+
+/// Which name of column `i` a panel has, from 1, or 0 for none.
+priv fn Panels.name_of(p: Panels, panel: u64, i: u64) -> u64 { if i + 1 == p.columns.len() { panel % (MOST_PANEL_NAMES + 1) } else { panel / (MOST_PANEL_NAMES + 1) } }
+
+/// Whether a row with this number has a panel, so that it is drawn.
+fn Panels.has(p: Panels, panel: u64) -> bool { for i in 0..p.columns.len() { if p.name_of(panel, i) == 0 { break false } } else { true } }
+
+/// What is in column `at` of the file for a panel, if it is one of these.
+fn Panels.text(p: Panels, panel: u64, at: u64) -> str {
+    for i in 0..p.columns.len() {
+        if p.columns[i].at != at { continue }
+        let name = p.name_of(panel, i)
+        return if name == 0 { "" } else { p.texts[i][name - 1].clone() }
+    }
+    ""
+}
+
+/// How many panels there can be.
+fn Panels.most(p: Panels) -> u64 {
+    let out: u64 = 1
+    for t in p.texts { out *= std.num.max(t.len(), 1) }
+    out
+}
+
 /// A row that is left, for all rows of one mark.
-priv struct Left { slot: u64, place: str, color: str, number: str, tally: Tally }
+priv struct Left { panel: u64, slot: u64, place: str, color: str, number: str, tally: Tally }
 
 pub struct Reducer {
     priv spec: Spec
@@ -75,10 +118,11 @@ pub struct Reducer {
     priv row: u64
     priv rows: u64
     priv bins: Option<Bins>
-    /// Where the row for a place and color is.
+    /// Where the row for a panel, place and color is.
     priv kept: Map<u64, u64>
     priv left: Vec<Left>
-    /// The tally of each place in all colors, by its number in `places`. Only used when names are sorted by it.
+    priv panels: Panels
+    /// The tally of each place in all colors and panels, by its number in `places`. Only used when names are sorted by it.
     priv wholes: Vec<Tally>
     priv sorts: bool
     /// Tiles and hexagons only use this, the reader and the names.
@@ -94,7 +138,7 @@ priv const LONGEST_HEADER: u64 = 1 << 20
 
 /// A reducer for a histogram, a straight trend, or a layer of counts, sums or means, also in tiles. Nothing for a plot that needs its rows.
 pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
-    if spec.layers.len() != 1 || spec.query != "" || !spec.facts.is_empty() || !spec.plots.is_empty() || spec.facet is .Some(_) || !spec.fields.is_empty() { return .None }
+    if spec.layers.len() != 1 || spec.query != "" || !spec.facts.is_empty() || !spec.plots.is_empty() || !spec.fields.is_empty() { return .None }
     let layer = spec.layers[0]
     if layer.aes is .Some(_) || layer.weight is .Some(_) || layer.missing is .Some(_) || layer.paired_by is .Some(_) { return .None }
     if !is_whole_axis(spec.scales.x) || !is_whole_axis(spec.scales.y) { return .None }
@@ -122,7 +166,7 @@ pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
         reader: csv.StreamReader.new(csv.Options {}), started: false, names: [], header_read: false
         places: Kept { at: 0, kind: .None, seen: Map.new() }, colors: Kept { at: 0, kind: .None, seen: Map.new() }
         measured: .None, numbers: Numbers {}, across: Numbers {}, points: [], lines: [], row: 0, rows: 0, bins: .None, kept: Map.new(), left: [], wholes: [Tally {}]
-        sorts: sides == 2 && hued && sorted, tiled, tiles: Tiles {}
+        panels: Panels {}, sorts: sides == 2 && (hued || spec.facet is .Some(_)) && sorted, tiled, tiles: Tiles {}
     })
 }
 
@@ -194,7 +238,7 @@ pub fn Reducer.table(r: Reducer) -> Table {
 priv fn Reducer.put(r: Reducer, mut t: Table, l: Left, place: str, number: str, tally: Tally, move points: Points) {
     let hue = if r.spec.aes.color is .None { r.names.len() } else { r.colors.at }
     let numbers = if r.stat is .Bin { r.places.at } else { r.measured ?? r.names.len() }
-    for i in 0..r.names.len() { t.push(if i == numbers { number } else if i == r.places.at { place } else if i == hue { l.color } else { "" }) }
+    for i in 0..r.names.len() { t.push(if i == numbers { number } else if i == r.places.at { place } else if i == hue { l.color } else { r.panels.text(l.panel, i) }) }
     t.tallies.push(tally)
     if r.sorts { t.wholes.push(r.wholes[l.slot]) }
     if r.stat is .Linear { t.points.push(points) }
@@ -246,6 +290,10 @@ priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
     let row = r.row
     r.row += 1
     if !r.keeping && !(r.stat is .Bin) { return r.find_measured(data, spans) }
+    let panel = r.panels.read(data, spans) ?? return false
+    let has_panel = r.panels.has(panel)
+    // Its number wouldn't count for the bins, but for what the column is.
+    if r.stat is .Bin && !has_panel { return false }
     let place = plain_cell(data, spans[r.places.at]) ?? return false
     if !r.keeping { return is_missing(place) || r.numbers.take(place, row, .None) }
     let slot: u64 = 0
@@ -272,7 +320,7 @@ priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
     if r.measured is .Some(c) { number = plain_cell(data, spans[c]) ?? return false }
     // Rows without a number aren't drawn, so they have a row of their own.
     let none = is_missing(number)
-    let key = (hue << 32 | slot) << 1 | if none { 1 } else { 0 }
+    let key = (panel << 50 | hue << 32 | slot) << 1 | if none { 1 } else { 0 }
     let at = r.kept.lookup(key) ?? r.left.len()
     if !r.lines.is_empty() {
         if at == r.left.len() { return false }
@@ -283,7 +331,7 @@ priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
         if at == MOST_KEPT { return false }
         if r.stat is .Linear { r.points.push(Points {}) }
         r.kept.insert(key, at)
-        r.left.push(Left { slot, place: std.text.from_utf8_lossy(place), color: std.text.from_utf8_lossy(color), number: std.text.from_utf8_lossy(number), tally: Tally {} })
+        r.left.push(Left { panel, slot, place: std.text.from_utf8_lossy(place), color: std.text.from_utf8_lossy(color), number: std.text.from_utf8_lossy(number), tally: Tally {} })
     }
     if r.stat is .Linear {
         if slot == 1 && !r.across.take(place, row, .Some(at)) { return false }
@@ -293,7 +341,7 @@ priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
         if !r.numbers.take(number, row, .Some(at)) { return false }
         let x = read_number(number)
         r.left[at].tally.add(x)
-        if r.sorts { r.wholes[slot].add(x) }
+        if r.sorts && has_panel { r.wholes[slot].add(x) }
     } else {
         r.left[at].tally.rows += 1
         if r.stat is .Bin { r.numbers.place(row, at) }
@@ -309,10 +357,19 @@ priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
         r.names.push(name)
     }
     try { check_names(r.names)? } catch { Problem { .. } => return false }
+    if r.spec.facet is .Some(facet) {
+        for name in [facet.wrap.clone(), facet.rows.clone(), facet.cols.clone()] {
+            if name is .None { continue }
+            r.panels.columns.push(Kept { at: r.find(name ?? "") ?? return false, kind: .None, seen: Map.new() })
+            r.panels.texts.push([])
+        }
+    }
     if r.tiled {
+        r.tiles.panels = r.panels.clone()
         r.tiles.x.at = r.find(r.spec.aes.x ?? "") ?? return false
         r.tiles.y.at = r.find(r.spec.aes.y ?? "") ?? return false
         if r.spec.aes.color is .Some(name) { r.tiles.z = .Some(r.find(name) ?? return false) }
+        for c in r.panels.columns { if c.at == r.tiles.x.at || c.at == r.tiles.y.at || r.tiles.z == .Some(c.at) { return false } }
         return r.tiles.x.at != r.tiles.y.at && r.tiles.z != .Some(r.tiles.x.at) && r.tiles.z != .Some(r.tiles.y.at)
     }
     r.places.at = r.find(r.spec.aes.x ?? r.spec.aes.y ?? "") ?? return false
@@ -326,8 +383,11 @@ priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
         if up == r.places.at || (r.spec.aes.color is .Some(_) && r.colors.at == up) { return false }
         r.measured = .Some(up)
     }
-    true
+    !(r.stat is .Bin | .Linear && r.splits_by(r.places.at)) && !(r.stat is .Linear && r.splits_by(r.measured ?? 0))
 }
+
+/// Whether a column splits the plot into panels. Its numbers can't be drawn too, because panels have names.
+priv fn Reducer.splits_by(r: Reducer, at: u64) -> bool { for c in r.panels.columns { if c.at == at { break true } } else { false } }
 
 priv fn Reducer.find(r: Reducer, name: str) -> Option<u64> { r.names.find_index({ n => n == name }) }
 
@@ -337,7 +397,7 @@ priv fn Reducer.find_measured(mut r: Reducer, data: [u8], spans: Vec<csv.FieldSp
     let (across, up) = (plain_cell(data, spans[x]) ?? return false, plain_cell(data, spans[y]) ?? return false)
     if is_missing(across) || is_missing(up) { return true }
     let of = if !read_number(up).is_nan() { y } else if !read_number(across).is_nan() { x } else { return false }
-    if x == y || (r.spec.aes.color is .Some(_) && r.colors.at == of) { return false }
+    if x == y || r.splits_by(of) || (r.spec.aes.color is .Some(_) && r.colors.at == of) { return false }
     r.measured = .Some(of)
     r.places.at = if of == x { y } else { x }
     true
@@ -359,8 +419,8 @@ priv fn Reducer.is_sure(r: Reducer) -> bool {
     let seen: Map<(u64, u64), bool> = Map.new()
     for row in 0..table.rows {
         let at = b.columns[place].values[row]
-        if b.columns[of].values[row].is_nan() || at.is_nan() || table.tallies[row].rows == 0 { continue }
-        let mark = (if line { 0 } else { place_key(at) }, split_of(b, u, row))
+        if b.columns[of].values[row].is_nan() || at.is_nan() || table.tallies[row].rows == 0 || b.grid.of(row) == b.grid.count { continue }
+        let mark = (if line { 0 } else { place_key(at) }, split_of(b, u, row) * b.grid.count + b.grid.of(row))
         if seen.contains(mark) { return false }
         seen.insert(mark, true)
     }

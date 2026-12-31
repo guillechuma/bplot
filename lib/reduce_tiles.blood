@@ -8,9 +8,9 @@ namespace bplot
 /// Numbers that are written in more ways than this are cut into bins.
 priv const MOST_WRITTEN: u64 = 1000
 
-/// The cells of a row on both axes, and its number to add up. A missing one is NaN.
+/// The cells of a row on both axes, its number to add up, which is NaN if it is missing, and its panel.
 @derive(Copy)
-priv struct Witness { x: Read = Read {}, y: Read = Read {}, z: f64 = std.f64.NAN }
+priv struct Witness { x: Read = Read {}, y: Read = Read {}, z: f64 = std.f64.NAN, panel: u64 = 0, drawn: bool = false }
 
 /// A cell on an axis. `slot` is which of its [[Lane]]'s texts it is, from 1, or 0 for a missing cell. The number of a name
 /// is NaN.
@@ -89,10 +89,10 @@ priv fn Lane.read(mut l: Lane, cell: [u8]) -> Option<Read> {
 }
 
 /// Remembers a cell, and its row if that may be needed.
-priv fn Lane.learn(mut l: Lane, cell: Read, spot: Witness, drawn: bool) {
+priv fn Lane.learn(mut l: Lane, cell: Read, spot: Witness) {
     if cell.slot == 0 { return }
-    if l.is_numbers() { if drawn { l.drawn.take(cell.x, spot) } else { l.others.take(cell.x, spot) } }
-    if !drawn { return }
+    if l.is_numbers() { if spot.drawn { l.drawn.take(cell.x, spot) } else { l.others.take(cell.x, spot) } }
+    if !spot.drawn { return }
     if l.few {
         if l.met[cell.slot - 1] { return }
         l.met[cell.slot - 1] = true
@@ -134,11 +134,12 @@ priv fn Lane.has_steps(l: Lane) -> bool { l.kept.kind is .Some(.Number) | .Some(
 priv fn Lane.text(l: Lane, cell: Read) -> str { if cell.slot == 0 { "" } else if l.few { l.texts[cell.slot - 1].clone() } else { "${cell.x}" } }
 
 /// A row that is left, for all rows of one tile, or of one kind that isn't drawn. Its steps count from 1.
-priv struct Tiled { across: u64, up: u64, drawn: bool, x: str, y: str, z: str, tally: Tally }
+priv struct Tiled { panel: u64, across: u64, up: u64, drawn: bool, x: str, y: str, z: str, tally: Tally }
 
 struct Tiles {
     x: Lane = Lane {}
     y: Lane = Lane {}
+    panels: Panels = Panels {}
     /// The column that a sum or mean is of.
     z: Option<u64> = .None
     measured: Edges = Edges {}
@@ -170,7 +171,8 @@ fn Tiles.take(mut t: Tiles, data: [u8], spans: [csv.FieldSpan]) -> bool {
             if z.is_nan() || is_padded(cell) { return false }
         }
     }
-    let drawn = sx > 0 && sy > 0 && (t.z is .None || !z.is_nan())
+    let panel = t.panels.read(data, spans) ?? return false
+    let drawn = t.panels.has(panel) && sx > 0 && sy > 0 && (t.z is .None || !z.is_nan())
     t.rows += 1
     if drawn && t.again {
         if t.hexagons is .Some(h) {
@@ -183,16 +185,20 @@ fn Tiles.take(mut t: Tiles, data: [u8], spans: [csv.FieldSpan]) -> bool {
             sx = t.x.step(x) ?? return false
             sy = t.y.step(y) ?? return false
         }
-    } else if !t.again {
-        let spot = Witness { x, y, z }
+    } else if t.again {
+        // Numbers in rows that aren't drawn have told what they decide, unless some are codes. Their pairs could be too many.
+        if (t.hexagons is .Some(_) || t.x.bins is .Some(_)) && !t.x.padded { sx = std.num.min(sx, 1) }
+        if (t.hexagons is .Some(_) || t.y.bins is .Some(_)) && !t.y.padded { sy = std.num.min(sy, 1) }
+    } else {
+        let spot = Witness { x, y, z, panel, drawn }
         if drawn { t.known += 1 }
-        t.x.learn(x, spot, drawn)
-        t.y.learn(y, spot, drawn)
+        t.x.learn(x, spot)
+        t.y.learn(y, spot)
         if !z.is_nan() { t.measured.take(z, spot) }
         if t.keeping && !(t.x.few && t.y.few) { t.forget() }
         if !t.keeping { return true }
     }
-    let key = (sx << 32 | sy) << 1 | if t.z is .Some(_) && z.is_nan() { 1 } else { 0 }
+    let key = (panel << 50 | sx << 32 | sy) << 1 | if t.z is .Some(_) && z.is_nan() { 1 } else { 0 }
     let at = t.where.lookup(key) ?? t.left.len()
     if at == t.left.len() {
         if at == MOST_KEPT {
@@ -201,7 +207,7 @@ fn Tiles.take(mut t: Tiles, data: [u8], spans: [csv.FieldSpan]) -> bool {
             return true
         }
         t.where.insert(key, at)
-        t.left.push(Tiled { across: sx, up: sy, drawn, x: std.text.from_utf8_lossy(across), y: std.text.from_utf8_lossy(up), z: std.text.from_utf8_lossy(cell), tally: Tally {} })
+        t.left.push(Tiled { panel, across: sx, up: sy, drawn, x: std.text.from_utf8_lossy(across), y: std.text.from_utf8_lossy(up), z: std.text.from_utf8_lossy(cell), tally: Tally {} })
     }
     if z.is_nan() { t.left[at].tally.rows += 1 } else { t.left[at].tally.add(z) }
     true
@@ -235,7 +241,7 @@ fn Tiles.finish(mut t: Tiles, spec: Spec, names: [str]) -> ReduceStep {
 /// The rows that are left. Those that only tell what a column is follow, and stand for no rows of the file.
 fn Tiles.table(t: Tiles, names: [str]) -> Table {
     let out = Table.new(names.to_vec())
-    for l in t.left { t.put(mut out, l.x, l.y, l.z, l.tally) }
+    for l in t.left { t.put(mut out, l.panel, l.x, l.y, l.z, l.tally) }
     for s in t.spots() { t.put_spot(mut out, s) }
     out
 }
@@ -251,14 +257,12 @@ priv fn Tiles.spots(t: Tiles) -> Vec<Witness> {
     out
 }
 
-priv fn Tiles.draws(t: Tiles, s: Witness) -> bool { s.x.slot > 0 && s.y.slot > 0 && (t.z is .None || !s.z.is_nan()) }
-
-priv fn Tiles.put(t: Tiles, mut out: Table, x: str, y: str, z: str, tally: Tally) {
-    for i in 0..out.names.len() { out.push(if i == t.x.at { x } else if i == t.y.at { y } else if t.z == .Some(i) { z } else { "" }) }
+priv fn Tiles.put(t: Tiles, mut out: Table, panel: u64, x: str, y: str, z: str, tally: Tally) {
+    for i in 0..out.names.len() { out.push(if i == t.x.at { x } else if i == t.y.at { y } else if t.z == .Some(i) { z } else { t.panels.text(panel, i) }) }
     out.tallies.push(tally)
 }
 
-priv fn Tiles.put_spot(t: Tiles, mut out: Table, s: Witness) { t.put(mut out, t.x.text(s.x), t.y.text(s.y), if s.z.is_nan() { "" } else { "${s.z}" }, Tally {}) }
+priv fn Tiles.put_spot(t: Tiles, mut out: Table, s: Witness) { t.put(mut out, s.panel, t.x.text(s.x), t.y.text(s.y), if s.z.is_nan() { "" } else { "${s.z}" }, Tally {}) }
 
 /// Lets the plot choose its grid, from the rows that decide it.
 priv fn Tiles.choose(mut t: Tiles, spec: Spec, names: [str]) -> bool {
@@ -269,9 +273,9 @@ priv fn Tiles.choose(mut t: Tiles, spec: Spec, names: [str]) -> bool {
     let spots = t.spots()
     for s in spots { t.put_spot(mut table, s) }
     // One of them stands for all rows that are drawn, because the default bins depend on how many there are.
-    let drawn: Option<u64> = for k in 0..spots.len() { if t.draws(spots[k]) { break .Some(k) } } else { .None }
+    let drawn: Option<u64> = for k in 0..spots.len() { if spots[k].drawn { break .Some(k) } } else { .None }
     table.tallies[drawn ?? return false].rows = t.known
-    if t.rows > t.known { t.put(mut table, "", "", "", Tally { rows: t.rows - t.known }) }
+    if t.rows > t.known { t.put(mut table, 0, "", "", "", Tally { rows: t.rows - t.known }) }
     let r = try { ready(spec, table, [])? } catch { Problems { .. } => return false }
     if !t.reads_all(r.b, table, names, true) { return false }
     let u = r.b.layers[0]
@@ -279,7 +283,7 @@ priv fn Tiles.choose(mut t: Tiles, spec: Spec, names: [str]) -> bool {
     t.x.steps = Vec.filled<u64>(t.x.texts.len(), 0)
     t.y.steps = Vec.filled<u64>(t.y.texts.len(), 0)
     for k in 0..spots.len() {
-        if !t.draws(spots[k]) { continue }
+        if !spots[k].drawn { continue }
         if t.x.few { t.x.steps[spots[k].x.slot - 1] = across[k] + 1 }
         if t.y.few { t.y.steps[spots[k].y.slot - 1] = up[k] + 1 }
     }
@@ -290,13 +294,13 @@ priv fn Tiles.choose(mut t: Tiles, spec: Spec, names: [str]) -> bool {
         if !(t.x.is_numbers() && t.y.is_numbers()) { return false }
         let bins: u64 = if r.spec.layers[0].bins is .Some(n) { n } else { return false }
         t.hexagons = .Some(hexagons_of((t.x.drawn.lo, t.x.drawn.hi), (t.y.drawn.lo, t.y.drawn.hi), bins))
-        return bins * bins <= MOST_KEPT
+        return bins * bins * t.panels.most() <= MOST_KEPT
     }
     let (wide, high): (u64, u64) = (1, 1)
     for x in across { wide = std.num.max(wide, x + 1) }
     for y in up { high = std.num.max(high, y + 1) }
     // So many tiles may not fit in what is kept, and reading the file again would be for nothing.
-    wide * high <= MOST_KEPT
+    wide * high * t.panels.most() <= MOST_KEPT
 }
 
 /// The step of each of the first `count` rows along one axis, from 0. See [[tile_of]].
@@ -334,7 +338,7 @@ priv fn Tiles.fit(t: Tiles, spec: Spec, names: [str]) -> Option<bool> {
         for k in 0..t.left.len() { if t.left[k].drawn { xs.push((t.left[k].across, across[k])); ys.push((t.left[k].up, up[k])) } }
         if t.hexagons is .None {
             for k in 0..spots.len() {
-                if !t.draws(spots[k]) { continue }
+                if !spots[k].drawn { continue }
                 xs.push((t.x.step(spots[k].x)?, across[t.left.len() + k]))
                 ys.push((t.y.step(spots[k].y)?, up[t.left.len() + k]))
             }
@@ -344,9 +348,9 @@ priv fn Tiles.fit(t: Tiles, spec: Spec, names: [str]) -> Option<bool> {
     let seen: Map<u64, bool> = Map.new()
     for row in 0..t.left.len() {
         if !t.left[row].drawn { continue }
-        // Adding up the sums of two rows could round to something else.
+        // Adding up the sums of two rows could round to something else. Counts are whole.
         let tile = tile_of(r.b, u, row)
-        if seen.contains(tile) { return .Some(false) }
+        if t.z is .Some(_) && seen.contains(tile) { return .Some(false) }
         seen.insert(tile, true)
     }
     .Some(true)

@@ -262,6 +262,115 @@ test "a theme file doesn't keep tiles from being reduced" {
     assert done
 }
 
+/// The same plot as small multiples.
+priv fn paneled(spec: str, facet: str) -> str { "${spec[0..spec.len() - 1]},\"facet\":{$facet}}" }
+
+/// Rows of two numbers and three names. Some cells are missing, and with `bare` some names of panels too.
+priv fn panel_rows(bare: bool) -> str {
+    let out = "x,y,k,site,year\n"
+    for i in 0..500 {
+        let site = if bare && i % 23 == 4 { "" } else { ["Oslo", "Lima", "Quito"][i * i % 7 % 3].clone() }
+        out.push("${if i % 41 == 5 { "" } else { "${(i * 7919 % 1009).to_f64() / 8.0}" }},${if i % 29 == 3 { "" } else { "${i * 31 % 97}.5" }},${["b", "a", "", "c"][i / 3 % 4]},$site,${if bare && i % 37 == 1 { "NA" } else { "${2020 + i % 5 / 3}" }}\n")
+    }
+    out
+}
+
+test "small multiples are reduced for every chart" {
+    let xy = "\"x\":\"x\",\"y\":\"y\""
+    for facet in ["\"wrap\":\"site\"", "\"rows\":\"site\",\"cols\":\"year\"", "\"cols\":\"year\"", "\"wrap\":\"site\",\"columns\":1,\"scales\":\"free\"", "\"wrap\":\"k\""] {
+        for bare in [false, true] {
+            let data = std.bytes.of_str(panel_rows(bare))
+            for spec in [
+                bars("\"x\":\"k\""), bars("\"y\":\"k\",\"color\":\"site\""), one_each("bar", "sum", "\"x\":\"k\",\"y\":\"y\""), one_each("line", "mean", "\"x\":\"year\",\"y\":\"y\",\"color\":\"k\"")
+                trend(xy), trend("$xy,\"color\":\"k\""), tiles("tile", xy), tiles("tile", "\"x\":\"x\",\"y\":\"k\",\"color\":\"y\"", ",\"stat\":\"mean\""), tiles("hexbin", xy, ",\"bins\":6")
+            ] {
+                // A column on an axis of tiles can't be their panels too.
+                let own = facet.contains("\"k\"") && spec.contains("\"tile\"") && spec.contains("\"y\":\"k\"")
+                assert is_reduced(paneled(spec, facet), data, 300)? != own
+            }
+            // Bins are for the numbers that have a panel, and other rows would have to be told apart.
+            let missing = facet.contains("\"k\"") || bare
+            for spec in [histogram("\"bins\":7", "\"x\":\"x\""), histogram("\"bin_width\":9", "\"y\":\"y\",\"color\":\"k\"")] { assert is_reduced(paneled(spec, facet), data, 300)? != missing }
+        }
+    }
+}
+
+test "small multiples of tiles are reduced in two passes" {
+    let xy = "\"x\":\"x\",\"y\":\"y\""
+    let bare = "x,y,site\n"
+    for i in 0..3000 { bare.push("${(i * 7919 % 10007).to_f64() / 8.0},${i * 31 % 997},${if i % 9 == 0 { ["p", "q"][i % 2] } else { "" }}\n") }
+    for geom in ["tile", "hexbin"] {
+        for facet in ["\"wrap\":\"site\"", "\"rows\":\"site\",\"cols\":\"year\""] {
+            assert is_reduced(paneled(tiles(geom, xy, ",\"bins\":3"), facet), std.bytes.of_str(panel_rows(true)), 300, 3)?
+        }
+        // Rows without a panel need a row for each kind of missing cell, not one for each pair of numbers.
+        let t = reduced(Spec.parse(paneled(tiles(geom, xy, ",\"bins\":3"), "\"wrap\":\"site\""))?, std.bytes.of_str(bare), 999)
+        assert if t is .Some(table) { table.rows < 1000 } else { false }
+    }
+}
+
+test "a code in a row without a panel still makes the numbers of tiles names" {
+    // Too many numbers on the other axis need two passes. As numbers, this axis would have bins.
+    for code in ["007", "7"] {
+        let text = "x,y,site\n"
+        for i in 0..1500 { text.push(if i == 1490 { "$code,2,\n" } else { "${i * 7 % 300},$i,${["p", "q", ""][i % 3]}\n" }) }
+        let data = std.bytes.of_str(text)
+        for (x, y) in [("x", "y"), ("y", "x")] {
+            assert is_reduced(paneled(tiles("tile", "\"x\":\"$x\",\"y\":\"$y\""), "\"wrap\":\"site\""), data, 300)? == (code == "7")
+        }
+    }
+}
+
+test "a panel written in two ways only matters for sums" {
+    let text = "x,y,v,mon\n"
+    for i in 0..400 { text.push("${(i * 7919 % 1009).to_f64() / 8.0},${i * 31 % 97}.5,0.${i},${["Jan", "January", "Mar"][i / 2 % 3]}\n") }
+    let data = std.bytes.of_str(text)
+    for geom in ["tile", "hexbin"] {
+        assert is_reduced(paneled(tiles(geom, "\"x\":\"x\",\"y\":\"y\"", ",\"bins\":6"), "\"wrap\":\"mon\""), data, 300, 3)?
+        assert !is_reduced(paneled(tiles(geom, "\"x\":\"x\",\"y\":\"y\",\"color\":\"v\"", ",\"bins\":2,\"stat\":\"sum\""), "\"wrap\":\"mon\""), data, 300, 3)?
+    }
+}
+
+test "rows without a panel still say what a column and the panels are" {
+    // The only number that isn't whole has no panel, for a sum and for both axes of a trend.
+    let data = std.bytes.of_str("k,n,m,site\n${std.text.join("a,1,4,p a,2,1,p b,3,2,q a,1,5, a,2.5,7.5, b,4,3,q b,8,8,p a,6,1,q".split(" "), "\n")}\n")
+    for spec in [one_each("bar", "sum", "\"x\":\"k\",\"y\":\"n\""), trend("\"x\":\"n\",\"y\":\"m\"")] { assert is_reduced(paneled(spec, "\"wrap\":\"site\""), data, 9)? }
+    // `r` and 2022 are only in rows that miss the other one, and have empty panels.
+    let grid = std.bytes.of_str("k,site,year\na,p,2020\nb,q,2021\na,r,\nb,,2022\na,q,2020\n")
+    assert is_reduced(paneled(bars("\"x\":\"k\""), "\"rows\":\"site\",\"cols\":\"year\""), grid, 9)?
+    let mixed = "k,site\n"
+    for i in 0..60 { mixed.push("${["a", "b"][i % 2]},${if i % 20 == 7 { "x" } else { "${10 - i % 3}" }}\n") }
+    assert !is_reduced(paneled(bars("\"x\":\"k\""), "\"wrap\":\"site\""), std.bytes.of_str(mixed), 9)?
+}
+
+test "as many panels as a plot can have are reduced, with many colors" {
+    let (panels, colors) = ("k,site\n", "k,c,site\n")
+    for i in 0..180 { panels.push("${["a", "b"][i % 2]},s${i * 7 % 60}\n") }
+    for i in 0..1400 { colors.push("a,c${i / 2},${["p", "q"][i % 2]}\n") }
+    assert is_reduced(paneled(bars("\"x\":\"k\""), "\"wrap\":\"site\""), std.bytes.of_str(panels), 99)?
+    let spec = Spec.parse(paneled(bars("\"x\":\"k\",\"color\":\"c\""), "\"wrap\":\"site\""))?
+    let t = reduced(spec, std.bytes.of_str(colors), 999)
+    assert if t is .Some(table) { table.rows == 1400 } else { false }
+}
+
+test "names in small multiples are sorted by the rows that have a panel" {
+    // `b` has the largest sum, but most of it isn't in a panel. Adding up panels one by one rounds to another order.
+    let rows = "a,1,p a,1,q a,1e16,q a,0.2,q b,9e16, b,1,p c,0.2,q c,1,p c,1e16,p c,1,q d,1,q d,1e16,p d,0.2,p d,1,p"
+    let data = std.bytes.of_str("k,v,site\n${std.text.join(rows.split(" "), "\n")}\n")
+    for sort in ["ascending", "descending"] { for (geom, stat) in [("bar", "sum"), ("point", "mean")] {
+        assert is_reduced(paneled(one_each(geom, stat, "\"x\":\"k\",\"y\":\"v\"", ",\"scales\":{\"x\":{\"sort\":\"$sort\"}}"), "\"wrap\":\"site\""), data, 9)?
+        assert is_reduced(paneled(one_each(geom, stat, "\"x\":\"k\",\"y\":\"v\",\"color\":\"site\"", ",\"scales\":{\"x\":{\"sort\":\"$sort\"}}"), "\"cols\":\"site\""), data, 9)?
+    } }
+}
+
+test "small multiples that aren't sure to be the same are given up" {
+    let data = std.bytes.of_str(panel_rows(false))
+    // A column of numbers that is drawn and splits the plot, one that isn't there, and more panels than a plot can have.
+    for (spec, facet) in [(trend("\"x\":\"x\",\"y\":\"year\""), "\"wrap\":\"year\""), (histogram("\"bins\":3", "\"x\":\"year\""), "\"wrap\":\"year\""), (one_each("bar", "sum", "\"x\":\"k\",\"y\":\"year\""), "\"cols\":\"year\""), (bars("\"x\":\"k\""), "\"wrap\":\"nope\""), (bars("\"x\":\"k\""), "\"wrap\":\"x\"")] {
+        assert !is_reduced(paneled(spec, facet), data, 300)?
+    }
+}
+
 test "tiles on a log color scale are reduced" {
     // While the grid is chosen, tiles have a count of 0. Only a sum of 0 in the whole file is a mistake.
     let (xy, log) = ("\"x\":\"x\",\"y\":\"y\"", ",\"scales\":{\"color\":{\"type\":\"log\"}}")
@@ -375,7 +484,7 @@ test "files and plots that need every row are left to the usual way" {
     assert !is_reduced(r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"histogram"}]}"#, data, 50)?
     for spec in [
         r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"density"}]}"#, bars("\"x\":\"kind\",\"y\":\"v\"", ",\"stat\":\"median\""), bars("\"x\":\"kind\",\"y\":\"v\""), bars("\"x\":\"kind\"", ",\"weight\":\"v\"")
-        r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"}],"facet":{"wrap":"kind"}}"#, r#"{"data":"d","query":"SELECT * FROM data","aes":{"x":"kind"},"layers":[{"geom":"bar"}]}"#
+        r#"{"data":"d","query":"SELECT * FROM data","aes":{"x":"kind"},"layers":[{"geom":"bar"}]}"#
         r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"}],"fields":{"kind":{"type":"ordered","levels":["a","b"]}}}"#, r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar","aes":{"color":"v"}}]}"#
         scaled("\"x\":\"v\"", "\"x\":{\"domain\":[0,5]}"), scaled("\"x\":\"v\"", "\"y\":{\"domain\":[0,5]}"), scaled("\"x\":\"v\"", "\"x\":{\"type\":\"log\"}")
         r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"},{"geom":"bar"}]}"#
@@ -406,8 +515,9 @@ test "random files draw the same reduced and whole" (seed: u64, mut random: std.
     let names: Vec<str> = [["a", "b", "c"], ["10", "9", "010"], ["Mar", "Jan", "Feb"], ["x y", "\"z,1\"", " é "], ["2024-01-02", "2024-03-01", "2023-05-05"]][random.pick(5)].to_vec()
     let name = ["v", "year", "n", "share", "change", "temp_C", "id"][random.pick(7)].clone()
     let end = ["\n", "\r\n"][random.pick(2)].clone()
-    let text = "${if random.bool() { "\u{FEFF}" } else { "" }}$name,k,t,m,w$end"
-    let filled: u64 = 0
+    let text = "${if random.bool() { "\u{FEFF}" } else { "" }}$name,k,t,m,w,s$end"
+    let (filled, homeless): (u64, u64) = (0, 0)
+    let lost = random.pick(2)
     for _ in 0..random.pick(80) + 1 {
         let cell = if random.pick(20) < gaps { ["", "NA", " "][random.pick(3)].clone() } else {
             match kind {
@@ -421,7 +531,9 @@ test "random files draw the same reduced and whole" (seed: u64, mut random: std.
             }
         }
         if !is_missing(std.bytes.of_str(cell.trim())) { filled += 1 }
-        text.push("$cell,${if random.pick(20) < gaps { "" } else { names[random.pick(names.len())].clone() }},${["", "\"a\n\"\"b\"\", c\"", "word"][random.pick(3)]},${if random.pick(20) < gaps { "" } else { "${random.pick(300)}" }},${if random.pick(20) < gaps { "" } else { "${random.pick(300).to_f64() / 7.0}" }}$end")
+        let site = if random.pick(20) < lost { "" } else { ["Oslo", "Lima", "Quito"][random.pick(3)].clone() }
+        if site == "" { homeless += 1 }
+        text.push("$cell,${if random.pick(20) < gaps { "" } else { names[random.pick(names.len())].clone() }},${["", "\"a\n\"\"b\"\", c\"", "word"][random.pick(3)]},${if random.pick(20) < gaps { "" } else { "${random.pick(300)}" }},${if random.pick(20) < gaps { "" } else { "${random.pick(300).to_f64() / 7.0}" }},$site$end")
         if random.pick(30) == 0 { text.push(end) }
     }
     let at = if random.bool() { "x" } else { "y" }
@@ -443,7 +555,9 @@ test "random files draw the same reduced and whole" (seed: u64, mut random: std.
         _ => bars("\"$at\":\"${if random.bool() { "k" } else { name.clone() }}\"$color", position)
     }
     spec = "${spec[0..spec.len() - 1]},\"scales\":{\"${if which > 2 { if at == "x" { "x" } else { "y" } } else { at.clone() }}\":{\"reverse\":${random.bool()}$order}}}"
+    let split = random.pick(4)
+    if split > 0 { spec = paneled(spec, ["\"wrap\":\"s\"", "\"rows\":\"s\",\"cols\":\"k\"", "\"wrap\":\"k\",\"scales\":\"free\""][split - 1].clone()) }
     let done = is_reduced(spec, std.bytes.of_str(text), random.pick(90) + 1, [MOST_WRITTEN, 3][random.pick(2)])?
     // Only bins without a number are left to the usual way. For sums that depends on more.
-    assert which > 2 || done == (filled > 0 || which == 2)
+    assert which > 2 || split > 1 || done == (which == 2 || (filled > 0 && (split == 0 || homeless == 0)))
 }

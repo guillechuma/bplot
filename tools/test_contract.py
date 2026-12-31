@@ -288,7 +288,8 @@ class Contract(unittest.TestCase):
                       ["--x", "value", "--y", "kind", "--geom", "point", "--stat", "mean"],
                       ["--x", "value", "--y", "other", "--color", "kind", "--geom", "trend"],
                       ["--x", "value", "--y", "other", "--geom", "tile"], ["--x", "kind", "--y", "other", "--color", "value", "--geom", "tile", "--stat", "mean"],
-                      ["--x", "value", "--y", "other", "--geom", "hexbin"]):
+                      ["--x", "value", "--y", "other", "--geom", "hexbin"],
+                      ["--x", "value", "--y", "other", "--geom", "trend", "--facet", "kind"], ["--x", "value", "--y", "other", "--geom", "tile", "--facet", "kind"]):
             reports, pictures, memory = [], [], []
             for file in ("large.csv", "-", "fifo.csv"):
                 feeder = subprocess.Popen(["cp", "large.csv", "fifo.csv"], cwd=self.cwd) if file == "fifo.csv" else None
