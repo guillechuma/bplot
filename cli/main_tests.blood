@@ -373,6 +373,16 @@ test "the plots of a figure share files, and can have their own" {
     }
 }
 
+/// Adds a row to the same file, as a program that writes a log does. False if it couldn't.
+priv fn add_row(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let file = std.sys.Fs.open(path, .Append)?
+        defer std.sys.Fs.close(move file) ?? ()
+        std.sys.Fs.write_all(file, b"a,2,3\n")?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
 test "a large file is read in pieces if no plot of the figure needs all of it" {
     provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
         let text = "k,v,w\n"
@@ -394,10 +404,21 @@ test "a large file is read in pieces if no plot of the figure needs all of it" {
             let found = reduced_parts(spec, "")
             assert std.text.join([if f is .Some(_) { "yes" } else { "no" } for f in found], " ") == expected
         }
+        // What isn't reduced keeps the columns that any plot uses, unless a query or a fact can ask for others.
+        for (plots, expected) in [("{$boxes}", "k v"), ("{\"aes\":{\"x\":\"w\"},\"layers\":[{\"geom\":\"density\"}]},{$boxes}", "k v w"), ("", "k v w")] {
+            let words: Option<Vec<str>> = if plots == "" { .None } else { bplot.Spec.parse("{\"data\":\"a.csv\",\"plots\":[$plots]}")?.words() }
+            let shelf = Shelf { keeps: false, words, paths: [], tables: [] }
+            assert std.text.join(shelf.table("a.csv", "")?.names, " ") == expected
+        }
+        assert kept(["k"], "small.csv", "") is .None && kept(["k"], "none.csv", "") is .None && kept(["k"], "-", "") is .None
+        // The rows of a file that changes meanwhile can be of two files.
+        assert in_pieces("a.csv", "", { piece => if piece.is_empty() { .Done } else { .More } })
+        let added = false
+        assert !in_pieces("a.csv", "", { piece => if piece.is_empty() { added = add_row("a.csv"); .Done } else { .More } }) && added
         // Only the query says how many rows its file has.
         let spec = bplot.Spec.parse("{\"data\":\"a.csv\",\"plots\":[{$bars},{$bars,\"data\":\"small.csv\",\"query\":\"SELECT * FROM data\"}]}")?
         let report = figure_from(spec, "", .None, false)?.report
-        assert report.plots[0].tables.is_empty() && report.plots[1].tables.len() == 1 && report.rows.read == 720_002
+        assert report.plots[0].tables.is_empty() && report.plots[1].tables.len() == 1 && report.rows.read == 720_003
     }
 }
 

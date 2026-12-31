@@ -50,6 +50,9 @@ priv fn is_row_number(name: str) -> bool { let small = std.text.ascii_lower_str(
 /// Fewer shared values than this could be a coincidence.
 priv const LEAST_SHARED: u64 = 3
 
+/// Whether it takes every row for a subject of its own, which a column that the spec doesn't name can show to be wrong.
+fn Layer.takes_rows_for_subjects(layer: Layer) -> bool { layer.geom is .Bracket && !(layer.stat is .Some(.Identity) | .Some(.PairedT)) }
+
 /// The columns of `t` that could name subjects, without those in `used`. Measurements with decimals can't.
 priv fn subjects_in(t: Table, used: Vec<str>) -> Vec<Subject> {
     let out: Vec<Subject> = []

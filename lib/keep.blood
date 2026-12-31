@@ -1,0 +1,171 @@
+/// Reads a large CSV file in pieces, and keeps only the columns that a plot uses.
+namespace bplot
+
+/// A CSV or TSV file that comes in pieces, split into cells.
+struct Pieces {
+    /// The first bytes, until they have the whole header.
+    priv head: Vec<u8>
+    priv reader: csv.StreamReader
+    priv started: bool
+    delimiter: u8
+}
+
+@derive(Copy)
+enum Fed {
+    /// The header isn't complete.
+    Wait
+    Ready
+    /// JSON, Parquet and Arrow have readers of their own.
+    Unlike
+}
+
+@derive(Copy)
+enum NextRow { Row, End, Broken }
+
+fn Pieces.new() -> Pieces { Pieces { head: [], reader: csv.StreamReader.new(csv.Options {}), started: false, delimiter: ',' } }
+
+/// Takes the next piece. An empty one ends the file.
+fn Pieces.feed(mut p: Pieces, piece: [u8]) -> Fed {
+    if !p.started {
+        p.head.push_bytes(piece)
+        if piece.len() > 0 && !has_line(p.head) { return if p.head.len() > LONGEST_HEADER { .Unlike } else { .Wait } }
+        let from = csv.bom_len(p.head)
+        p.delimiter = delimiter_of(p.head[from..p.head.len()])
+        if is_parquet(p.head) || is_arrow(p.head) || first_marks(p.head).0 is '{' | '[' { return .Unlike }
+        p.reader = csv.StreamReader.new(csv.Options { delimiter: p.delimiter })
+        p.reader.feed(p.head[from..p.head.len()])
+        p.head = []
+        p.started = true
+    } else { p.reader.feed(piece) }
+    if piece.len() == 0 { p.reader.finish() }
+    .Ready
+}
+
+/// The cells of the next row, whose places are in [[Pieces.bytes]] until the next call. `End` when the pieces so far
+/// have no other whole row.
+fn Pieces.next(mut p: Pieces, mut spans: Vec<csv.FieldSpan>) -> NextRow {
+    let step = try { p.reader.next_row(mut spans)? } catch {
+        csv.Error.UnclosedQuote { .. } | csv.Error.BareQuote { .. } | csv.Error.TrailingAfterQuote { .. } | csv.Error.FieldTooLarge { .. } | csv.Error.TooManyFields { .. } => return .Broken
+    }
+    if step is .Row { .. } { .Row } else { .End }
+}
+
+fn Pieces.bytes(p: Pieces) -> [u8] { p.reader.buffer() }
+
+/// Every text in a spec, and every key. A column that a plot uses is one of them, whichever key names it. Nothing when
+/// the plot can need columns that it doesn't name.
+pub fn Spec.words(spec: Spec) -> Option<Vec<str>> {
+    if spec.needs_all_columns() { return .None }
+    let out: Vec<str> = []
+    let written: std.json.Value = try { std.json.decode<std.json.Value>(std.json.encode(spec))? } catch { std.json.Bad { .. } => return .None }
+    add_words(written, mut out)
+    .Some(out)
+}
+
+priv fn Spec.needs_all_columns(spec: Spec) -> bool {
+    if spec.query != "" || !spec.facts.is_empty() { return true }
+    for layer in spec.layers { if layer.takes_rows_for_subjects() { return true } }
+    for plot in spec.plots { if plot.needs_all_columns() { return true } }
+    false
+}
+
+priv fn add_words(v: std.json.Value, mut out: Vec<str>) {
+    match v {
+        .Str { value } => out.push(value.clone())
+        .List { items } => { for i in 0..items.len() { add_words(items[i], mut out) } }
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                out.push(keys[i].clone())
+                add_words(values[i], mut out)
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Makes the table that [[Table.parse]] makes, but only with the columns that a plot uses. It gives up when anything is
+/// wrong with the file, so that the usual way says what.
+pub struct Keeper {
+    priv words: Vec<str>
+    /// How many bytes the file has, which tells how much memory to ask for.
+    priv size: u64
+    priv file: Pieces
+    /// The places in a row of the columns that are kept.
+    priv kept: Vec<u64>
+    priv table: Table
+    /// The bytes of the first rows.
+    priv sampled: u64
+}
+
+/// For a file of `size` bytes and a spec with these [[Spec.words]].
+pub fn Keeper.new(move words: Vec<str>, size: u64) -> Keeper { Keeper { words: move words, size, file: Pieces.new(), kept: [], table: Table.new([]), sampled: 0 } }
+
+/// Takes the next piece of the file. An empty one ends it.
+pub fn Keeper.push(mut k: Keeper, piece: [u8]) -> ReduceStep {
+    match k.file.feed(piece) {
+        .Wait => return .More
+        .Unlike => return .GiveUp
+        .Ready => {}
+    }
+    let spans: Vec<csv.FieldSpan> = []
+    let (cells, bytes) = (k.table.fields.len(), k.table.data.len())
+    while true {
+        match k.file.next(mut spans) {
+            .Row => {}
+            .End => break
+            .Broken => return .GiveUp
+        }
+        if k.table.header.is_empty() { if !k.take_header(spans) { return .GiveUp }; continue }
+        if is_blank(mut spans, k.table.header.len()) { continue }
+        if spans.len() != k.table.header.len() { return .GiveUp }
+        k.take(spans)
+    }
+    if k.table.has_lost_letters(cells, bytes) { return .GiveUp }
+    if piece.len() > 0 { return .More }
+    if k.table.header.is_empty() { return .GiveUp }
+    k.table.tidy(k.file.delimiter == ';')
+    .Done
+}
+
+priv fn Keeper.take_header(mut k: Keeper, spans: [csv.FieldSpan]) -> bool {
+    let names = [field_text(k.file.bytes(), packed_span(s)).trim().clone() for s in spans]
+    try { check_names(names)? } catch { Problem { .. } => return false }
+    for i in 0..names.len() {
+        // The message about lost letters lists all columns that have them.
+        if names[i].contains("\u{FFFD}") { return false }
+        if k.words.contains(names[i]) { k.kept.push(i); k.table.names.push(names[i].clone()) }
+    }
+    k.table.header = move names
+    !k.kept.is_empty()
+}
+
+priv fn Keeper.take(mut k: Keeper, spans: [csv.FieldSpan]) {
+    let data = k.file.bytes()
+    for i in k.kept {
+        let start = k.table.data.len()
+        k.table.data.push_bytes(data[spans[i].start..spans[i].end])
+        k.table.fields.push(packed_span(csv.FieldSpan { start, end: k.table.data.len(), quoting: spans[i].quoting }))
+    }
+    k.table.rows += 1
+    if k.table.rows > SAMPLE_ROWS { return }
+    for s in spans { k.sampled += s.end - s.start + 1 }
+    if k.table.rows < SAMPLE_ROWS { return }
+    // Growing a long list copies it.
+    let rows = k.size / (k.sampled / SAMPLE_ROWS) + SAMPLE_ROWS
+    k.table.fields.reserve(rows * k.kept.len())
+    k.table.data.reserve(rows * (k.table.data.len() / SAMPLE_ROWS + 1))
+}
+
+/// Whether a cell has bytes that aren't UTF-8, or already the mark for such. The first `cells`, in the first `bytes`,
+/// were looked at before.
+priv fn Table.has_lost_letters(t: Table, cells: u64, bytes: u64) -> bool {
+    if std.bytes.is_ascii(t.data[bytes..t.data.len()]) { return false }
+    for i in cells..t.fields.len() {
+        let cell = t.fields[i].slice(t.data)
+        if !std.bytes.is_valid_utf8(cell) || std.bytes.find(cell, 0, cell.len(), "\u{FFFD}") < cell.len() { return true }
+    }
+    false
+}
+
+/// The table, once [[Keeper.push]] is done.
+pub fn Keeper.table(move k: Keeper) -> Table { let Keeper { table, .. } = move k; table }

@@ -57,7 +57,12 @@ it stands for. Binding, layout, legends, reports and renderers then work as they
   still say what their column is.
 - A file is split into cells once for all plots of a figure that use it. One after another, twelve histograms of a file
   with 100 columns took 2.3 times as long as reading it whole. Now they take 0.44 times as long. If one plot turns out to
-  need the whole file, all of them are drawn from that, so they always show the same data.
+  need the whole file, all of them are drawn from that, so they always show the same data. That costs what was read before:
+  figures that give up at the end took 1.2 to 1.7 times as long, and 2 to 3 times if the file's last row is damaged.
+- A plot that needs every value keeps the cells of each column whose name is any text in its spec, so a new spec key can't
+  be forgotten. Code that goes through all columns, as the search for paired subjects does, has to be in
+  `Spec.needs_all_columns`. Anything odd in the file has it read whole, which says what is wrong. Box plots take 0.45 times the
+  memory with 3 columns and 0.05 times with 101.
 - From 520,000 rows, a histogram always asks for 60 bins before rounding their width, so it needs no sorting.
 
 ### Checks

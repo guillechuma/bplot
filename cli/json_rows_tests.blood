@@ -94,7 +94,7 @@ test "classification keeps JSON rows and specs even if the file changes before p
         std.sys.Fs.write("rows.json", std.bytes.of_str(ROWS))?
         let input = classify("rows.json")?
         std.sys.Fs.write("rows.json", std.bytes.of_str("[]"))?
-        let data = load_data(bplot.Spec.new("rows.json"), "", mut Shelf { keeps: false, paths: [], tables: [] }, move input.rows)?
+        let data = load_data(bplot.Spec.new("rows.json"), "", mut Shelf { keeps: false, words: .None, paths: [], tables: [] }, move input.rows)?
         assert data.table.rows == 2
         std.sys.Fs.write("chart.json", std.bytes.of_str(r#"{"data":"rows.json","aes":{"x":"day","y":"n"},"layers":[{"geom":"point"}]}"#))?
         let chart = classify("chart.json")?

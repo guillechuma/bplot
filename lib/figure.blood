@@ -145,7 +145,7 @@ priv fn ready_parts(asked: Spec, move inputs: Vec<Input>, by_plot: Vec<u64> = []
     for name in asked.fields.keys() {
         if for j in index { if inputs[j].table.find(name) is .Some(_) { break false } } else { true } {
             let all: Vec<str> = []
-            for j in index { for n in inputs[j].table.names { if !all.contains(n) { all.push(n.clone()) } } }
+            for j in index { for n in inputs[j].table.all_names() { if !all.contains(n) { all.push(n.clone()) } } }
             problems.push(Problem { code: "unknown_column", at: "fields.$name", message: "no plot has a column `$name`. The columns are ${listed(all)}", suggest: closest(name, all) })
         }
     }
@@ -155,7 +155,12 @@ priv fn ready_parts(asked: Spec, move inputs: Vec<Input>, by_plot: Vec<u64> = []
         let spec = asked.part(i)
         for name in asked.fields.keys() { if inputs[j].table.find(name) is .None && asked.plots[i].fields.lookup(name) is .None { spec.fields.remove(name) } }
         // Its colors and shapes can be about names that only some plots have, too.
-        try { parts.push(ready(spec, inputs[j].table, inputs[j].facts, asked.shared_with(i))?) } catch { Problems { list } => for p in list { problems.push(Problem { at: asked.place_in(i, p.at), ..p.clone() }) } }
+        try {
+            let columns = read_columns(spec, inputs[j].table, inputs[j].facts, asked.shared_with(i))?
+            // The cells take more memory than all else, and no later plot needs them.
+            if for k in i + 1..index.len() { if index[k] == j { break false } } else { true } { inputs[j].table = Table.new([]) }
+            parts.push(ready_from(spec, move columns, inputs[j].facts)?)
+        } catch { Problems { list } => for p in list { problems.push(Problem { at: asked.place_in(i, p.at), ..p.clone() }) } }
     }
     if problems.len() == 0 {
         let (color, shape) = (asked.scales.color.clone(), asked.scales.shape.clone())
@@ -204,7 +209,7 @@ priv fn share_colors(mut parts: Vec<Ready>) {
     }
     for i in 0..parts.len() {
         let c = parts[i].b.color() ?? continue
-        if names.lookup(parts[i].b.columns[c].name) is .Some(all) { if parts[i].b.columns[c].meaning.is_names() { parts[i].art.palette = palette_for(parts[i].b, parts[i].spec, parts[i].rows, all) } }
+        if names.lookup(parts[i].b.columns[c].name) is .Some(all) { if parts[i].b.columns[c].meaning.is_names() { parts[i].art.palette = palette_for(parts[i].b, parts[i].spec, parts[i].usable[parts[i].fullest].drawn, all) } }
     }
 }
 

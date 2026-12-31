@@ -39,6 +39,15 @@ test "dropped rows are counted with the reason" {
     assert p.report.warnings[0].code == "dropped_rows"
 }
 
+test "the layer with the most rows decides the ends of the colors" {
+    let layers = ["{\"geom\":\"point\",\"aes\":{\"y\":\"few\"}}", "{\"geom\":\"point\"}"]
+    for list in ["${layers[0]},${layers[1]}", "${layers[1]},${layers[0]}"] {
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\",\"color\":\"z\"},\"layers\":[$list]}", "x,y,few,z\n1.5,1.5,1.5,10.5\n2.5,2.5,2.5,20.5\n3.5,3.5,,90.5\n")?
+        let ends = p.report.scales[2].domain ?? []
+        assert (ends[ends.len() - 1].as_f64() ?? 0.0f64) >= 90.5
+    }
+}
+
 test "the resolved spec draws the same plot" {
     let p = plot_of(r#"{"data":"d","aes":{"x":"team","y":"age","color":"score"},"layers":[{"geom":"point"}]}"#, PEOPLE)?
     let again = plot_of(std.json.encode_pretty(p.resolved), PEOPLE)?

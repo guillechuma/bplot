@@ -161,7 +161,7 @@ pub struct Reducer {
     /// What the plot takes from its figure: scales, and `fields` that can be about columns of other plots.
     priv shared: Shared
     priv lent: Vec<str>
-    /// Tiles and hexagons only use this, the reader and the names.
+    /// Tiles and hexagons only use this and the names.
     priv tiled: bool
     priv tiles: Tiles
 }
@@ -226,10 +226,7 @@ pub struct Reducers {
     priv each: Vec<Reducer>
     /// Those that have all they need.
     priv done: Vec<bool>
-    /// The first bytes, until they have the whole header.
-    priv head: Vec<u8>
-    priv reader: csv.StreamReader
-    priv started: bool
+    priv file: Pieces
     priv header_read: bool
     priv columns: u64
     /// Whether one still looks for the column that its sum is of. The others wait, because the first row mostly tells.
@@ -238,30 +235,25 @@ pub struct Reducers {
 
 pub fn Reducers.new(move each: Vec<Reducer>) -> Reducers {
     let looks = for r in each { if r.looks() { break true } } else { false }
-    Reducers { done: [false for _ in each], each, head: [], reader: csv.StreamReader.new(csv.Options {}), started: false, header_read: false, columns: 0, looks }
+    Reducers { done: [false for _ in each], each, file: Pieces.new(), header_read: false, columns: 0, looks }
 }
 
 /// Takes the next piece of the file. An empty one ends it. If one plot needs the whole file, all give up.
 pub fn Reducers.push(mut g: Reducers, piece: [u8]) -> ReduceStep {
-    if !g.started {
-        g.head.push_bytes(piece)
-        if piece.len() > 0 && !has_line(g.head) { return if g.head.len() > LONGEST_HEADER { .GiveUp } else { .More } }
-        let from = csv.bom_len(g.head)
-        let delimiter = delimiter_of(g.head[from..g.head.len()])
-        // Those files may have decimal commas. JSON, Parquet and Arrow have readers of their own.
-        if delimiter == ';' || is_parquet(g.head) || is_arrow(g.head) || first_marks(g.head).0 is '{' | '[' { return .GiveUp }
-        g.reader = csv.StreamReader.new(csv.Options { delimiter })
-        g.reader.feed(g.head[from..g.head.len()])
-        g.head = []
-        g.started = true
-    } else { g.reader.feed(piece) }
-    if piece.len() == 0 { g.reader.finish() }
+    match g.file.feed(piece) {
+        .Wait => return .More
+        .Unlike => return .GiveUp
+        .Ready => {}
+    }
+    // Those files may have decimal commas.
+    if g.file.delimiter == ';' { return .GiveUp }
     let spans: Vec<csv.FieldSpan> = []
     while true {
-        let step = try { g.reader.next_row(mut spans)? } catch {
-            csv.Error.UnclosedQuote { .. } | csv.Error.BareQuote { .. } | csv.Error.TrailingAfterQuote { .. } | csv.Error.FieldTooLarge { .. } | csv.Error.TooManyFields { .. } => return .GiveUp
+        match g.file.next(mut spans) {
+            .Row => {}
+            .End => break
+            .Broken => return .GiveUp
         }
-        if !(step is .Row { .. }) { break }
         let looked = g.looks
         if !g.take(mut spans) { return .GiveUp }
         if looked && !g.looks { return g.start_again() }
@@ -281,7 +273,7 @@ pub fn Reducers.push(mut g: Reducers, piece: [u8]) -> ReduceStep {
 }
 
 priv fn Reducers.start_again(mut g: Reducers) -> ReduceStep {
-    g.started = false
+    g.file = Pieces.new()
     g.header_read = false
     .Again
 }
@@ -289,7 +281,7 @@ priv fn Reducers.start_again(mut g: Reducers) -> ReduceStep {
 /// Takes the header or a row. False when the file has to be read whole, also for its mistakes, which the usual way
 /// reports.
 priv fn Reducers.take(mut g: Reducers, mut spans: Vec<csv.FieldSpan>) -> bool {
-    let data = g.reader.buffer()
+    let data = g.file.bytes()
     if !g.header_read {
         g.header_read = true
         if g.columns > 0 { return true }

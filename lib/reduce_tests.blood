@@ -848,6 +848,18 @@ priv fn is_figure_reduced(spec: str, files: [str]) -> bool fails { Problems, Pro
     true
 }
 
+test "a file starts again at the first number of a mean, and stops at a header that one plot can't use" {
+    let means = one_each("bar", "mean", "\"x\":\"k\",\"y\":\"v\"")
+    let r = reducer_of(means)?
+    // The rest of the file has to wait for the next pass, or each mean would take one more.
+    assert r.push(b"k,v\na,1\n") is .Again && r.push(b"k,v\na,1\n") is .More && r.push(b"b,2\n") is .More && r.push(b"") is .Done
+    let ways: Vec<Reducer> = [Reducer.new(Spec.parse(means)?) ?? return, Reducer.new(Spec.parse(means.replace("\"y\":\"v\"", "\"y\":\"v\",\"color\":\"w\""))?) ?? return]
+    let both = Reducers.new(move ways)
+    assert both.push(b"k,v\n") is .GiveUp
+    // The mark that some programs put first isn't a part of the first name.
+    assert is_reduced(means, b"\xEF\xBB\xBFk,v\na,1\nb,2\n", 4)?
+}
+
 test "the plots of a figure are reduced with what they share" {
     let one = panel_rows(true)
     // Its colors come in another order, and some are only here. It has no `site`.

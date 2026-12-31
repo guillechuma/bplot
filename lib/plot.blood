@@ -11,7 +11,9 @@ pub struct Plot {
 /// Draws `spec` using `table`, with the answers to its `facts`. For a spec with `plots`, see [[draw_figure]].
 /// With `room`, a plot that is larger is laid out again to fit in it. With `hover`, the scene has [[Scene.hints]].
 pub fn draw(asked: Spec, move table: Table, facts: Vec<Fact> = [], room: Option<Room> = .None, hover: bool = false) -> Plot fails { Problems } {
-    render_ready(ready(asked, table, facts)?, room, hover)?.0
+    // The cells take more memory than all else, and only the columns need them.
+    let columns = { let cells = move table; read_columns(asked, cells, facts)? }
+    render_ready(ready_from(asked, move columns, facts)?, room, hover)?.0
 }
 
 priv fn render_ready(move r: Ready, room: Option<Room>, hover: bool) -> (Plot, f64) fails { Problems } {
@@ -33,8 +35,8 @@ priv struct Ready {
     b: Bound
     art: Art
     usable: Vec<UsableRows>
-    /// The rows that decide the ends of the color and size scales.
-    rows: Vec<u64>
+    /// The layer with the most rows, which decide the ends of the color and size scales.
+    fullest: u64
     read: u64
     read_as: Vec<Problem>
     facts: Vec<Fact>
@@ -45,8 +47,21 @@ priv struct Ready {
 @derive(Copy)
 struct Shared { color: bool = false, shape: bool = false }
 
+/// What a plot takes from its table.
+priv struct ReadColumns {
+    spec: Spec
+    b: Bound
+    /// The table's rows, which can stand for more. See [[Table.total]].
+    rows: u64
+    read: u64
+    read_as: Vec<Problem>
+    about_facts: Vec<Problem>
+}
+
 /// Reads the columns of `table`, and works out the marks, axes and colors.
-priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shared {}) -> Ready fails { Problems } {
+priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>) -> Ready fails { Problems } { ready_from(asked, read_columns(asked, table, facts)?, facts)? }
+
+priv fn read_columns(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shared {}) -> ReadColumns fails { Problems } {
     if asked.theme_file() is .Some(file) { fail Problems { list: [Problem { code: "theme_not_read", at: "theme", message: "the theme file `$file` wasn't read" }] } }
     let spec = asked.clone()
     let (labels, about_facts) = filled(asked, facts)?
@@ -89,11 +104,16 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
     b.tallies = table.tallies.clone()
     b.wholes = table.wholes.clone()
     b.points = table.points.clone()
+    ReadColumns { spec: move spec, b: move b, rows: table.rows, read, read_as, about_facts: move about_facts }
+}
+
+priv fn ready_from(asked: Spec, move columns: ReadColumns, facts: Vec<Fact>) -> Ready fails { Problems } {
+    let ReadColumns { spec, b, rows: count, read, read_as, about_facts } = move columns
     for i in 0..spec.layers.len() {
         if spec.layers[i].geom != asked.layers[i].geom { b.layers[i].special = .Some(asked.layers[i].geom) }
     }
     check_constants(spec, b)?
-    let usable: Vec<UsableRows> = [usable_rows(b, i, spec.layers[i], table.rows) for i in 0..spec.layers.len()]
+    let usable: Vec<UsableRows> = [usable_rows(b, i, spec.layers[i], count) for i in 0..spec.layers.len()]
     for i in 0..usable.len() {
         if spec.layers[i].missing is .Some(.Gap) && !(spec.layers[i].geom is .Line && spec.layers[i].stat is .Some(.Identity)) {
             fail one(Problem { code: "not_for_geom", at: "layers[$i].missing", message: "gap requires an identity line" })
@@ -140,8 +160,8 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
             }
         }
     }
-    let any = usable[0].drawn.clone()
-    for i in 1..usable.len() { if usable[i].drawn.len() > any.len() { any = usable[i].drawn.clone() } }
+    let fullest: u64 = 0
+    for i in 1..usable.len() { if usable[i].drawn.len() > usable[fullest].drawn.len() { fullest = i } }
     resolve(mut spec, b, marks)
     for i in 0..marks.len() {
         if spec.layers[i].geom is .Box | .Density {
@@ -152,10 +172,10 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
             } else { false }
         }
     }
-    let palette = palette_for(b, spec, any)
+    let palette = palette_for(b, spec, usable[fullest].drawn)
     if palette.log && spec.scales.color.domain is .None { above_zero(b, usable)? }
-    let art = Art { x: axis_plans(spec, b, marks, true)?, y: axis_plans(spec, b, marks, false)?, palette: move palette, sizes: sizes_for(b, any), marks: move marks }
-    Ready { asked: asked.clone(), spec: move spec, b: move b, art: move art, usable: move usable, rows: move any, read, read_as, facts: facts.clone(), about_facts }
+    let art = Art { x: axis_plans(spec, b, marks, true)?, y: axis_plans(spec, b, marks, false)?, palette: move palette, sizes: sizes_for(b, usable[fullest].drawn), marks: move marks }
+    Ready { asked: asked.clone(), spec: move spec, b: move b, art: move art, usable: move usable, fullest, read, read_as, facts: facts.clone(), about_facts }
 }
 
 /// Checks that every number with a color has a log.

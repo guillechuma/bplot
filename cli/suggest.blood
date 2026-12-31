@@ -21,7 +21,7 @@ priv fn suggest(s: SuggestArgs, json: bool) -> str needs { std.sys.Fs, std.sys.S
     validate_save(s.save_spec, s.spec)?
     let base = bplot.Spec.new(s.file)
     if s.query is .Some(sql) { base.query = checked(sql)? }
-    let data = load_data(base, "", mut Shelf { keeps: false, paths: [], tables: [] })?
+    let data = load_data(base, "", mut Shelf { keeps: false, words: .None, paths: [], tables: [] })?
     let request = bplot.Selection {
         x: s.x.clone(), y: s.y.clone(), group: s.group.clone(), x_type: s.x_type, y_type: s.y_type
         x_levels: if s.x_levels is .Some(labels) { [label.trim().clone() for label in labels.split(",")] } else { [] }

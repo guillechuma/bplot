@@ -11,10 +11,15 @@ Histograms and bars that count rows no longer read a large CSV or TSV file into 
 
 - This is for plots with one layer, without `query`, `display_unit` or a second axis, from a file of 8 MB or more. A histogram without `bins` or `bin_width` needs 520,000 numbers that are drawn.
 - A file is read once for all plots of a figure that use it. If one of them needs all rows, all are drawn from the whole file.
-- Other plots, compressed files and standard input are still read whole. So is a file with words, units or durations such as `5:30` in the column of a histogram or trend, with words, units or durations in the numbers of a sum or mean, with a `domain` of durations, a file that `facts` ask about, or one with dates such as `25/12/2024`.
-  Tiles are also read whole with a `text` layer in them, with names sorted by a sum or mean, or when the grids of all panels have more than 100,000 tiles.
-  So is a file where a cell can't be read as the type that `fields` sets for its column.
-  So are sums, means and trends where one place, color or panel is written in two ways, such as `1` and `1.0` (but not `Jan` and `January`), or two places have the same log.
+- Other plots of such files keep only the columns that the spec names, and free the text of the file before they draw. A box plot of 10 million rows takes 420 MB instead of 940 MB, and one of 1 million rows with 21 columns takes 52 MB instead of 326 MB. All columns are kept for a plot with a `query`, with `facts`, or with a bracket that tests groups, which looks through the others for subjects that are in both groups.
+- Compressed files and standard input are still read whole.
+- These also need every row:
+  - A histogram or trend of a column with words, units or durations such as `5:30`, and sums and means of such numbers.
+  - A `domain` of durations, and dates such as `25/12/2024`.
+  - Tiles with a `text` layer in them, with names sorted by a sum or mean, or with more than 100,000 tiles in the grids of all panels.
+  - A cell that can't be read as the type that `fields` sets for its column.
+  - Sums, means and trends where one place, color or panel is written in two ways, such as `1` and `1.0` (but not `Jan` and `January`), or where two places have the same log.
+- A file with a mistake near its end is read two or three times before the error comes.
 
 ### Faster and more exact straight trends
 

@@ -1,0 +1,99 @@
+namespace bplot
+
+/// What [[Keeper]] makes of a file in pieces of `size` bytes, for a spec with these words.
+priv fn kept_of(words: str, data: [u8], size: u64) -> Option<Table> {
+    let k = Keeper.new(std.text.split(words, " "), data.len())
+    let at: u64 = 0
+    while at < data.len() {
+        let to = std.num.min(at + size, data.len())
+        if !(k.push(data[at..to]) is .More) { return .None }
+        at = to
+    }
+    if k.push([]) is .Done { .Some(k.table()) } else { .None }
+}
+
+/// Whether the columns are those of the file read whole, with the same notes.
+priv fn is_kept(words: str, data: [u8]) -> bool fails { Problem } {
+    let whole = Table.parse(data.to_vec())?
+    for size in [1u64, 2, 7, 99, 100_000] {
+        let few = kept_of(words, data, size) ?? return false
+        if few.rows != whole.rows || few.all_names() != whole.names || few.names != [n.clone() for n in whole.names if words.contains(n)] { return false }
+        for at in 0..few.names.len() {
+            let from = whole.find(few.names[at]) ?? return false
+            for row in 0..few.rows { if few.text(row, at) != whole.text(row, from) || !few.raw(row, at).eq(whole.raw(row, from)) { return false } }
+        }
+        if few.notes != [n.clone() for n in whole.notes if few.names.contains(n.at)] { return false }
+    }
+    true
+}
+
+test "the columns that are kept are those of the whole file" {
+    assert is_kept("b c", b"a,b,c\n1,2,3\n4,5,6\n")? && is_kept("c a", b"a,b,c\r\n1,2,3\r\n\r\n4,,6")? && is_kept("b", b"\xEF\xBB\xBFb\tc\n1\t2\n")?
+    assert is_kept("b c", b"a,\" b \",\"c\"\n\"x\ny\",\"say \"\"hi\"\"\",\" 3 \"\n,\"p,q\",\n")? && is_kept("a", b"a,b\n")? && is_kept("a", b"a\n1\n\n2\n")?
+    // Decimal commas, and days first. Notes about other columns are left out.
+    assert is_kept("b", b"a;b;c\n1,5;2,5;x\n1;1.234,5;y\n")? && is_kept("c", b"a;b;c\n1,5;2,5;x\n1;1.234,5;y\n")?
+    assert is_kept("b", b"a,b\n03/04/2024,25/12/2024\n13/01/2024,01/02/2024\n")? && is_kept("a", b"a,b\n03/04/2024,1\n")?
+    // In a file with commas between cells, a comma isn't a decimal point.
+    assert is_kept("b", b"a,b\n1,\"1,234\"\n2,\"2,5\"\n")?
+    // Rows get longer and shorter after the first thousand, which tell how much memory to ask for.
+    let long = "id,v,name\n"
+    for i in 0..3000 { long.push("$i,${if i < 1100 { "1" } else { "12345.678" }},é$i\n") }
+    assert is_kept("v name", std.bytes.of_str(long))?
+}
+
+test "a file with anything wrong isn't kept" {
+    for text in ["a,b\n1,2\n3\n", "a,b\n1,2,3\n", "a,b\n1,\"2\n", "a,a\n1,2\n", "", "[{\"a\":1}]\n", "x,y\n1,2\n", "a,b\n\u{FFFD},1\n", "a,b\u{FFFD}\n1,2\n"] {
+        for size in [1u64, 5, 1000] { assert kept_of("a", std.bytes.of_str(text), size) is .None }
+    }
+    // A quote inside a cell is a mistake or a part of it. Both ways of reading have to agree.
+    for cell in ["2\"", "2\"x", "\"2\"x", "\"2\" ", " \"2\""] {
+        let text = "a,b\n1,$cell\n"
+        let read = try { let _ = Table.parse(std.bytes.of_str(text))?; true } catch { Problem { .. } => false }
+        assert "$cell $read" == "$cell ${kept_of("b", std.bytes.of_str(text), 99) is .Some(_)}"
+        if read { assert is_kept("b", std.bytes.of_str(text))? }
+    }
+    // It gives up at the first lost letter, not after the last row.
+    let k = Keeper.new(["a"], 1000)
+    assert k.push(b"a,b\nx,1\n") is .More && k.push(b"y,\xE9\n") is .More && k.push(b"\xE9,2\nz") is .GiveUp
+    // Two halves of a letter in two cells are lost letters too. In a column that isn't drawn, they don't matter.
+    assert kept_of("a b", b"a,b,c\n\xC3,\xA9,1\n", 99) is .None && kept_of("c", b"a,b,c\n\xC3,\xA9,1\n", 99) is .Some(_)
+}
+
+test "a column is kept whichever key names it" {
+    let spec = Spec.parse("""
+        {"data":"d","fields":{"f1":{"type":"number"}},"aes":{"x":"c1","y":"c2","color":"c3","size":"c4","shape":"c5","group":"c6"},"facet":{"rows":"p1","cols":"p2"},
+         "layers":[{"geom":"point","aes":{"x":"l1"}},{"geom":"bar","stat":"mean","weight":"w1"},{"geom":"bracket","stat":"paired_t","paired_by":"s1"},{"geom":"text","aes":{"label":"t1"}},{"geom":"range","aes":{"low":"r1","high":"r2"}}]}
+        """)?
+    let words = spec.words() ?? []
+    for name in ["f1", "c1", "c2", "c3", "c4", "c5", "c6", "p1", "p2", "l1", "w1", "s1", "t1", "r1", "r2"] { assert words.contains(name) }
+    let wrapped = Spec.parse(r#"{"data":"d","plots":[{"aes":{"x":"a1"},"layers":[{"geom":"box"}],"facet":{"wrap":"p3"}}]}"#)?.words() ?? []
+    assert wrapped.contains("a1") && wrapped.contains("p3")
+}
+
+test "a wrong name is told with all columns of the file" {
+    let spec = Spec.parse(r#"{"data":"d","aes":{"x":"a","y":"valeu"},"layers":[{"geom":"point"}]}"#)?
+    let table = kept_of("a valeu", b"a,b,value\n1,2,3\n", 99) ?? Table.new([])
+    let said = try { let _ = draw(spec, move table)?; "" } catch { Problems { list } => "${list[0].message} ${list[0].suggest}" }
+    assert said.contains("`a`, `b`") && said.contains("value")
+}
+
+test "all columns are kept for a plot that can need others than it names" {
+    let plot = r#""aes":{"x":"k","y":"v"},"layers":[{"geom":"box"}LAYER]MORE"#
+    let query = r#","query":"SELECT * FROM data""#
+    let fact = r#","facts":{"n":"SELECT 1"}"#
+    // A test looks through all columns for one with the same subjects in both groups.
+    for (layer, more, needs) in [("", "", false), ("", query, true), ("", fact.clone(), true), (r#",{"geom":"bracket","stat":"paired_t","paired_by":"id"}"#, "", false), (r#",{"geom":"bracket","stat":"welch"}"#, "", true), (r#",{"geom":"bracket"}"#, "", true)] {
+        let one_plot = plot.replace("LAYER", layer).replace("MORE", more)
+        assert "$layer$more ${Spec.parse("{\"data\":\"d\",$one_plot}")?.words() is .None}" == "$layer$more $needs"
+        let figure = "{\"data\":\"d\",\"plots\":[{${plot.replace("LAYER", "").replace("MORE", "")}},{$one_plot}]}"
+        assert "$layer$more ${Spec.parse(figure)?.words() is .None}" == "$layer$more $needs"
+    }
+    assert Spec.parse("{\"data\":\"d\",\"plots\":[{${plot.replace("LAYER", "").replace("MORE", "")}}]$fact}")?.words() is .None
+}
+
+test "a wrong name in a figure is told with all columns of its files" {
+    let figure = Spec.parse(r#"{"data":"d","fields":{"valeu":{"type":"number"}},"plots":[{"aes":{"x":"a"},"layers":[{"geom":"bar"}]}]}"#)?
+    let table = kept_of("a valeu", b"a,b,value\n1,2,3\n", 99) ?? Table.new([])
+    let said = try { let _ = draw_figure(figure, [Input { table: move table, facts: [] }])?; "" } catch { Problems { list } => "${list[0].message} ${list[0].suggest}" }
+    assert said.contains("`a`, `b`") && said.contains("value")
+}

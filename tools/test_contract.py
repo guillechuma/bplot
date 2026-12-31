@@ -270,6 +270,13 @@ class Contract(unittest.TestCase):
         self.assertEqual({**file, "output": ""}, {**piped, "output": ""})
         self.assertEqual((self.cwd / "file.png").read_bytes(), (self.cwd / "piped.png").read_bytes())
 
+        # Standard input can only be read once, also when another plot can't be drawn.
+        box = {"aes": {"x": "species", "y": "body_mass_g"}, "layers": [{"geom": "box"}]}
+        spec = {"data": "-", "plots": [{**box, "data": "none.csv"}, box, {"aes": {"x": "body_mass_g"}, "layers": [{"geom": "density"}]}]}
+        (self.cwd / "f.json").write_text(json.dumps(spec))
+        failed = json.loads(self.cli("check", "f.json", stdin=(ROOT / "examples/penguins.csv").read_text(), status=1))
+        self.assertEqual([(e["code"], e["at"]) for e in failed["errors"]], [("cannot_read", "plots[0].data")])
+
         # Only too much data is too much data.
         folder = os.open(self.cwd, os.O_RDONLY)
         self.addCleanup(os.close, folder)
@@ -294,7 +301,9 @@ class Contract(unittest.TestCase):
                       ["--x", "value", "--y", "other", "--geom", "tile"], ["--x", "kind", "--y", "other", "--color", "value", "--geom", "tile", "--stat", "mean"],
                       ["--x", "value", "--y", "other", "--geom", "hexbin"],
                       ["--x", "value", "--y", "other", "--geom", "trend", "--facet", "kind"], ["--x", "value", "--y", "other", "--geom", "tile", "--facet", "kind"],
-                      ["--x", "time", "--y", "other", "--geom", "trend"], ["--x", "time", "--y", "other", "--geom", "tile"], axes, dates, days):
+                      ["--x", "time", "--y", "other", "--geom", "trend"], ["--x", "time", "--y", "other", "--geom", "tile"], axes, dates, days,
+                      # These need every value, but not every column.
+                      ["--x", "kind", "--y", "value", "--geom", "box"], ["--x", "value", "--geom", "density"]):
             reports, pictures, memory = [], [], []
             for file in ("large.csv", "-", "fifo.csv"):
                 feeder = subprocess.Popen(["cp", "large.csv", "fifo.csv"], cwd=self.cwd) if file == "fifo.csv" else None
@@ -316,7 +325,8 @@ class Contract(unittest.TestCase):
             self.assertEqual(reports[0], reports[2])
             self.assertEqual(len(set(pictures)), 1)
             # Otherwise it was read whole, which draws the same.
-            self.assertLess(memory[0] * 2, memory[1], flags)
+            needs_values = isinstance(flags, list) and flags[-1] in ("box", "density")
+            self.assertLess(memory[0] * (1.4 if needs_values else 2), memory[1], flags)
         # Opening a pipe twice can lose what is in it, but only now and then.
         os.mkfifo(self.cwd / "small.csv")
         small = json.dumps({"data": "small.csv", "aes": {"x": "k"}, "layers": [{"geom": "bar"}]})
@@ -329,7 +339,7 @@ class Contract(unittest.TestCase):
             finally:
                 feeder.kill()
                 feeder.wait()
-        # The plots of a figure are read one after another, or all from memory if one needs that.
+        # A file is read in pieces for all plots of a figure. If one needs every value, the used columns are kept.
         bars = {"aes": {"x": "kind", "color": "kind"}, "layers": [{"geom": "bar"}]}
         for last, fewer in (({"aes": {"x": "value", "color": "kind"}, "layers": [{"geom": "histogram", "bins": 9}]}, True),
                             ({"aes": {"x": "kind", "y": "value"}, "layers": [{"geom": "box"}]}, False)):
@@ -352,7 +362,16 @@ class Contract(unittest.TestCase):
                 memory.append(usage.ru_maxrss)
             self.assertEqual(reports[0], reports[1])
             self.assertEqual(pictures[0], pictures[1])
-            self.assertEqual(memory[0] * 2 < memory[1], fewer)
+            self.assertLess(memory[0] * (2 if fewer else 1.4), memory[1])
+        # A query can use columns that no key names, and so does the search for subjects that are in two groups.
+        total = {"query": "SELECT kind, sum(other) AS total FROM data GROUP BY kind", "aes": {"x": "kind", "y": "total"}, "layers": [{"geom": "bar"}]}
+        figure = json.loads(self.cli("check", "-", stdin=json.dumps({"data": "large.csv", "plots": [last, total]})))
+        self.assertEqual(figure["plots"][1]["rows"]["drawn"], 4)
+        with (self.cwd / "pairs.csv").open("w") as out:
+            out.write("patient,arm,v,text\n")
+            out.writelines(f"p{i % 150_000},{'before' if i < 150_000 else 'after'},{i * 7919 % 1003 / 8},some more text\n" for i in range(300_000))
+        pairs = {"data": "pairs.csv", "aes": {"x": "arm", "y": "v"}, "layers": [{"geom": "box"}, {"geom": "bracket", "stat": "welch", "pairs": [["before", "after"]]}]}
+        self.assertEqual([w["code"] for w in json.loads(self.cli("check", "-", stdin=json.dumps(pairs)))["warnings"]], ["paired_rows"])
         # A spec that is described isn't reduced for its chart.
         histogram = {"data": "large.csv", "aes": {"x": "value"}, "layers": [{"geom": "histogram", "bins": 9}]}
         (self.cwd / "h.json").write_text(json.dumps(histogram))

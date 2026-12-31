@@ -20,6 +20,8 @@ bplot draw mass.json -o mass.png
    For a histogram, counts, sums, means or a straight trend, a [reducer](../lib/reduce.blood) goes through a large CSV in pieces
    instead, and [another](../lib/reduce_tiles.blood) for tiles and hexagons. It keeps a row for each mark, or for each pair of cells of a tile, with the count and sum of its rows, and the steps below don't change.
    The plots of a [figure](../cli/figure.blood) that use one file share that pass.
+   For any other plot of a large CSV without a query or facts, a [keeper](../lib/keep.blood) keeps only the cells of columns that
+   the spec names. The cells are freed once the columns are read as numbers.
    With a query, [the CLI](../cli/query.blood) runs SQL first. Typed file readers produce the same table interface.
 2. [Bind the spec](../lib/bind.blood). The x channel refers to a categorical column and y to a number.
    [Column inference](../lib/column.blood) uses the name and values. Field overrides take precedence.

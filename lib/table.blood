@@ -13,6 +13,8 @@ pub struct Table {
     wholes: Vec<Tally> = []
     /// For a straight trend: the points that each row stands for. Otherwise empty.
     points: Vec<Points> = []
+    /// All columns of the file, when only some were kept. Otherwise empty. See [[Keeper]].
+    header: Vec<str> = []
     priv data: Vec<u8>
     /// Row by row, `names.len()` fields each.
     priv fields: Vec<CellSpan>
@@ -96,6 +98,9 @@ priv fn Table.not_utf8(t: Table) -> Option<Problem> {
 /// A table without rows, to fill with [[Table.push]]. Columns need different names, which
 /// [[check_names]] tells.
 pub fn Table.new(move names: Vec<str>) -> Table { Table { names: move names, rows: 0, notes: [], data: [], fields: [] } }
+
+/// The columns of the file, also those that weren't kept.
+fn Table.all_names(t: Table) -> Vec<str> { if t.header.is_empty() { t.names.clone() } else { t.header.clone() } }
 
 /// How many rows the file has.
 fn Table.total(t: Table) -> u64 { if t.tallies.is_empty() { t.rows } else { let n: u64 = 0; for k in t.tallies { n += k.rows }; n } }

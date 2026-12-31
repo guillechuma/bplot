@@ -3,7 +3,9 @@ namespace bplot_cli
 
 /// The figure of a spec with `plots`, whose paths start at `base`, and which has to fit in `room`.
 priv fn figure_from(spec: bplot.Spec, base: str, room: Option<bplot.Room>, hover: bool) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
-    let shelf = Shelf { keeps: true, paths: [], tables: [] }
+    // Only queries and facts ask for a table twice, or a plot after one that failed. A second copy could take gigabytes.
+    let asks = !spec.facts.is_empty() || (for p in spec.plots { if p.query != "" || !p.facts.is_empty() { break true } } else { false })
+    let shelf = Shelf { keeps: asks, words: spec.words(), paths: [], tables: [] }
     let inputs: Vec<bplot.Input> = []
     let by_plot: Vec<u64> = []
     let tables: Vec<Map<str, u64>> = []
@@ -64,12 +66,11 @@ priv fn reduced_parts(spec: bplot.Spec, base: str) -> Vec<Option<bplot.Table>> n
     let files = [[path.clone() for (_, path) in spec.part(i).files()] for i in 0..spec.plots.len()]
     // The error for a file that isn't there shouldn't wait for the others.
     for list in files { for path in list { if path != "-" && !(std.sys.Fs.exists(beside(path, base)) ?? false) { return out } } }
-    let known: Vec<str> = if spec.facts.is_empty() { [] } else { [path.clone() for (_, path) in spec.files()] }
-    for i in 0..ways.len() { if ways[i] is .None { for path in files[i] { known.push(path.clone()) } } }
-    for i in 0..ways.len() {
-        if files[i].is_empty() || known.contains(files[i][0]) { continue }
-        let path = files[i][0].clone()
-        known.push(path.clone())
+    let whole: Vec<str> = if spec.facts.is_empty() { [] } else { [path.clone() for (_, path) in spec.files()] }
+    for i in 0..ways.len() { if ways[i] is .None { for path in files[i] { whole.push(path.clone()) } } }
+    let paths: Vec<str> = []
+    for list in files { for path in list { if !whole.contains(path) && !paths.contains(path) { paths.push(path.clone()) } } }
+    for path in paths {
         let same = [k for k in 0..ways.len() if files[k].contains(path)]
         let each: Vec<bplot.Reducer> = []
         for k in same { if ways[k] is .Some(r) { each.push(r.clone()) } }
@@ -84,17 +85,21 @@ priv fn loaded_problem(spec: bplot.Spec, i: u64, p: bplot.Problem) -> bplot.Prob
     bplot.Problem { at: spec.place_in(i, if p.at == "" { "data" } else { p.at }), ..p.clone() }
 }
 
-/// Files that were read, for figures whose plots share them. Standard input can only be read once.
+/// Files that were read, for figures whose plots share them.
 struct Shelf {
     keeps: bool
+    /// The names that a plot can mean by a column, or nothing when all columns are needed.
+    words: Option<Vec<str>>
     paths: Vec<str>
     tables: Vec<bplot.Table>
 }
 
 fn Shelf.table(mut s: Shelf, path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
     for i in 0..s.paths.len() { if s.paths[i] == path { return s.tables[i].clone() } }
-    let table = load_table(path, base)?
-    if s.keeps {
+    let few: Option<bplot.Table> = if s.words is .Some(words) { kept(words, path, base) } else { .None }
+    let table = few ?? load_table(path, base)?
+    // Standard input can only be read once.
+    if s.keeps || path == "-" {
         s.paths.push(path.clone())
         s.tables.push(table.clone())
     }

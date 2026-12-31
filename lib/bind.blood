@@ -111,7 +111,7 @@ priv fn Binder.add(mut k: Binder, move p: Problem) { if !k.problems.contains(p) 
 
 /// Finds the columns, and fills in each layer's `stat` and `position` in `spec`.
 priv fn bind(mut spec: Spec, table: Table, shared: Shared = Shared {}) -> Bound fails { Problems } {
-    let k = Binder { spec: spec.clone(), rows: table.rows, names: table.names.clone(), columns: [], problems: [] }
+    let k = Binder { spec: spec.clone(), rows: table.rows, names: table.all_names(), columns: [], problems: [] }
     for name in spec.fields.keys() {
         if table.find(name) is .None { k.no_column(name, "fields.$name") }
     }
@@ -194,7 +194,7 @@ priv fn bind(mut spec: Spec, table: Table, shared: Shared = Shared {}) -> Bound 
     // Display channels such as point shape and text labels can identify subjects.
     let compared: Vec<str> = []
     for i in 0..layers.len() {
-        if !(spec.layers[i].geom is .Bracket) || spec.layers[i].stat is .Some(.Identity) | .Some(.PairedT) { continue }
+        if !spec.layers[i].takes_rows_for_subjects() { continue }
         let u = layers[i]
         for c in [u.x, u.y, u.group, u.color] {
             if c is .Some(j) { compared.push(k.columns[j].name.clone()) }

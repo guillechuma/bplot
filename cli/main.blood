@@ -156,7 +156,7 @@ priv fn execute(args: Bplot, json: bool, terminal: Terminal) -> str needs { std.
             if query is .Some(sql) { spec.query = checked(sql)? }
             spec.facts = Map.new()
             if spec.data is .Null { fail only(bplot.Problem { code: "no_shared_data", at: "data", message: "the plots of this figure have data of their own", suggest: "bplot describe ${if spec.plots.len() > 0 && spec.plots[0].files().len() > 0 { spec.plots[0].files()[0].1.clone() } else { "data.csv" }}" }) }
-            let data = load_data(spec, input.base, mut Shelf { keeps: false, paths: [], tables: [] }, move input.rows)?
+            let data = load_data(spec, input.base, mut Shelf { keeps: false, words: .None, paths: [], tables: [] }, move input.rows)?
             let found = data.table.describe()
             found.first = data.table.head(rows)
             for w in data.warnings { if !found.warnings.contains(w) { found.warnings.push(w.clone()) } }
@@ -431,7 +431,7 @@ priv fn plot_from(spec: bplot.Spec, base: str, room: Option<bplot.Room> = .None,
     let few: Option<Loaded> = if raw.is_empty() && bplot.Reducer.new(spec) is .Some(r) {
         if reduced([r], spec.files()[0].1, base) is .Some(tables) { .Some(Loaded { table: tables[0].clone(), rows: Map.new() }) } else { .None }
     } else { .None }
-    let data = few ?? load_data(spec, base, mut Shelf { keeps: false, paths: [], tables: [] }, move raw)?
+    let data = few ?? load_data(spec, base, mut Shelf { keeps: false, words: spec.words(), paths: [], tables: [] }, move raw)?
     let plot = bplot.draw(themed(spec, base)?, data.table, data.facts, room, hover)?
     plot.report.tables = data.rows
     for w in data.warnings { plot.report.warnings.push(w.clone()) }
@@ -447,33 +447,46 @@ priv const PIECE: u64 = 1 << 20
 /// row, or when anything is wrong, so that the usual way says what.
 fn reduced(move each: Vec<bplot.Reducer>, path: str, base: str) -> Option<Vec<bplot.Table>> needs { std.sys.Fs } {
     let r = bplot.Reducers.new(move each)
+    if in_pieces(path, base, { piece => r.push(piece) }) { .Some(r.tables()) } else { .None }
+}
+
+/// The columns of a large CSV file that are among `words`. Nothing when it has to be read whole.
+priv fn kept(words: Vec<str>, path: str, base: str) -> Option<bplot.Table> needs { std.sys.Fs } {
     if path == "-" { return .None }
+    let size = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(beside(path, base)))?.len } catch { std.sys.IoError { .. } => return .None }
+    let k = bplot.Keeper.new(words.clone(), size)
+    if in_pieces(path, base, { piece => k.push(piece) }) { .Some(k.table()) } else { .None }
+}
+
+/// Gives a large file to `push` in pieces. False when it has to be read whole, or changed meanwhile.
+priv fn in_pieces(path: str, base: str, push: |[u8]| -> bplot.ReduceStep) -> bool needs { std.sys.Fs } {
+    if path == "-" { return false }
     try {
         // A pipe loses what is in it when it is opened and closed, so this has to be known before.
-        if !(std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(beside(path, base)))?.kind is .File) { return .None }
+        if !(std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(beside(path, base)))?.kind is .File) { return false }
         let file = std.sys.Fs.open(beside(path, base), .Read)?
         defer std.sys.Fs.close(move file) ?? ()
         let before = std.sys.Fs.stat_fd(file)?
-        if before.len < LEAST_TO_REDUCE { return .None }
+        if before.len < LEAST_TO_REDUCE { return false }
         let piece = std.bytes.Bytes.with_capacity(PIECE)
         let at: u64 = 0
         while true {
             piece.clear()
             let got = std.sys.Fs.read_at(file, at, PIECE, mut piece)?
-            if at == 0 && (piece.view_of().starts_with(b"\x1F\x8B") || not_text(piece, path) is .Some(_)) { return .None }
+            if at == 0 && (piece.view_of().starts_with(b"\x1F\x8B") || not_text(piece, path) is .Some(_)) { return false }
             at += got
-            match r.push(piece) {
+            match push(piece) {
                 .More => {}
                 .Again => { at = 0 }
                 .Done => {
                     let after = std.sys.Fs.stat_fd(file)?
-                    return if after.len == before.len && after.modified == before.modified { .Some(r.tables()) } else { .None }
+                    return after.len == before.len && after.modified == before.modified
                 }
-                .GiveUp => return .None
+                .GiveUp => return false
             }
         }
-        .None
-    } catch { std.sys.IoError { .. } => .None }
+        false
+    } catch { std.sys.IoError { .. } => false }
 }
 
 /// The rows to plot, the answers to the facts, and how many rows each file had when a query made the rows.
