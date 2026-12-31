@@ -9,7 +9,14 @@ priv fn figure_from(spec: bplot.Spec, base: str, room: Option<bplot.Room>, hover
     let tables: Vec<Map<str, u64>> = []
     let warnings: Vec<bplot.Problem> = []
     let problems: Vec<bplot.Problem> = []
+    let fewer = reduced_parts(spec, base)
     for i in 0..spec.plots.len() {
+        if fewer[i] is .Some(table) {
+            by_plot.push(inputs.len())
+            tables.push(Map.new())
+            inputs.push(bplot.Input { table: table.clone(), facts: [] })
+            continue
+        }
         let part = spec.part(i)
         // Reuse the query result without copying its table or inheriting another panel's facts.
         if problems.is_empty() && part.facts.is_empty() {
@@ -47,6 +54,29 @@ priv fn figure_from(spec: bplot.Spec, base: str, room: Option<bplot.Room>, hover
     for i in 0..tables.len() { plot.report.plots[i].tables = tables[i].clone() }
     for w in warnings { if !plot.report.warnings.contains(w) { plot.report.warnings.push(w.clone()) } }
     move plot
+}
+
+/// The rows that decide each plot, for those whose file doesn't have to be in memory. A file is read once for all of its
+/// plots. If one of them or the figure needs it whole, all are drawn from that.
+priv fn reduced_parts(spec: bplot.Spec, base: str) -> Vec<Option<bplot.Table>> needs { std.sys.Fs } {
+    let out: Vec<Option<bplot.Table>> = [.None for _ in spec.plots]
+    let ways = [bplot.Reducer.for_part(spec, i) for i in 0..spec.plots.len()]
+    let files = [[path.clone() for (_, path) in spec.part(i).files()] for i in 0..spec.plots.len()]
+    // The error for a file that isn't there shouldn't wait for the others.
+    for list in files { for path in list { if path != "-" && !(std.sys.Fs.exists(beside(path, base)) ?? false) { return out } } }
+    let known: Vec<str> = if spec.facts.is_empty() { [] } else { [path.clone() for (_, path) in spec.files()] }
+    for i in 0..ways.len() { if ways[i] is .None { for path in files[i] { known.push(path.clone()) } } }
+    for i in 0..ways.len() {
+        if files[i].is_empty() || known.contains(files[i][0]) { continue }
+        let path = files[i][0].clone()
+        known.push(path.clone())
+        let same = [k for k in 0..ways.len() if files[k].contains(path)]
+        let each: Vec<bplot.Reducer> = []
+        for k in same { if ways[k] is .Some(r) { each.push(r.clone()) } }
+        let tables = reduced(move each, path, base) ?? continue
+        for n in 0..same.len() { out[same[n]] = .Some(tables[n].clone()) }
+    }
+    out
 }
 
 /// A problem from loading plot `i`, with its place in the figure. One without a place is about the file.

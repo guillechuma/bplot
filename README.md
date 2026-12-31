@@ -41,8 +41,8 @@ Click a chart to see its spec, or [browse all 46](examples/README.md).
 - **Charts you can revise.** `--save-spec` keeps a chart as a short JSON file to edit and draw again.
 - **Helpful messages.** Errors usually suggest a fix, and [warnings](docs/guide/reports.md) point out missing rows,
   hidden points and colors that are hard to tell apart.
-- **Big files.** A bar chart of 24.7 million rows, from an 856 MB file, took about 4 seconds and 2.5 GB of memory on an
-  Intel i7-12700.
+- **Big files.** A bar chart that counts 100 million rows, from a 2.7 GB CSV file, takes about 4 seconds and 40 MB of
+  memory on an Intel i7-12700. Charts that need every value, such as box plots, still read the file into memory.
 - **The same everywhere.** The font is built in, so a PNG looks the same on every machine.
 - **Ready for AI agents.** Reports and errors are JSON when piped, and a [skill](skills/bplot/SKILL.md) teaches agents to
   use it.

@@ -329,7 +329,31 @@ class Contract(unittest.TestCase):
             finally:
                 feeder.kill()
                 feeder.wait()
-        # A spec that is described or shared by the plots of a figure isn't reduced for one of its charts.
+        # The plots of a figure are read one after another, or all from memory if one needs that.
+        bars = {"aes": {"x": "kind", "color": "kind"}, "layers": [{"geom": "bar"}]}
+        for last, fewer in (({"aes": {"x": "value", "color": "kind"}, "layers": [{"geom": "histogram", "bins": 9}]}, True),
+                            ({"aes": {"x": "kind", "y": "value"}, "layers": [{"geom": "box"}]}, False)):
+            reports, pictures, memory = [], [], []
+            for file in ("large.csv", "fifo.csv"):
+                # Paths start at the folder of the spec.
+                (self.cwd / "sub").mkdir(exist_ok=True)
+                (self.cwd / "sub" / "f.json").write_text(json.dumps({"data": f"../{file}", "plots": [bars, last], "fields": {"kind": {"levels": [f"group {i}" for i in (4, 2, 1, 0)]}}}))
+                feeder = subprocess.Popen(["cp", "large.csv", "fifo.csv"], cwd=self.cwd) if file == "fifo.csv" else None
+                with tempfile.TemporaryFile() as out:
+                    child = subprocess.Popen([BINARY, "draw", "sub/f.json", "-o", "p.svg", "--json"], cwd=self.cwd, stdout=out)
+                    _, status, usage = os.wait4(child.pid, 0)
+                    child.returncode = os.waitstatus_to_exitcode(status)
+                    out.seek(0)
+                    reports.append(json.load(out))
+                if feeder:
+                    self.assertEqual(feeder.wait(30), 0)
+                self.assertEqual(child.returncode, 0, reports[-1])
+                pictures.append((self.cwd / "p.svg").read_bytes())
+                memory.append(usage.ru_maxrss)
+            self.assertEqual(reports[0], reports[1])
+            self.assertEqual(pictures[0], pictures[1])
+            self.assertEqual(memory[0] * 2 < memory[1], fewer)
+        # A spec that is described isn't reduced for its chart.
         histogram = {"data": "large.csv", "aes": {"x": "value"}, "layers": [{"geom": "histogram", "bins": 9}]}
         (self.cwd / "h.json").write_text(json.dumps(histogram))
         described = json.loads(self.cli("describe", "h.json"))

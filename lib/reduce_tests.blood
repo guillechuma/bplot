@@ -3,7 +3,7 @@
 namespace bplot
 
 /// A reducer for a plot that has one.
-priv fn reducer_of(spec: str) -> Reducer fails { Problems } { Reducer.new(Spec.parse(spec)?) ?? fail one(Problem { code: "not_reduced", at: "", message: spec.clone() }) }
+priv fn reducer_of(spec: str) -> Reducers fails { Problems } { Reducers.new([Reducer.new(Spec.parse(spec)?) ?? fail one(Problem { code: "not_reduced", at: "", message: spec.clone() })]) }
 
 /// The rows that a reducer keeps of a file read in pieces of `size` bytes, or nothing if it gives up. More than `few`
 /// ways to write numbers make tiles read the file twice.
@@ -11,13 +11,20 @@ priv fn reduced(spec: Spec, data: [u8], size: u64, few: u64 = MOST_WRITTEN) -> O
     let r = Reducer.new(spec)?
     r.tiles.x.most = few
     r.tiles.y.most = few
+    let tables = all_of([r], data, size)?
+    .Some(tables[0].clone())
+}
+
+/// The rows that a reducer keeps of a whole file.
+priv fn all_of(move each: Vec<Reducer>, data: [u8], size: u64) -> Option<Vec<Table>> {
+    let r = Reducers.new(move each)
     let at: u64 = 0
     while true {
         let end = std.num.min(at + size, data.len())
         match r.push(data[at..end]) {
             .More => { at = end }
             .Again => { at = 0 }
-            .Done => return .Some(r.table())
+            .Done => return .Some(r.tables())
             .GiveUp => return .None
         }
     }
@@ -231,7 +238,7 @@ priv fn passes(spec: str, data: [u8]) -> (u64, bool, u64) fails { Problems } {
     for time in [1u64, 2, 3] {
         let step = r.push(data)
         if step is .More { step = r.push(b"") }
-        if !(step is .Again) { return (time, step is .Done, if step is .Done { r.table().rows } else { 0 }) }
+        if !(step is .Again) { return (time, step is .Done, if step is .Done { r.tables()[0].clone().rows } else { 0 }) }
     }
     (4, false, 0)
 }
@@ -463,21 +470,21 @@ test "the default bins on a log axis are those that all numbers would get" {
             let r = reducer_of("{\"data\":\"d\",\"aes\":{\"x\":\"$name\"},\"layers\":[{\"geom\":\"histogram\"}],\"scales\":{\"x\":{\"type\":\"${if kind is .Log { "log" } else if kind is .Symlog { "symlog" } else { "linear" }}\"}}}")?
             let data = std.bytes.of_str("$name\n${std.text.join(cells.split(" "), "\n")}\n")
             assert r.push(data) == .More
-            r.numbers.known = ALWAYS_MOST_BINS
+            r.each[0].numbers.known = ALWAYS_MOST_BINS
             assert r.push(b"") == .Again
             let c = Table.parse(data.clone())?.column(0, Field { levels: [] })
             let drawn: Vec<f64> = [kind.even(x) for x in c.values if !(kind is .Log && x <= 0.0)]
-            assert r.bins == .Some(choose_bins(drawn, r.spec.layers[0], c, kind, "", ALWAYS_MOST_BINS)?)
+            assert r.each[0].bins == .Some(choose_bins(drawn, r.each[0].spec.layers[0], c, kind, "", ALWAYS_MOST_BINS)?)
         }
     }
     // The same for the only time with a part of a second.
     let r = reducer_of("{\"data\":\"d\",\"aes\":{\"x\":\"t\"},\"layers\":[{\"geom\":\"histogram\"}]}")?
     let data = std.bytes.of_str("t\n2024-05-05T10:00:00\n2024-05-05T10:00:30.5\n2024-05-05T10:01:00\n")
     assert r.push(data) == .More
-    r.numbers.known = ALWAYS_MOST_BINS
+    r.each[0].numbers.known = ALWAYS_MOST_BINS
     assert r.push(b"") == .Again
     let c = Table.parse(data.clone())?.column(0, Field { levels: [] })
-    assert r.bins == .Some(choose_bins(c.values, r.spec.layers[0], c, .Time, "", ALWAYS_MOST_BINS)?)
+    assert r.each[0].bins == .Some(choose_bins(c.values, r.each[0].spec.layers[0], c, .Time, "", ALWAYS_MOST_BINS)?)
 }
 
 /// 600 rows with some zeros, negative numbers, missing cells and rows without a panel.
@@ -562,8 +569,8 @@ test "tiles keep few rows of numbers that share a place" {
     for i in 0..4000 { ways.push("${i % 3}.${"0".repeat(i % 9 + 1)},$i\n"); logs.push("${2000000000000000 + i / 200},$i\n") }
     for (text, kind) in [(ways, "linear"), (logs, "log")] {
         let r = reducer_of(tiles("tile", "\"x\":\"x\",\"y\":\"y\"", ",\"bins\":3", ",\"scales\":{\"x\":{\"type\":\"$kind\"}}"))?
-        r.tiles.x.most = 3
-        assert r.push(std.bytes.of_str(text)) == .More && r.tiles.x.apart.len() < 10
+        r.each[0].tiles.x.most = 3
+        assert r.push(std.bytes.of_str(text)) == .More && r.each[0].tiles.x.apart.len() < 10
     }
 }
 
@@ -819,6 +826,69 @@ test "mistakes in the settings are found at the header" {
     }
     // Every column is looked at for a unit to convert to.
     assert Reducer.new(Spec.parse(typed(bars("\"x\":\"k\""), "\"a\":\"category\",\"v\":{\"unit\":\"mm\",\"display_unit\":\"cm\"},\"z\":\"category\""))?) is .None
+}
+
+/// Whether every plot of a figure is reduced. `files` has the one of each plot. Fails if the figure is then another one.
+priv fn is_figure_reduced(spec: str, files: [str]) -> bool fails { Problems, Problem, svg.Error, image.Error } {
+    let figure = Spec.parse(spec)?
+    let few: Vec<Input> = [Input { table: Table.new([]), facts: [] } for _ in files]
+    let whole: Vec<Input> = []
+    for i in 0..files.len() {
+        whole.push(Input { table: Table.parse(std.bytes.of_str(files[i]))?, facts: [] })
+        let same = [k for k in 0..files.len() if files[k] == files[i]]
+        if same[0] < i { continue }
+        let each: Vec<Reducer> = []
+        for k in same { each.push(Reducer.for_part(figure, k) ?? return false) }
+        let tables = all_of(move each, std.bytes.of_str(files[i]), 99) ?? return false
+        for n in 0..same.len() { few[same[n]].table = tables[n].clone() }
+    }
+    let (a, b) = (draw_figure(figure, move few, [], .None, true)?, draw_figure(figure, move whole, [], .None, true)?)
+    assert std.json.encode(a.report) == std.json.encode(b.report) && std.json.encode(a.resolved) == std.json.encode(b.resolved)
+    assert a.scene.to_html()?.eq(b.scene.to_html()?)
+    true
+}
+
+test "the plots of a figure are reduced with what they share" {
+    let one = panel_rows(true)
+    // Its colors come in another order, and some are only here. It has no `site`.
+    let other = "x,k,y,n\n"
+    for i in 0..300 { other.push("${i * 31 % 97}.5,${["d", "c", "a"][i / 2 % 3]},${i % 60},${i % 4}\n") }
+    let plots = [
+        "{\"aes\":{\"x\":\"k\",\"color\":\"k\"},\"layers\":[{\"geom\":\"bar\"}]}", "{\"aes\":{\"x\":\"x\",\"color\":\"k\"},\"layers\":[{\"geom\":\"histogram\",\"bins\":6}]}"
+        "{\"aes\":{\"x\":\"k\",\"y\":\"y\",\"color\":\"k\"},\"layers\":[{\"geom\":\"bar\",\"stat\":\"mean\"}]}", "{\"aes\":{\"x\":\"x\",\"y\":\"y\",\"color\":\"k\"},\"layers\":[{\"geom\":\"trend\",\"stat\":\"linear\"}]}"
+        "{\"aes\":{\"x\":\"x\",\"y\":\"k\"},\"layers\":[{\"geom\":\"tile\"}]}"
+    ]
+    let sites = "\"site\":{\"levels\":[\"Quito\",\"Oslo\",\"Lima\"]}"
+    let files = [one, other]
+    for more in [
+        "", ",\"scales\":{\"color\":{\"values\":{\"d\":\"#0072B2\",\"b\":\"#D55E00\"}}}", ",\"fields\":{$sites}", ",\"theme\":\"dark\",\"labels\":{\"title\":\"T\"},\"fields\":{\"k\":\"category\",\"y\":{\"unit\":\"mm\"},$sites}"
+    ] {
+        for (a, b) in [(0u64, 2u64), (1, 0), (2, 3), (3, 1), (4, 2), (0, 4)] {
+            // No plot of these has all names that have a color.
+            if (a == 4 || b == 4) && more.contains("values") { continue }
+            let last = "${plots[b][0..plots[b].len() - 1]},\"data\":\"e\"}"
+            // The names of the second file are those of a color scale or a setting that the first doesn't have.
+            assert is_figure_reduced("{\"data\":\"d\",\"plots\":[${plots[a]},$last]$more}", files)?
+        }
+    }
+    // Some need the file once, some twice, and a mean first has to find its numbers.
+    for name in ["01234", "43210", "200", "32", "14"] {
+        let order = [(b - '0').to_u64() for b in std.bytes.of_str(name)]
+        let all = std.text.join([plots[k].clone() for k in order], ",")
+        assert is_figure_reduced("{\"data\":\"d\",\"plots\":[$all]}", [files[0].clone() for _ in order])?
+        // A plot that gives up late has all of them give up.
+        assert !is_figure_reduced("{\"data\":\"d\",\"plots\":[$all,${plots[2]}]}", ["${files[0]}1,x,a,Oslo,2020\n" for _ in 0..order.len() + 1])?
+    }
+    // The first row has a number for one mean, and the second for the other.
+    let (v, w) = (one_each("bar", "mean", "\"x\":\"k\",\"y\":\"v\""), one_each("bar", "mean", "\"x\":\"k\",\"y\":\"w\""))
+    let gaps = "k,v,w\na,1,\nb,2,3\na,4,5\n"
+    for both in ["$v,$w", "$w,$v"] { assert is_figure_reduced("{\"data\":\"d\",\"plots\":[$both]}", [gaps.clone(), gaps.clone()])? }
+    // The shapes are for a plot that isn't reduced. The tiles have to choose their grid.
+    let shaped = Spec.parse("{\"data\":\"d\",\"plots\":[${plots[2]},${plots[4]},{\"aes\":{\"x\":\"x\",\"y\":\"y\",\"shape\":\"k\"},\"layers\":[{\"geom\":\"point\"}]}],\"scales\":{\"shape\":{\"values\":{\"a\":\"square\"}}}}")?
+    for i in [0u64, 1] { if Reducer.for_part(shaped, i) is .Some(r) { r.tiles.x.most = 3; assert all_of([r], std.bytes.of_str(files[0]), 99) is .Some(_) } else { assert false } }
+    // A setting of its own has to be about a column of its own.
+    let own = "{\"data\":\"d\",\"plots\":[${plots[0]},${plots[0][0..plots[0].len() - 1]},\"data\":\"e\",\"fields\":{$sites}}]}"
+    assert !is_figure_reduced(own, files)?
 }
 
 test "names are sorted by the rows that a log axis draws" {

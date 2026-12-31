@@ -428,7 +428,9 @@ priv fn parsed_spec(path: str, bytes: [u8]) -> (bplot.Spec, str) fails { bplot.P
 /// what its marks are, for a web page.
 priv fn plot_from(spec: bplot.Spec, base: str, room: Option<bplot.Room> = .None, hover: bool = false, move raw: Vec<u8> = []) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     if !spec.plots.is_empty() { return figure_from(spec, base, room, hover)? }
-    let few: Option<Loaded> = if raw.is_empty() { if reduced(spec, base) is .Some(table) { .Some(Loaded { table: move table, rows: Map.new() }) } else { .None } } else { .None }
+    let few: Option<Loaded> = if raw.is_empty() && bplot.Reducer.new(spec) is .Some(r) {
+        if reduced([r], spec.files()[0].1, base) is .Some(tables) { .Some(Loaded { table: tables[0].clone(), rows: Map.new() }) } else { .None }
+    } else { .None }
     let data = few ?? load_data(spec, base, mut Shelf { keeps: false, paths: [], tables: [] }, move raw)?
     let plot = bplot.draw(themed(spec, base)?, data.table, data.facts, room, hover)?
     plot.report.tables = data.rows
@@ -441,11 +443,10 @@ priv const LEAST_TO_REDUCE: u64 = 8 << 20
 
 priv const PIECE: u64 = 1 << 20
 
-/// The rows that decide the plot of a large CSV file, which is read in pieces. Nothing when the plot needs every
+/// The rows that decide each plot of a large CSV file, which is read in pieces. Nothing when a plot needs every
 /// row, or when anything is wrong, so that the usual way says what.
-priv fn reduced(spec: bplot.Spec, base: str) -> Option<bplot.Table> needs { std.sys.Fs } {
-    let r = bplot.Reducer.new(spec)?
-    let path = spec.files()[0].1.clone()
+fn reduced(move each: Vec<bplot.Reducer>, path: str, base: str) -> Option<Vec<bplot.Table>> needs { std.sys.Fs } {
+    let r = bplot.Reducers.new(move each)
     if path == "-" { return .None }
     try {
         // A pipe loses what is in it when it is opened and closed, so this has to be known before.
@@ -466,7 +467,7 @@ priv fn reduced(spec: bplot.Spec, base: str) -> Option<bplot.Table> needs { std.
                 .Again => { at = 0 }
                 .Done => {
                     let after = std.sys.Fs.stat_fd(file)?
-                    return if after.len == before.len && after.modified == before.modified { .Some(r.table()) } else { .None }
+                    return if after.len == before.len && after.modified == before.modified { .Some(r.tables()) } else { .None }
                 }
                 .GiveUp => return .None
             }

@@ -18,9 +18,9 @@ A figure that takes too long moves to the next version.
 
 - [x] **1. Pipes.** `bplot draw - --x a` plots data from standard input. More than 4 GB there says so. No false
   `all_zero` warning for the `0 AS zero` column that the guide recommends.
-- [ ] **2. Streaming.** Histograms, counted bars, sums, means, straight trends, and tiles and hexbins that count or average, from
+- [x] **2. Streaming.** Histograms, counted bars, sums, means, straight trends, and tiles and hexbins that count or average, from
   CSV and TSV work. Small multiples of all of them work too, and so do log axes, `domain`,
-  dates in histograms, trends and tiles, and `fields`. Next are figures.
+  dates in histograms, trends and tiles, `fields`, and figures.
 - [ ] **3. Less memory for the rest.** Medians, boxes, densities, points and lines need every value. Keep only the
   columns that a plot uses, as numbers, instead of the file and the place of every cell. Then gzip, and Parquet by row
   group if that isn't enough for it.
@@ -55,6 +55,9 @@ it stands for. Binding, layout, legends, reports and renderers then work as they
   20,000 ways to write times on both axes, counts need one pass, and so do sums if no two pairs of cells share a tile.
 - An axis that is binned, fitted or measured has a gate for the numbers that it draws. Rows with others are kept apart by the reason why they are dropped, and
   still say what their column is.
+- A file is split into cells once for all plots of a figure that use it. One after another, twelve histograms of a file
+  with 100 columns took 2.3 times as long as reading it whole. Now they take 0.44 times as long. If one plot turns out to
+  need the whole file, all of them are drawn from that, so they always show the same data.
 - From 520,000 rows, a histogram always asks for 60 bins before rounding their width, so it needs no sorting.
 
 ### Checks

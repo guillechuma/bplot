@@ -373,6 +373,34 @@ test "the plots of a figure share files, and can have their own" {
     }
 }
 
+test "a large file is read in pieces if no plot of the figure needs all of it" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        let text = "k,v,w\n"
+        for i in 0..720_000 { text.push("${["a", "b", "c"][i % 3]},${i % 1000}.25,${i % 97}\n") }
+        assert text.len() > LEAST_TO_REDUCE
+        std.sys.Fs.write("a.csv", std.bytes.of_str(text))?
+        // The last number turns out to be a word.
+        text.push("a,x,1\n")
+        std.sys.Fs.write("late.csv", std.bytes.of_str(text))?
+        std.sys.Fs.write("small.csv", std.bytes.of_str("k,v,w\na,1,2\nb,2,3\n"))?
+        let bars = "\"aes\":{\"x\":\"k\"},\"layers\":[{\"geom\":\"bar\"}]"
+        let means = "\"aes\":{\"x\":\"k\",\"y\":\"v\"},\"layers\":[{\"geom\":\"bar\",\"stat\":\"mean\"}]"
+        let boxes = "\"aes\":{\"x\":\"k\",\"y\":\"v\"},\"layers\":[{\"geom\":\"box\"}]"
+        for (plots, more, expected) in [
+            ("{$bars},{$means}", "", "yes yes"), ("{$bars},{$boxes}", "", "no no"), ("{$boxes,\"data\":\"small.csv\"},{$bars}", "", "no yes"), ("{$bars},{$bars,\"query\":\"SELECT * FROM data\"}", "", "no no")
+            ("{$bars},{$means,\"data\":\"none.csv\"}", "", "no no"), ("{$bars},{$means}", ",\"facts\":{\"n\":\"SELECT count(*) FROM data\"}", "no no"), ("{$bars,\"data\":\"late.csv\"},{$means,\"data\":\"late.csv\"},{$bars,\"data\":\"late.csv\"},{$means}", "", "no no no yes")
+        ] {
+            let spec = bplot.Spec.parse("{\"data\":\"a.csv\",\"plots\":[$plots]$more}")?
+            let found = reduced_parts(spec, "")
+            assert std.text.join([if f is .Some(_) { "yes" } else { "no" } for f in found], " ") == expected
+        }
+        // Only the query says how many rows its file has.
+        let spec = bplot.Spec.parse("{\"data\":\"a.csv\",\"plots\":[{$bars},{$bars,\"data\":\"small.csv\",\"query\":\"SELECT * FROM data\"}]}")?
+        let report = figure_from(spec, "", .None, false)?.report
+        assert report.plots[0].tables.is_empty() && report.plots[1].tables.len() == 1 && report.rows.read == 720_002
+    }
+}
+
 test "edit changes a plot of a figure" {
     let figure = r#"{"data":"d.csv","plots":[{"aes":{"x":"a","y":"b"},"layers":[{"geom":"point"}]}]}"#
     let out = try { edited(figure, ["plots[0].labels.title=Up\\nand down", "layout=[\"a\"]"])? } catch { bplot.Problems { list } => list[0].code.clone() }

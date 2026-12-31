@@ -4,14 +4,14 @@
 /// be is given up, and the caller reads the whole file.
 namespace bplot
 
-/// What a [[Reducer]] needs next.
+/// What [[Reducers]] need next.
 @derive(Copy, Eq, Show)
 pub enum ReduceStep {
     /// The next piece.
     More
     /// The file from its start again.
     Again
-    /// Nothing. [[Reducer.table]] has the rows.
+    /// Nothing. [[Reducers.tables]] has the rows.
     Done
     /// It can't do this file. Read all of it instead.
     GiveUp
@@ -128,12 +128,7 @@ pub struct Reducer {
     /// Whether this is the time that keeps rows. Before it, a histogram looks for its bins, and a sum or mean for the
     /// column it is of.
     priv keeping: bool
-    /// The first bytes, until they have the whole header.
-    priv head: Vec<u8>
-    priv reader: csv.StreamReader
-    priv started: bool
     priv names: Vec<str>
-    priv header_read: bool
     priv places: Kept
     /// Only used with a `color`.
     priv colors: Kept
@@ -163,6 +158,9 @@ pub struct Reducer {
     /// The tally of each place in all colors and panels, by its number in `places`. Only used when names are sorted by it.
     priv wholes: Vec<Tally>
     priv sorts: bool
+    /// What the plot takes from its figure: scales, and `fields` that can be about columns of other plots.
+    priv shared: Shared
+    priv lent: Vec<str>
     /// Tiles and hexagons only use this, the reader and the names.
     priv tiled: bool
     priv tiles: Tiles
@@ -204,71 +202,135 @@ pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
     if !tiled && stat is .Count | .Bin && (if spec.aes.x is .Some(_) { spec.scales.y } else { spec.scales.x }).kind is .Some(.Log) { return .None }
     let own = spec.clone()
     // The grid of tiles is worked out with the whole spec, whose theme may be a file that only the caller can read.
-    // Its colors are for the counts and sums at the end.
-    if tiled { own.theme = .Str { value: "light" }; own.scales.color = plain_colors() }
+    // Its colors are for the counts and sums at the end, and shapes for other plots of its figure.
+    if tiled { own.theme = .Str { value: "light" }; own.scales.color = plain_colors(); own.scales.shape.values = Map.new() }
     .Some(Reducer {
-        spec: move own, stat, keeping: tiled || stat is .Count | .Linear, head: []
-        reader: csv.StreamReader.new(csv.Options {}), started: false, names: [], header_read: false
+        spec: move own, stat, keeping: tiled || stat is .Count | .Linear
+        names: []
         places: Kept {}, colors: Kept {}
         measured: .None, numbers: Numbers {}, others: Numbers {}, place_gate: Gate {}, times: .None, number_gate: Gate {}, across: Numbers {}, points: [], lines: [], row: 0, rows: 0, bins: .None, kept: Map.new(), left: [], wholes: [Tally {}]
-        panels: Panels {}, sorts: sides == 2 && (hued || spec.facet is .Some(_)) && sorted, tiled, tiles: Tiles {}
+        panels: Panels {}, sorts: sides == 2 && (hued || spec.facet is .Some(_)) && sorted, shared: Shared {}, lent: [], tiled, tiles: Tiles {}
     })
 }
 
-/// Takes the next piece of the file. An empty one ends it.
-pub fn Reducer.push(mut r: Reducer, piece: [u8]) -> ReduceStep {
-    if !r.started {
-        r.head.push_bytes(piece)
-        if piece.len() > 0 && !has_line(r.head) { return if r.head.len() > LONGEST_HEADER { .GiveUp } else { .More } }
-        let from = csv.bom_len(r.head)
-        let delimiter = delimiter_of(r.head[from..r.head.len()])
+/// A reducer for plot `i` of a figure, as [[ready_parts]] draws it.
+pub fn Reducer.for_part(figure: Spec, i: u64) -> Option<Reducer> {
+    let r = Reducer.new(figure.part(i))?
+    r.shared = figure.shared_with(i)
+    r.lent = figure.fields.keys()
+    .Some(r)
+}
+
+/// Reducers for plots of the same file, which is split into cells once for all of them.
+pub struct Reducers {
+    priv each: Vec<Reducer>
+    /// Those that have all they need.
+    priv done: Vec<bool>
+    /// The first bytes, until they have the whole header.
+    priv head: Vec<u8>
+    priv reader: csv.StreamReader
+    priv started: bool
+    priv header_read: bool
+    priv columns: u64
+    /// Whether one still looks for the column that its sum is of. The others wait, because the first row mostly tells.
+    priv looks: bool
+}
+
+pub fn Reducers.new(move each: Vec<Reducer>) -> Reducers {
+    let looks = for r in each { if r.looks() { break true } } else { false }
+    Reducers { done: [false for _ in each], each, head: [], reader: csv.StreamReader.new(csv.Options {}), started: false, header_read: false, columns: 0, looks }
+}
+
+/// Takes the next piece of the file. An empty one ends it. If one plot needs the whole file, all give up.
+pub fn Reducers.push(mut g: Reducers, piece: [u8]) -> ReduceStep {
+    if !g.started {
+        g.head.push_bytes(piece)
+        if piece.len() > 0 && !has_line(g.head) { return if g.head.len() > LONGEST_HEADER { .GiveUp } else { .More } }
+        let from = csv.bom_len(g.head)
+        let delimiter = delimiter_of(g.head[from..g.head.len()])
         // Those files may have decimal commas. JSON, Parquet and Arrow have readers of their own.
-        if delimiter == ';' || is_parquet(r.head) || is_arrow(r.head) || first_marks(r.head).0 is '{' | '[' { return .GiveUp }
-        r.reader = csv.StreamReader.new(csv.Options { delimiter })
-        r.reader.feed(r.head[from..r.head.len()])
-        r.head = []
-        r.started = true
-    } else { r.reader.feed(piece) }
-    if piece.len() == 0 { r.reader.finish() }
+        if delimiter == ';' || is_parquet(g.head) || is_arrow(g.head) || first_marks(g.head).0 is '{' | '[' { return .GiveUp }
+        g.reader = csv.StreamReader.new(csv.Options { delimiter })
+        g.reader.feed(g.head[from..g.head.len()])
+        g.head = []
+        g.started = true
+    } else { g.reader.feed(piece) }
+    if piece.len() == 0 { g.reader.finish() }
     let spans: Vec<csv.FieldSpan> = []
     while true {
-        let step = try { r.reader.next_row(mut spans)? } catch {
+        let step = try { g.reader.next_row(mut spans)? } catch {
             csv.Error.UnclosedQuote { .. } | csv.Error.BareQuote { .. } | csv.Error.TrailingAfterQuote { .. } | csv.Error.FieldTooLarge { .. } | csv.Error.TooManyFields { .. } => return .GiveUp
         }
         if !(step is .Row { .. }) { break }
-        if !r.take(mut spans) { return .GiveUp }
-        // One row can tell what a sum is of.
-        if !r.keeping && r.measured is .Some(_) { r.start_again(); return .Again }
+        let looked = g.looks
+        if !g.take(mut spans) { return .GiveUp }
+        if looked && !g.looks { return g.start_again() }
     }
     if piece.len() > 0 { return .More }
-    if r.names.is_empty() { return .GiveUp }
-    if r.tiled {
-        let step = r.tiles.finish(r.spec, r.names)
-        if step is .Again { r.start_again() }
-        return step
+    if g.columns == 0 || g.looks { return .GiveUp }
+    let again = false
+    for i in 0..g.each.len() {
+        if g.done[i] { continue }
+        match g.each[i].finish() {
+            .Again => { again = true }
+            .Done => { g.done[i] = true }
+            _ => return .GiveUp
+        }
     }
+    if again { g.start_again() } else { .Done }
+}
+
+priv fn Reducers.start_again(mut g: Reducers) -> ReduceStep {
+    g.started = false
+    g.header_read = false
+    .Again
+}
+
+/// Takes the header or a row. False when the file has to be read whole, also for its mistakes, which the usual way
+/// reports.
+priv fn Reducers.take(mut g: Reducers, mut spans: Vec<csv.FieldSpan>) -> bool {
+    let data = g.reader.buffer()
+    if !g.header_read {
+        g.header_read = true
+        if g.columns > 0 { return true }
+        g.columns = spans.len()
+        return for i in 0..g.each.len() { if !g.each[i].take_header(data, spans) { break false } } else { true }
+    }
+    if is_blank(mut spans, g.columns) { return true }
+    if spans.len() != g.columns { return false }
+    if !g.looks { return for i in 0..g.each.len() { if !g.done[i] && !g.each[i].take(data, spans) { break false } } else { true } }
+    g.looks = false
+    for i in 0..g.each.len() {
+        if g.each[i].looks() && !g.each[i].find_measured(data, spans) { return false }
+        if g.each[i].looks() { g.looks = true }
+    }
+    true
+}
+
+/// The rows that are left for each plot. See [[Reducer.table]].
+pub fn Reducers.tables(g: Reducers) -> Vec<Table> { [r.table() for r in g.each] }
+
+/// Whether it still has to find the column that a sum or mean is of.
+priv fn Reducer.looks(r: Reducer) -> bool { !r.keeping && !(r.stat is .Bin) }
+
+/// What comes after the last row.
+priv fn Reducer.finish(mut r: Reducer) -> ReduceStep {
+    if r.tiled { return r.tiles.finish(r.spec, r.names) }
     if r.keeping {
         let again = !r.lines.is_empty()
         if (r.stat is .Bin || again) && r.row != r.rows { return .GiveUp }
         if !again && !r.is_sure() { return .GiveUp }
         if again || !(r.stat is .Linear) { return .Done }
         r.lines = [p.line() for p in r.points]
-    } else if !(r.stat is .Bin) || !r.choose() { return .GiveUp }
+    } else if !r.choose() { return .GiveUp }
     r.rows = r.row
-    r.start_again()
+    r.row = 0
+    r.keeping = true
     .Again
 }
 
-/// Gets ready to keep rows.
-priv fn Reducer.start_again(mut r: Reducer) {
-    r.keeping = true
-    r.started = false
-    r.header_read = false
-    r.row = 0
-}
-
 /// The rows that are left, in the order of the file, each with the rows it stands for. Rows for telling numbers follow.
-pub fn Reducer.table(r: Reducer) -> Table {
+priv fn Reducer.table(r: Reducer) -> Table {
     if r.tiled { return r.tiles.table(r.names) }
     let t = Table.new([n.clone() for n in r.names])
     for i in 0..r.left.len() { r.put(mut t, r.left[i], r.left[i].place, r.left[i].number, r.left[i].tally, if r.points.is_empty() { Points {} } else { r.points[i].clone() }) }
@@ -341,20 +403,11 @@ priv fn Reducer.choose(mut r: Reducer) -> bool {
     true
 }
 
-/// Takes the header or a row. False when the file has to be read whole, also for its mistakes, which the usual way
-/// reports.
-priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
-    if !r.header_read {
-        r.header_read = true
-        return !r.names.is_empty() || r.take_header(spans)
-    }
-    if is_blank(mut spans, r.names.len()) { return true }
-    if spans.len() != r.names.len() { return false }
-    let data = r.reader.buffer()
+/// Takes a row. False when the file has to be read whole.
+priv fn Reducer.take(mut r: Reducer, data: [u8], spans: [csv.FieldSpan]) -> bool {
     if r.tiled { return r.tiles.take(data, spans) }
     let row = r.row
     r.row += 1
-    if !r.keeping && !(r.stat is .Bin) { return r.find_measured(data, spans) }
     let panel = r.panels.read(data, spans) ?? return false
     let has_panel = r.panels.has(panel)
     let place = plain_cell(data, spans[r.places.at]) ?? return false
@@ -435,15 +488,18 @@ priv fn Reducer.read_place(mut r: Reducer, cell: [u8]) -> Option<f64> {
     if x.is_nan() { .None } else { .Some(x) }
 }
 
-priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
-    let data = r.reader.buffer()
+priv fn Reducer.take_header(mut r: Reducer, data: [u8], spans: [csv.FieldSpan]) -> bool {
     for s in spans {
         let name = std.text.from_utf8_lossy(plain_cell(data, s) ?? return false).trim().clone()
         if name.contains("\u{FFFD}") { return false }
         r.names.push(name)
     }
     try { check_names(r.names)? } catch { Problem { .. } => return false }
-    for name in r.spec.fields.keys() { if r.find(name) is .None { return false } }
+    for name in r.spec.fields.keys() {
+        if r.find(name) is .Some(_) { continue }
+        if !r.lent.contains(name) { return false }
+        r.spec.fields.remove(name)
+    }
     if r.spec.facet is .Some(facet) {
         for name in [facet.wrap.clone(), facet.rows.clone(), facet.cols.clone()] {
             if name is .None { continue }
@@ -504,7 +560,7 @@ priv fn Reducer.kept_of(r: Reducer, name: str) -> Option<Kept> {
 priv fn Reducer.find(r: Reducer, name: str) -> Option<u64> { r.names.find_index({ n => n == name }) }
 
 /// Finds out whether a sum is of x or y, from the first row that has both. [[Reducer.is_sure]] checks it with all rows.
-priv fn Reducer.find_measured(mut r: Reducer, data: [u8], spans: Vec<csv.FieldSpan>) -> bool {
+priv fn Reducer.find_measured(mut r: Reducer, data: [u8], spans: [csv.FieldSpan]) -> bool {
     let (x, y) = (r.find(r.spec.aes.x ?? "") ?? return false, r.find(r.spec.aes.y ?? "") ?? return false)
     let (across, up) = (plain_cell(data, spans[x]) ?? return false, plain_cell(data, spans[y]) ?? return false)
     if is_missing(across) || is_missing(up) { return true }
@@ -516,6 +572,7 @@ priv fn Reducer.find_measured(mut r: Reducer, data: [u8], spans: Vec<csv.FieldSp
     r.number_gate = gate_of(if of == y { r.spec.scales.y.clone() } else { r.spec.scales.x.clone() }, false) ?? return false
     let place = if of == x { y } else { x }
     r.places = Kept { at: place, set: r.set_for(place) }
+    r.keeping = true
     true
 }
 
@@ -528,7 +585,7 @@ priv fn Reducer.is_sure(r: Reducer) -> bool {
     if r.is_times() && !((r.stat is .Linear || r.numbers.are_written()) && r.others.are_written() && r.across.are_written()) { return false }
     let table = r.table()
     let spec = r.spec.clone()
-    let b = try { bind(mut spec, table)? } catch { Problems { .. } => return false }
+    let b = try { bind(mut spec, table, r.shared)? } catch { Problems { .. } => return false }
     let u = b.layers[0]
     let drawn = usable_rows(b, 0, spec.layers[0], table.rows).drawn
     let c = r.measured ?? return r.has_its_bins(b, table, drawn)
