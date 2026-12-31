@@ -279,13 +279,14 @@ class Contract(unittest.TestCase):
     def test_large_files(self):
         """A large file is read in pieces, and a pipe isn't, so both have to draw the same."""
         with (self.cwd / "large.csv").open("w") as out:
-            out.write("value,kind,text\n")
+            out.write("value,kind,text,other\n")
             for i in range(600_000):
-                out.write(f"{i * 7919 % 100003 / 8},group {i * i % 7},some more text\n")
+                out.write(f"{i * 7919 % 100003 / 8},group {i * i % 7},some more text,{i * 31 % 977}\n")
         os.mkfifo(self.cwd / "fifo.csv")
         for flags in (["--x", "value", "--geom", "histogram"], ["--x", "value", "--geom", "histogram", "--bins", "9", "--color", "kind"],
                       ["--y", "kind", "--geom", "bar"], ["--x", "kind", "--y", "value", "--geom", "bar", "--stat", "sum"],
-                      ["--x", "value", "--y", "kind", "--geom", "point", "--stat", "mean"]):
+                      ["--x", "value", "--y", "kind", "--geom", "point", "--stat", "mean"],
+                      ["--x", "value", "--y", "other", "--color", "kind", "--geom", "trend"]):
             reports, pictures, memory = [], [], []
             for file in ("large.csv", "-", "fifo.csv"):
                 feeder = subprocess.Popen(["cp", "large.csv", "fifo.csv"], cwd=self.cwd) if file == "fifo.csv" else None

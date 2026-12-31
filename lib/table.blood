@@ -11,6 +11,8 @@ pub struct Table {
     tallies: Vec<Tally> = []
     /// For names that are split by color and sorted: for each row, the tally of its name in all colors. Otherwise empty.
     wholes: Vec<Tally> = []
+    /// For a straight trend: the points that each row stands for. Otherwise empty.
+    points: Vec<Points> = []
     priv data: Vec<u8>
     /// Row by row, `names.len()` fields each.
     priv fields: Vec<CellSpan>

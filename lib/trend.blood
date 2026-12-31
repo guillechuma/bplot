@@ -9,9 +9,11 @@ priv const SPAN: f64 = 0.75
 priv const EVEN_OUT: u64 = 6
 
 /// A straight line through points, by least squares.
-@derive(Copy)
 struct Straight {
     slope: f64
+    /// The other numbers count from here. It is the lowest value of a tight cluster, and otherwise zero.
+    x0: f64
+    y0: f64
     /// The middle of the points, which the line goes through.
     x: f64
     y: f64
@@ -27,31 +29,131 @@ struct Straight {
 /// even when the mean in the original coordinates would round to one of the observations.
 priv fn take_origin(mut values: Vec<f64>) -> f64 {
     let (lo, hi) = extent(values)
-    if hi - lo >= lo.abs().min(hi.abs()) { return 0.0 }
-    for v in mut values { v -= lo }
-    lo
+    let from = origin_of(lo, hi)
+    if from != 0.0 { for v in mut values { v -= from } }
+    from
 }
 
-priv fn straight_line(xs: [f64], ys: [f64]) -> Straight {
-    let n = xs.len().to_f64()
-    let (x, y) = (sum_of(xs) / n, sum_of(ys) / n)
-    let (sxx, sxy, syy): (f64, f64, f64) = (0.0, 0.0, 0.0)
-    for i in 0..xs.len() {
-        let (dx, dy) = (xs[i] - x, ys[i] - y)
-        sxx += dx * dx
-        sxy += dx * dy
-        syy += dy * dy
-    }
-    let slope = sxy / sxx
-    // Subtracting the explained sum of squares from syy loses small residuals on steep lines.
-    let left: f64 = 0.0
-    for i in 0..xs.len() {
-        let residual = (ys[i] - y) - slope * (xs[i] - x)
-        left += residual * residual
-    }
-    let r2: Option<f64> = if syy > 0.0 { .Some((1.0 - left / syy).max(0.0)) } else { .None }
-    Straight { slope, x, y, spread: sxx, error: (left / (n - 2.0).max(1.0)).sqrt(), r2, n: xs.len() }
+priv fn origin_of(lo: f64, hi: f64) -> f64 { if hi - lo >= lo.abs().min(hi.abs()) { 0.0 } else { lo } }
+
+/// A sum with twice the digits of a number, so the order of what it adds up doesn't show.
+@derive(Copy)
+struct Exact { sum: f64 = 0.0, rest: f64 = 0.0 }
+
+fn Exact.add(mut e: Exact, x: f64, rest: f64 = 0.0) {
+    let sum = e.sum + x
+    let part = sum - e.sum
+    let lost = (e.sum - (sum - part)) + (x - part) + e.rest + rest
+    e.sum = sum + lost
+    e.rest = lost - (e.sum - sum)
 }
+
+/// Adds `a * b`. What rounding took from `a` and `b` themselves goes in `more`.
+fn Exact.add_product(mut e: Exact, a: f64, b: f64, more: f64 = 0.0) {
+    let product = a * b
+    e.add(product, std.f64.fma(a, b, 0.0 - product) + more)
+}
+
+/// `a - b`, and what rounding took from it.
+priv fn gap(a: f64, b: f64) -> (f64, f64) {
+    let d = a - b
+    let back = d - a
+    (d, (a - (d - back)) - (b + back))
+}
+
+fn Exact.divided(e: Exact, by: f64) -> Exact {
+    let first = e.sum / by
+    let more = (std.f64.fma(0.0 - first, by, e.sum) + e.rest) / by
+    let sum = first + more
+    Exact { sum, rest: more - (sum - first) }
+}
+
+/// What a straight line needs of its points. They come one by one, in any order, and then all once more for how far
+/// they are from the line. So a file that doesn't fit in memory gets the same line. See [[Reducer]].
+struct Points {
+    n: u64 = 0
+    x: Ends = Ends {}
+    y: Ends = Ends {}
+    /// Sums of the distances from the first point, and of their products.
+    across: Exact = Exact {}
+    up: Exact = Exact {}
+    xx: Exact = Exact {}
+    xy: Exact = Exact {}
+    yy: Exact = Exact {}
+    /// The squared distances from the line.
+    left: Tally = Tally {}
+}
+
+/// The first, lowest and highest value.
+@derive(Copy)
+struct Ends { first: f64 = 0.0, lo: f64 = 0.0, hi: f64 = 0.0 }
+
+fn Ends.reach(mut r: Ends, x: f64, first: bool) {
+    if first { r = Ends { first: x, lo: x, hi: x } }
+    r.lo = r.lo.min(x)
+    r.hi = r.hi.max(x)
+}
+
+fn Points.add(mut p: Points, x: f64, y: f64) {
+    p.x.reach(x, p.n == 0)
+    p.y.reach(y, p.n == 0)
+    p.n += 1
+    // A first point far from the others would take the same digits from all of them.
+    let (dx, ex) = gap(x, p.x.first)
+    let (dy, ey) = gap(y, p.y.first)
+    p.across.add(dx, ex)
+    p.up.add(dy, ey)
+    p.xx.add_product(dx, dx, 2.0 * dx * ex)
+    p.xy.add_product(dx, dy, dx * ey + dy * ex)
+    p.yy.add_product(dy, dy, 2.0 * dy * ey)
+}
+
+/// Adds how far a point is from the finished line. Subtracting the explained sum of squares from the whole one instead
+/// loses small distances on steep lines.
+fn Points.miss(mut p: Points, line: Straight, x: f64, y: f64) {
+    let off = (y - line.y0 - line.y) - line.slope * (x - line.x0 - line.x)
+    p.left.add(off * off)
+}
+
+/// A sum of products of distances from the first point, as distances from the middle.
+priv fn Points.around(p: Points, products: Exact, a: Exact, b: Exact) -> f64 {
+    let shared = Exact {}
+    shared.add_product(a.sum, b.sum)
+    shared.add(a.sum * b.rest + a.rest * b.sum)
+    let mean = shared.divided(p.n.to_f64())
+    let out = products
+    out.add(0.0 - mean.sum, 0.0 - mean.rest)
+    out.sum
+}
+
+/// The mean of values that are `off` more than what was added up.
+priv fn Points.middle(p: Points, sum: Exact, off: f64) -> f64 {
+    let all = sum
+    all.add_product(p.n.to_f64(), off)
+    all.divided(p.n.to_f64()).sum
+}
+
+/// The line through the points. Its `error` and `r2` are only right after [[Points.miss]] of each.
+fn Points.line(p: Points) -> Straight {
+    let n = p.n.to_f64()
+    let (x0, y0) = (origin_of(p.x.lo, p.x.hi), origin_of(p.y.lo, p.y.hi))
+    let (spread, syy) = (p.around(p.xx, p.across, p.across).max(0.0), p.around(p.yy, p.up, p.up).max(0.0))
+    let left = p.left.total()
+    Straight {
+        slope: p.around(p.xy, p.across, p.up) / spread, x0, y0, x: p.middle(p.across, p.x.first - x0), y: p.middle(p.up, p.y.first - y0), spread
+        error: (left / (n - 2.0).max(1.0)).sqrt(), r2: if syy > 0.0 { .Some((1.0 - left / syy).max(0.0)) } else { .None }, n: p.n
+    }
+}
+
+priv fn points_of(xs: [f64], ys: [f64]) -> Points {
+    let p = Points {}
+    for i in 0..xs.len() { p.add(xs[i], ys[i]) }
+    let line = p.line()
+    for i in 0..xs.len() { p.miss(line, xs[i], ys[i]) }
+    p
+}
+
+priv fn straight_line(xs: [f64], ys: [f64]) -> Straight { points_of(xs, ys).line() }
 
 priv const T_FIRST: [f64; 10] = [12.7062, 4.3027, 3.1824, 2.7764, 2.5706, 2.4469, 2.3646, 2.3060, 2.2622, 2.2281]
 
@@ -182,80 +284,29 @@ priv fn smooth_band(xs: [f64], ys: [f64], places: [f64], reach: [f64], line: [Sm
 }
 
 priv fn trend_marks(b: Bound, level: f64, stat: Stat, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {
-    let (kx, ky) = (b.x.kind, b.y.kind)
     let zero = Vec.filled<f64>(rows.len(), 0.0)
     let (across, up) = (gather(b, u, rows, zero, u.x, false), gather(b, u, rows, zero, u.y, false))
     let m = Marks.new()
     for k in 0..across.len() {
         let c = across[k].clone()
-        let order: Vec<u64> = [j for j in 0..c.values.len()]
-        order.sort_by({ (p: u64, q: u64) -> std.Ordering => c.values[p].cmp(c.values[q]) })
-        let xs: Vec<f64> = [kx.even(c.values[j]) for j in order]
-        let ys: Vec<f64> = [ky.even(up[k].values[j]) for j in order]
-        let n = xs.len()
-        let different: u64 = 1
-        for j in 1..n { if xs[j] != xs[j - 1] { different += 1 } }
-        let color = color_name(b, u, c.color)
-        if n < 3 || different < if stat is .Smooth { 4 } else { 2 } {
-            m.skipped.push(if color != "" { color } else { panel_name(b.grid, c.panel) })
-            continue
-        }
-        let (x0, y0) = if stat is .Smooth { (0.0f64, 0.0f64) } else { (take_origin(mut xs), take_origin(mut ys)) }
-        let fit = straight_line(xs, ys)
-        if !(stat is .Smooth) && !(fit.spread > 1.0e-290 && (fit.slope * DAY).is_finite()) {
-            // The xs are so close together that the squares of their distances vanish.
-            m.skipped.push(if color != "" { color } else { panel_name(b.grid, c.panel) })
-            continue
-        }
         let curve = Curve { panel: c.panel, split: c.split, color: c.color, place: [], low: [], high: [], line: [] }
-        let t = critical_value(n - 2, level)
-        let near = std.num.max((SPAN * n.to_f64()).floor().to_u64(), std.num.min(n, 4))
-        // A perfect fit needs only its ends. Rounding intermediate heights can turn it into stairs.
-        let places: Vec<f64> = if !(stat is .Smooth) && fit.error == 0.0 { [xs[0], xs[n - 1]] } else {
-            [xs[0] + (xs[n - 1] - xs[0]) * s.to_f64() / (TREND_STEPS - 1).to_f64() for s in 0..TREND_STEPS]
-        }
-        let reach = if stat is .Smooth { reaches(xs, places, near) } else { [] }
+        let color = color_name(b, u, c.color)
+        let who = if color != "" { color.clone() } else { panel_name(b.grid, c.panel) }
+        let xs: Vec<f64> = [b.x.kind.even(x) for x in c.values]
+        let ys: Vec<f64> = [b.y.kind.even(y) for y in up[k].values]
         if stat is .Smooth {
-            let line: Vec<Smooth> = [smooth_at(xs, ys, places[s], reach[s]) for s in 0..TREND_STEPS]
-            curve.place = [kx.uneven(x) for x in places]
-            curve.line = [ky.uneven(s.y) for s in line]
-            if smooth_band(xs, ys, places, reach, line, level) is .Some(off) {
-                curve.low = [ky.uneven(line[s].y - off[s]) for s in 0..TREND_STEPS]
-                curve.high = [ky.uneven(line[s].y + off[s]) for s in 0..TREND_STEPS]
-            } else { m.bare.push(if color != "" { color.clone() } else { panel_name(b.grid, c.panel) }) }
+            if !smooth_curve(b, level, xs, ys, mut curve) { m.skipped.push(who); continue }
+            if curve.low.is_empty() { m.bare.push(who) }
         } else {
-            // Adding a large origin here rounds the fitted line and its band into steps.
-            if kx is .Linear { curve.place_origin = x0 }
-            if ky is .Linear { curve.height_origin = y0 }
-            let (start, base) = (x0 - curve.place_origin, y0 - curve.height_origin)
-            for place in places {
-                let dx = place - fit.x
-                let y = fit.y + fit.slope * dx
-                let off = t * fit.error * (1.0 / n.to_f64() + dx * dx / fit.spread).sqrt()
-                curve.place.push(kx.uneven(start + place))
-                curve.line.push(ky.uneven(base + y))
-                curve.low.push(ky.uneven(base + (y - off)))
-                curve.high.push(ky.uneven(base + (y + off)))
-            }
-        }
-        if !(stat is .Smooth) {
-            let time = kx is .Time
-            let x = b.columns[u.x ?? 0]
-            let y = b.columns[u.y ?? 0]
-            let xu = if kx is .Symlog { "symlog of x" } else if kx is .Log { "log10 of x" } else if time { "day" } else if x.meaning is .Duration { "seconds" } else { x.unit.clone() }
-            let yu = if ky is .Symlog { "symlog of y" } else if ky is .Log { "log10 of y" } else if y.meaning is .Duration { "seconds" } else { y.unit.clone() }
-            let unit = if xu == "" && yu == "" { "" }
-                else if time && yu == "" { "per day" }
-                else { "${if yu == "" { "y" } else { yu.clone() }} per ${if xu == "" { "1 of x" } else { xu.clone() }}" }
-            let steep = if time { DAY } else { 1.0 }
-            let off = t * fit.error / fit.spread.sqrt()
-            let (lo, slope, hi) = ((fit.slope - off) * steep, fit.slope * steep, (fit.slope + off) * steep)
-            m.fits.push(Fit {
-                slope_range: [lo, hi]
-                panel: panel_name(b.grid, c.panel), color, group: group_name(b, u, c.split), rows: n, slope, slope_unit: unit
-                intercept: if time { .None } else { .Some((y0 - fit.slope * x0) + (fit.y - fit.slope * fit.x)) }
-                r2: fit.r2
-            })
+            let points = if b.points.is_empty() { points_of(xs, ys) } else { b.points[c.row].clone() }
+            let fit = points.line()
+            // The xs can be so close together that the squares of their distances vanish.
+            if fit.n < 3 || points.x.lo == points.x.hi || !(fit.spread > 1.0e-290 && (fit.slope * DAY).is_finite()) { m.skipped.push(who); continue }
+            m.fits.push(straight_curve(b, level, u, fit, points.x, mut curve))
+            let last = m.fits.len() - 1
+            m.fits[last].panel = panel_name(b.grid, c.panel)
+            m.fits[last].color = color
+            m.fits[last].group = group_name(b, u, c.split)
         }
         m.curves.push(move curve)
     }
@@ -263,6 +314,68 @@ priv fn trend_marks(b: Bound, level: f64, stat: Stat, u: Uses, rows: Vec<u64>, i
         fail Problems { list: [Problem { code: "too_few_rows", at: "layers[$i]", message: "a trend needs at least ${if stat is .Smooth { "four different places" } else { "three rows and two different places" }} on x", suggest: "use `line` instead" }] }
     }
     m
+}
+
+/// Fills in a smooth trend. False without enough different places.
+priv fn smooth_curve(b: Bound, level: f64, across: [f64], up: [f64], mut curve: Curve) -> bool {
+    let (kx, ky) = (b.x.kind, b.y.kind)
+    let order: Vec<u64> = [j for j in 0..across.len()]
+    order.sort_by({ (p: u64, q: u64) -> std.Ordering => across[p].cmp(across[q]) })
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([across[j] for j in order], [up[j] for j in order])
+    let n = xs.len()
+    let different: u64 = 1
+    for j in 1..n { if xs[j] != xs[j - 1] { different += 1 } }
+    if different < 4 { return false }
+    let near = std.num.max((SPAN * n.to_f64()).floor().to_u64(), std.num.min(n, 4))
+    let places = steps_between(xs[0], xs[n - 1])
+    let reach = reaches(xs, places, near)
+    let line: Vec<Smooth> = [smooth_at(xs, ys, places[s], reach[s]) for s in 0..TREND_STEPS]
+    curve.place = [kx.uneven(x) for x in places]
+    curve.line = [ky.uneven(s.y) for s in line]
+    if smooth_band(xs, ys, places, reach, line, level) is .Some(off) {
+        curve.low = [ky.uneven(line[s].y - off[s]) for s in 0..TREND_STEPS]
+        curve.high = [ky.uneven(line[s].y + off[s]) for s in 0..TREND_STEPS]
+    }
+    true
+}
+
+priv fn steps_between(lo: f64, hi: f64) -> Vec<f64> { [lo + (hi - lo) * s.to_f64() / (TREND_STEPS - 1).to_f64() for s in 0..TREND_STEPS] }
+
+/// Fills in a straight trend and its band, and says what it is.
+priv fn straight_curve(b: Bound, level: f64, u: Uses, fit: Straight, ends: Ends, mut curve: Curve) -> Fit {
+    let (kx, ky) = (b.x.kind, b.y.kind)
+    let t = critical_value(fit.n - 2, level)
+    let (lo, hi) = (ends.lo - fit.x0, ends.hi - fit.x0)
+    // A perfect fit needs only its ends. Rounding intermediate heights can turn it into stairs.
+    let places: Vec<f64> = if fit.error == 0.0 { [lo, hi] } else { steps_between(lo, hi) }
+    // Adding a large origin here rounds the fitted line and its band into steps.
+    if kx is .Linear { curve.place_origin = fit.x0 }
+    if ky is .Linear { curve.height_origin = fit.y0 }
+    let (start, base) = (fit.x0 - curve.place_origin, fit.y0 - curve.height_origin)
+    for place in places {
+        let dx = place - fit.x
+        let y = fit.y + fit.slope * dx
+        let off = t * fit.error * (1.0 / fit.n.to_f64() + dx * dx / fit.spread).sqrt()
+        curve.place.push(kx.uneven(start + place))
+        curve.line.push(ky.uneven(base + y))
+        curve.low.push(ky.uneven(base + (y - off)))
+        curve.high.push(ky.uneven(base + (y + off)))
+    }
+    let time = kx is .Time
+    let x = b.columns[u.x ?? 0]
+    let y = b.columns[u.y ?? 0]
+    let xu = if kx is .Symlog { "symlog of x" } else if kx is .Log { "log10 of x" } else if time { "day" } else if x.meaning is .Duration { "seconds" } else { x.unit.clone() }
+    let yu = if ky is .Symlog { "symlog of y" } else if ky is .Log { "log10 of y" } else if y.meaning is .Duration { "seconds" } else { y.unit.clone() }
+    let unit = if xu == "" && yu == "" { "" }
+        else if time && yu == "" { "per day" }
+        else { "${if yu == "" { "y" } else { yu.clone() }} per ${if xu == "" { "1 of x" } else { xu.clone() }}" }
+    let steep = if time { DAY } else { 1.0 }
+    let off = t * fit.error / fit.spread.sqrt()
+    let (lo, slope, hi) = ((fit.slope - off) * steep, fit.slope * steep, (fit.slope + off) * steep)
+    Fit {
+        rows: fit.n, slope, slope_range: [lo, hi], slope_unit: unit, r2: fit.r2
+        intercept: if time { .None } else { .Some((fit.y0 - fit.slope * fit.x0) + (fit.y - fit.slope * fit.x)) }
+    }
 }
 
 /// Invert the two-sided tail. Zero degrees of freedom selects the normal law.

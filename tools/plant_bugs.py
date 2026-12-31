@@ -35,13 +35,17 @@ BUGS = [
     # Files read in pieces
     ("a reduced file forgets how many rows a row stands for", "lib/reduce.blood", "reduce", "        r.left[at].tally.rows += 1\n", "        r.left[at].tally.rows = 1\n"),
     ("a reduced file sorts names by the rows that are left", "lib/marks.blood", "reduce", "tallies[at].take(b, r, value)", "tallies[at].add(value)"),
-    ("a reduced file loses the code that shows it isn't of numbers", "lib/reduce.blood", "reduce", "if r.numbers.padded is .Some(telling)", "if false && r.numbers.padded is .Some(telling)"),
-    ("a reduced file loses the number that shows it isn't of whole numbers", "lib/reduce.blood", "reduce", "for n in [r.numbers.lowest, r.numbers.highest, r.numbers.broken] {\n        if n is .Some(telling)", "for n in [r.numbers.lowest, r.numbers.highest] {\n        if n is .Some(telling)"),
+    ("a reduced file loses the code that shows it isn't of numbers", "lib/reduce.blood", "reduce", "if n.padded is .Some(found)", "if false && n.padded is .Some(found)"),
+    ("a reduced file loses the number that shows it isn't of whole numbers", "lib/reduce.blood", "reduce", "for t in [n.lowest, n.highest, n.broken]", "for t in [n.lowest, n.highest]"),
     ("a reduced sum forgets what rounding took", "lib/marks.blood", "reduce", "lost: t.lost + more.lost }", "lost: t.lost }"),
     ("two rows that are left share one sum", "lib/reduce.blood", "reduce", "if seen.contains(mark) { return false }", ""),
     ("names split by color are sorted by the sum of their parts", "lib/marks.blood", "reduce", "if b.wholes.is_empty() {", "if b.wholes.is_empty() || !b.tallies.is_empty() {"),
+    ("a reduced trend forgets how far points are from the line", "lib/reduce.blood", "reduce", "{ r.points[at].miss(r.lines[at], read_number(place), read_number(number)) }", "{}"),
+    ("a reduced trend forgets the ends of x", "lib/reduce.blood", "reduce", "    for (at, text) in r.across.tellings() {", "    for (at, text) in r.numbers.tellings() {"),
+    ("sums of a trend round off", "lib/trend.blood", "trend", "std.f64.fma(a, b, 0.0 - product) + more", "more"),
+    ("an outlier in the first row takes digits from all others", "lib/trend.blood", "trend", "(d, (a - (d - back)) - (b + back))", "(d, 0.0)"),
     ("a reduced file mixes numbers and names", "lib/reduce.blood", "reduce", "if k.kind is .Some(other) && other != kind { return .None }", ""),
-    ("a file that got shorter between its two passes is drawn", "lib/reduce.blood", "reduce", "if r.stat is .Bin { return r.row == r.rows }", "if r.stat is .Bin { return true }"),
+    ("a file that got shorter between its two passes is drawn", "lib/reduce.blood", "reduce", "(r.stat is .Bin || again) && r.row != r.rows", "false"),
     # Statistics
     ("the interval of a mean has a degree of freedom too many", "lib/ranges.blood", "ranges", "critical_value(values.len() - 1, level)", "critical_value(values.len(), level)"),
     ("`in` before a unit is read as inches", "lib/column.blood", "units", 'before == "in" || ', ""),
@@ -59,7 +63,7 @@ BUGS = [
     # Rounding, which went wrong several times
     ("corr answers when the digits are lost", "cli/corr.blood", "corr", "count($a) > 2 AND $xx > 1e-12 * avg($a * $a) AND $yy > 1e-12 * avg($b * $b)", "count($a) > 2"),
     ("a large offset hides the difference of two means", "lib/compare.blood", "regression", "let origin = if hi - lo < lo.abs().min(hi.abs()) { lo } else { 0.0 }", "let origin: f64 = 0.0"),
-    ("fits lose small residuals", "lib/trend.blood", "trend", "        let residual = (ys[i] - y) - slope * (xs[i] - x)\n        left += residual * residual\n    }", "    }\n    left = (syy - slope * sxy).max(0.0)"),
+    ("fits lose small residuals", "lib/trend.blood", "trend", "let left = p.left.total()", "let left = (syy - p.around(p.xy, p.across, p.up) * p.around(p.xy, p.across, p.up) / spread).max(0.0)"),
     ("a flat line has an r2", "lib/trend.blood", "trend", "if syy > 0.0 { .Some((1.0 - left / syy).max(0.0)) } else { .None }", "if syy > 0.0 { .Some((1.0 - left / syy).max(0.0)) } else { .Some(0.0) }"),
 ]
 

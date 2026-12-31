@@ -64,6 +64,8 @@ struct Bound {
     tallies: Vec<Tally> = []
     /// For each row the tally of its name in all colors, or empty. See [[Table.wholes]].
     wholes: Vec<Tally> = []
+    /// For each row the points of a trend that it stands for, or empty. See [[Table.points]].
+    points: Vec<Points> = []
     columns: Vec<Column>
     layers: Vec<Uses>
     x: Side

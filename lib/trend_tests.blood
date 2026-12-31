@@ -133,3 +133,53 @@ test "a change of units, origin and row order preserves a fit" (seed: u64, mut r
     let exact = straight_line(a, [2.0 * x for x in a])
     assert exact.error == 0.0 && exact.r2 == .Some(1.0)
 }
+
+test "sums keep twice the digits of a number" {
+    // (1 + 2^-30)^2 = 1 + 2^-29 + 2^-60, whose last part doesn't fit in one number.
+    let small = 1.0 / 1073741824.0
+    let e = Exact {}
+    e.add_product(1.0 + small, 1.0 + small)
+    for x in [0.0f64 - 1.0, 0.0 - 2.0 * small] { e.add(x) }
+    assert e.sum == small * small && e.rest == 0.0
+    // The order of big and small numbers doesn't show either.
+    let many = Exact {}
+    for x in [1.0e16f64, 1.0, 1.0, 0.0 - 1.0e16] { many.add(x) }
+    assert many.sum == 2.0 && many.divided(3.0).sum == 2.0 / 3.0
+    // A third and what is missing from it, three times, is one again.
+    let third = Exact { sum: 1.0 }.divided(3.0)
+    let one = Exact {}
+    for _ in 0..3 { one.add(third.sum, third.rest) }
+    assert third.rest != 0.0 && one.sum == 1.0 && one.rest.abs() < 1.0e-31
+}
+
+test "the order of rows doesn't change a line, also when the first is far from the others" (seed: u64, mut random: std.Tape) {
+    for far in [1.0e17f64, 1.0e16, 1.0e15, 1000.0, 0.0] {
+        let points: Vec<(f64, f64)> = [(far, far)]
+        for _ in 0..200 { points.push((random.pick(100).to_f64() / 100.0, 5.0 + random.pick(100).to_f64() / 1000.0)) }
+        let first = straight_line([p.0 for p in points], [p.1 for p in points])
+        points.reverse()
+        let last = straight_line([p.0 for p in points], [p.1 for p in points])
+        assert first.slope == last.slope && first.x == last.x && first.y == last.y && first.spread == last.spread
+        assert (first.error - last.error).abs() <= 1.0e-14 * last.error
+    }
+}
+
+test "an outlier in the first row leaves the intercept alone" {
+    // The slope is 1 to 15 digits, so the intercept is what is left of the mean of y: 5 - 0.5.
+    let data = "x,y\n1e16,1e16\n"
+    for i in 0..1000 { data.push("${i % 2},5\n") }
+    let fit = trend_of(data)?
+    assert ((fit.intercept ?? 0.0) - 4.5).abs() < 0.01
+}
+
+test "a line needs different places whose distances can be squared" {
+    assert !straight_line([1.0, 1.0, 1.0], [1.0, 2.0, 3.0]).slope.is_finite()
+    // The squares of these distances vanish, so the slope would be noise.
+    assert try { let _ = trend_of("x,y\n0,1\n1e-150,2\n2e-150,3\n")?; false } catch { Problems { list } => list[0].code == "too_few_rows" }
+}
+
+test "a perfect line is drawn from end to end without places between" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"trend"}]}"#, "x,y\n0,7\n1,9\n5,17\n")?
+    let lines = [points.len() for s in p.scene.shapes if s is .Path { points, .. }]
+    assert lines == [2]
+}

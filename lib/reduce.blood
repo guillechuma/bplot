@@ -1,6 +1,6 @@
-/// Files larger than memory. A histogram, or a layer of counts, sums or means, needs few of its rows. So a file is read
-/// in pieces that leave one row for each mark, with a [[Tally]] of the rows it stands for. Bins need the whole column
-/// first, so a histogram reads the file twice. The plot is the same as if every row had been kept. Whatever isn't sure to
+/// Files larger than memory. A histogram, a straight trend, or a layer of counts, sums or means, needs few of its rows. So
+/// a file is read in pieces that leave one row for each mark, with a [[Tally]] of the rows it stands for. Bins need the
+/// whole column first, and distances from a line need the line, so both read the file twice. The plot is the same as if every row had been kept. Whatever isn't sure to
 /// be is given up, and the caller reads the whole file.
 namespace bplot
 
@@ -67,6 +67,11 @@ pub struct Reducer {
     priv measured: Option<u64>
     /// Those of the measured column, or of the column that is cut into bins.
     priv numbers: Numbers
+    /// The numbers on x of a trend.
+    priv across: Numbers
+    /// The points of a trend that each row in `left` stands for, and the line through them once that is known.
+    priv points: Vec<Points>
+    priv lines: Vec<Straight>
     priv row: u64
     priv rows: u64
     priv bins: Option<Bins>
@@ -84,7 +89,7 @@ priv const MOST_KEPT: u64 = 100_000
 /// A header longer than this isn't one.
 priv const LONGEST_HEADER: u64 = 1 << 20
 
-/// A reducer for a histogram, or a layer of counts, sums or means. Nothing for a plot that needs its rows.
+/// A reducer for a histogram, a straight trend, or a layer of counts, sums or means. Nothing for a plot that needs its rows.
 pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
     if spec.layers.len() != 1 || spec.query != "" || !spec.facts.is_empty() || !spec.plots.is_empty() || spec.facet is .Some(_) || !spec.fields.is_empty() { return .None }
     let layer = spec.layers[0]
@@ -92,19 +97,20 @@ pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
     if !is_whole_axis(spec.scales.x) || !is_whole_axis(spec.scales.y) { return .None }
     // No channel that would need more of a row.
     if spec.aes != (Aes { x: spec.aes.x.clone(), y: spec.aes.y.clone(), color: spec.aes.color.clone() }) { return .None }
-    let stat = layer.stat ?? .Count
+    let stat: Stat = layer.stat ?? if layer.geom is .Trend { .Linear } else { .Count }
     let sides: u64 = if spec.aes.x is .Some(_) && spec.aes.y is .Some(_) { 2 } else { 1 }
     let fits = match stat {
         .Count | .Bin => layer.geom is .Bar && sides == 1 && spec.aes.x.is_some() != spec.aes.y.is_some()
         .Sum | .Mean => layer.geom is .Bar | .Point | .Line | .Dash && sides == 2
+        .Linear => layer.geom is .Trend && sides == 2
         _ => false
     }
     if !fits { return .None }
     .Some(Reducer {
-        spec: spec.clone(), stat, keeping: stat is .Count, head: []
+        spec: spec.clone(), stat, keeping: stat is .Count | .Linear, head: []
         reader: csv.StreamReader.new(csv.Options {}), started: false, names: [], header_read: false
         places: Kept { at: 0, kind: .None, seen: Map.new() }, colors: Kept { at: 0, kind: .None, seen: Map.new() }
-        measured: .None, numbers: Numbers {}, row: 0, rows: 0, bins: .None, kept: Map.new(), left: [], wholes: [Tally {}]
+        measured: .None, numbers: Numbers {}, across: Numbers {}, points: [], lines: [], row: 0, rows: 0, bins: .None, kept: Map.new(), left: [], wholes: [Tally {}]
         sorts: sides == 2 && spec.aes.color is .Some(_) && (spec.scales.x.sort is .Some(_) || spec.scales.y.sort is .Some(_))
     })
 }
@@ -139,8 +145,13 @@ pub fn Reducer.push(mut r: Reducer, piece: [u8]) -> ReduceStep {
     }
     if piece.len() > 0 { return .More }
     if r.names.is_empty() { return .GiveUp }
-    if r.keeping { return if r.is_sure() { .Done } else { .GiveUp } }
-    if !(r.stat is .Bin) || !r.choose() { return .GiveUp }
+    if r.keeping {
+        let again = !r.lines.is_empty()
+        if (r.stat is .Bin || again) && r.row != r.rows { return .GiveUp }
+        if !again && !r.is_sure() { return .GiveUp }
+        if again || !(r.stat is .Linear) { return .Done }
+        r.lines = [p.line() for p in r.points]
+    } else if !(r.stat is .Bin) || !r.choose() { return .GiveUp }
     r.rows = r.row
     r.start_again()
     .Again
@@ -157,20 +168,27 @@ priv fn Reducer.start_again(mut r: Reducer) {
 /// The rows that are left, in the order of the file, each with the rows it stands for. Rows for telling numbers follow.
 pub fn Reducer.table(r: Reducer) -> Table {
     let t = Table.new([n.clone() for n in r.names])
-    for l in r.left { r.put(mut t, l, l.number, l.tally) }
-    for n in [r.numbers.lowest, r.numbers.highest, r.numbers.broken] {
-        if n is .Some(telling) { if telling.at is .Some(at) { r.put(mut t, r.left[at], "${telling.value}", Tally {}) } }
-    }
-    if r.numbers.padded is .Some(telling) { if telling.at is .Some(at) { r.put(mut t, r.left[at], r.numbers.code, Tally {}) } }
+    for i in 0..r.left.len() { r.put(mut t, r.left[i], r.left[i].place, r.left[i].number, r.left[i].tally, if r.points.is_empty() { Points {} } else { r.points[i].clone() }) }
+    for (at, text) in r.numbers.tellings() { r.put(mut t, r.left[at], r.left[at].place, text, Tally {}, Points {}) }
+    for (at, text) in r.across.tellings() { r.put(mut t, r.left[at], text, r.left[at].number, Tally {}, Points {}) }
     t
 }
 
-priv fn Reducer.put(r: Reducer, mut t: Table, l: Left, number: str, tally: Tally) {
+priv fn Reducer.put(r: Reducer, mut t: Table, l: Left, place: str, number: str, tally: Tally, move points: Points) {
     let hue = if r.spec.aes.color is .None { r.names.len() } else { r.colors.at }
     let numbers = if r.stat is .Bin { r.places.at } else { r.measured ?? r.names.len() }
-    for i in 0..r.names.len() { t.push(if i == numbers { number } else if i == r.places.at { l.place } else if i == hue { l.color } else { "" }) }
+    for i in 0..r.names.len() { t.push(if i == numbers { number } else if i == r.places.at { place } else if i == hue { l.color } else { "" }) }
     t.tallies.push(tally)
     if r.sorts { t.wholes.push(r.wholes[l.slot]) }
+    if r.stat is .Linear { t.points.push(points) }
+}
+
+/// The numbers that have a row left, and which.
+priv fn Numbers.tellings(n: Numbers) -> Vec<(u64, str)> {
+    let out: Vec<(u64, str)> = []
+    for t in [n.lowest, n.highest, n.broken] { if t is .Some(found) { if found.at is .Some(at) { out.push((at, "${found.value}")) } } }
+    if n.padded is .Some(found) { if found.at is .Some(at) { out.push((at, n.code.clone())) } }
+    out
 }
 
 /// Whether there is a line end outside quotes, as [[delimiter_of]] looks for.
@@ -219,6 +237,9 @@ priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
             // Only a file that changed since the first time has others.
             if !r.numbers.reach(x) { return false }
             slot = bin_at(bins, x) + 1
+        } else if r.stat is .Linear {
+            // Where a point is doesn't matter, only that it has a place.
+            slot = 1
         } else { slot = r.places.slot(place) ?? return false }
         // Names are numbered in the order they come, from 1.
         if r.sorts && slot == r.wholes.len() { r.wholes.push(Tally {}) }
@@ -235,10 +256,20 @@ priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
     let none = is_missing(number)
     let key = (hue << 32 | slot) << 1 | if none { 1 } else { 0 }
     let at = r.kept.lookup(key) ?? r.left.len()
+    if !r.lines.is_empty() {
+        if at == r.left.len() { return false }
+        if slot == 1 && !none { r.points[at].miss(r.lines[at], read_number(place), read_number(number)) }
+        return true
+    }
     if at == r.left.len() {
         if at == MOST_KEPT { return false }
+        if r.stat is .Linear { r.points.push(Points {}) }
         r.kept.insert(key, at)
         r.left.push(Left { slot, place: std.text.from_utf8_lossy(place), color: std.text.from_utf8_lossy(color), number: std.text.from_utf8_lossy(number), tally: Tally {} })
+    }
+    if r.stat is .Linear {
+        if slot == 1 && !r.across.take(place, row, .Some(at)) { return false }
+        if slot == 1 && !none { r.points[at].add(read_number(place), read_number(number)) }
     }
     if r.measured is .Some(_) && !none {
         if !r.numbers.take(number, row, .Some(at)) { return false }
@@ -264,7 +295,12 @@ priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
     if r.spec.aes.color is .Some(name) {
         r.colors.at = r.find(name) ?? return false
         // The color of numbers in a bin is a mistake that needs all of them.
-        if r.colors.at == r.places.at && r.stat is .Bin { return false }
+        if r.colors.at == r.places.at && r.stat is .Bin | .Linear { return false }
+    }
+    if r.stat is .Linear {
+        let up = r.find(r.spec.aes.y ?? "") ?? return false
+        if up == r.places.at || (r.spec.aes.color is .Some(_) && r.colors.at == up) { return false }
+        r.measured = .Some(up)
     }
     true
 }
@@ -283,27 +319,36 @@ priv fn Reducer.find_measured(mut r: Reducer, data: [u8], spans: Vec<csv.FieldSp
     true
 }
 
-/// Whether the rows that are left draw what all rows would. For bins that is so if the file is still the same. A sum only
-/// is right if the binder reads the columns as they were read here, and no two rows are for one mark.
+/// Whether the rows that are left draw what all rows would. A sum or a line only is right if the binder reads the columns
+/// as they were read here, and no two rows are for one mark.
 priv fn Reducer.is_sure(r: Reducer) -> bool {
-    if r.stat is .Bin { return r.row == r.rows }
-    let c = r.measured ?? return r.stat is .Count
+    let c = r.measured ?? return true
     if r.numbers.known == 0 { return false }
     let table = r.table()
     let spec = r.spec.clone()
     let b = try { bind(mut spec, table)? } catch { Problems { .. } => return false }
     let u = b.layers[0]
     let (of, place) = if u.flat { (u.x ?? return false, u.y ?? return false) } else { (u.y ?? return false, u.x ?? return false) }
-    if b.columns[of].name != r.names[c] || !b.columns[of].meaning.is_numeric() { return false }
+    if !reads_same(b.columns[of], table, c, r.names[c]) { return false }
+    let line = r.stat is .Linear
+    if line && !(b.x.kind is .Linear && b.y.kind is .Linear && reads_same(b.columns[place], table, r.places.at, r.names[r.places.at])) { return false }
     let seen: Map<(u64, u64), bool> = Map.new()
     for row in 0..table.rows {
-        let x = b.columns[of].values[row]
-        if x.is_nan() != table.is_missing(row, c) || (!x.is_nan() && x != read_number(table.raw(row, c))) { return false }
         let at = b.columns[place].values[row]
-        if x.is_nan() || at.is_nan() || table.tallies[row].rows == 0 { continue }
-        let mark = (place_key(at), split_of(b, u, row))
+        if b.columns[of].values[row].is_nan() || at.is_nan() || table.tallies[row].rows == 0 { continue }
+        let mark = (if line { 0 } else { place_key(at) }, split_of(b, u, row))
         if seen.contains(mark) { return false }
         seen.insert(mark, true)
+    }
+    true
+}
+
+/// Whether the binder took a column for plain numbers, as [[Numbers.take]] did.
+priv fn reads_same(column: Column, table: Table, c: u64, name: str) -> bool {
+    if column.name != name || !column.meaning.is_numeric() { return false }
+    for row in 0..table.rows {
+        let x = column.values[row]
+        if x.is_nan() != table.is_missing(row, c) || (!x.is_nan() && x != read_number(table.raw(row, c))) { return false }
     }
     true
 }

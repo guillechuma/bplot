@@ -103,6 +103,44 @@ test "sums that can't be told apart from the rows that are left are given up" {
     assert !is_reduced(one_each("bar", "sum", "\"x\":\"v\",\"y\":\"year\""), data, 7)?
 }
 
+/// A straight trend.
+priv fn trend(aes: str, more: str = "") -> str { one_each("trend", "linear", aes, more) }
+
+test "straight trends are reduced, with a line for each color" {
+    let xy = "\"x\":\"x\",\"y\":\"y\""
+    let rows = "3,1.5,p 1,2,q 2,2.25,p 9,-4,p 4,,q ,3,q 7,1,q 5,5,q NA,,p 6,0.1,p 8,1,"
+    let data = std.bytes.of_str("x,y,c\n${std.text.join(rows.split(" "), "\n")}")
+    for size in [5u64, 1 << 20] {
+        for more in ["", ",\"scales\":{\"y\":{\"reverse\":true}}", ",\"labels\":{\"title\":\"T\"}"] {
+            assert is_reduced(trend(xy, more), data, size)? && is_reduced(trend("$xy,\"color\":\"c\"", more), data, size)?
+            assert is_reduced(trend("\"x\":\"y\",\"y\":\"x\"", more), data, size)?
+        }
+    }
+    // An exact line, a steep one, a tight cluster far away, an outlier, whole numbers, and years up the side.
+    for rows in ["0,7 1,9 2,11 5,17", "0,1 1,99999999 2,199999999 3,300000001", "1.7e9,1 1700000000.25,2 1700000000.5,2.5", "0.1,0.2 1e16,3 0.3,-1e15 0.2,5", "1,4 2,4 3,4", "5,2001 7,2002 9,2003", "0,-0 1,8 2,9.5"] {
+        assert is_reduced(trend(xy), std.bytes.of_str("x,y\n${std.text.join(rows.split(" "), "\n")}"), 6)?
+    }
+    // One number late in the file shows that a column isn't of years, on either axis.
+    let years: Vec<str> = ["${i},${2001 + i % 9}" for i in 0..60]
+    years.push("60,2003.5")
+    assert is_reduced(trend("\"x\":\"n\",\"y\":\"year\""), std.bytes.of_str("n,year\n${std.text.join(years, "\n")}"), 9)?
+    assert is_reduced(trend("\"x\":\"year\",\"y\":\"n\""), std.bytes.of_str("n,year\n${std.text.join(years, "\n")}"), 9)?
+    assert is_reduced(trend(xy), std.bytes.of_str("x,y\n1,1\n2,2\n"), 6)? && is_reduced(trend(xy), std.bytes.of_str("x,y\n0,7\n1,9\n2,11\n5,17"), 6)?
+    // Two rows for a color are too few for a line, which the report says.
+    assert is_reduced(trend("$xy,\"color\":\"c\""), std.bytes.of_str("x,y,c\n1,2,a\n2,3,a\n3,5,a\n4,1,b\n5,2,b\n6,6,d\n6,7,d\n6,8,d\n"), 6)?
+}
+
+test "trends that aren't sure to be the same are given up" {
+    let xy = "\"x\":\"x\",\"y\":\"y\""
+    for data in ["x,y\na,1\nb,2\nc,3\n", "x,y\n1,a\n2,b\n3,c\n", "x,y\n2024-01-01,1\n2024-01-02,2\n2024-01-03,4\n", "x,y\n1 mm,1\n2 mm,2\n3 mm,4\n", "x,y\n,\n", "x,y\n"] {
+        assert !is_reduced(trend(xy), std.bytes.of_str(data), 5)?
+    }
+    let data = std.bytes.of_str("x,y,c\n1,2,1\n2,3,2\n3,5,3\n4,4,3.5\n")
+    for aes in ["\"x\":\"x\",\"y\":\"x\"", "$xy,\"color\":\"x\"", "$xy,\"color\":\"c\""] { assert !is_reduced(trend(aes), data, 5)? }
+    // Any other trend needs its rows.
+    assert reduced(Spec.parse(one_each("trend", "smooth", xy))?, data, 5) is .None
+}
+
 test "names split by color are sorted by the sum of all their rows, in the order of the file" {
     // Adding up the sums of the colors gives another order here, because of rounding.
     let rows = "b,1,p c,0.2,q a,1,q a,1,q a,1e16,q d,1,q b,0.2,q c,1,p c,1e16,p b,1,q a,0.2,q c,1,p d,1,p d,0.2,p d,1e16,q b,1e16,p"
@@ -222,11 +260,12 @@ test "random files draw the same reduced and whole" (seed: u64, mut random: std.
     let at = if random.bool() { "x" } else { "y" }
     let color = ["", ",\"color\":\"k\""][random.pick(2)].clone()
     let position = ["", ",\"position\":\"dodge\"", ",\"position\":\"fill\""][random.pick(3)].clone()
-    let which = random.pick(5)
+    let which = random.pick(6)
     let order = ["", ",\"sort\":\"ascending\"", ",\"sort\":\"descending\""][random.pick(3)].clone()
     let spec = match which {
         0 => histogram("\"bins\":${random.pick(30) + 1}$position", "\"$at\":\"$name\"$color")
         1 => histogram("\"bin_width\":${["1", "0.5", "10"][random.pick(3)]}$position", "\"$at\":\"$name\"$color")
+        5 => trend("\"x\":\"$name\",\"y\":\"n\"$color")
         3 | 4 => one_each(["bar", "point", "line", "dash"][random.pick(4)].clone(), ["sum", "mean"][random.pick(2)].clone(), if at == "x" { "\"x\":\"k\",\"y\":\"$name\"$color" } else { "\"x\":\"$name\",\"y\":\"k\"$color" })
         _ => bars("\"$at\":\"${if random.bool() { "k" } else { name.clone() }}\"$color", position)
     }
