@@ -28,6 +28,29 @@ struct Kept {
     seen: Map<str, u64>
 }
 
+/// The numbers that an axis has a place for. Rows with others are dropped, and the report says why.
+@derive(Copy)
+struct Gate { kind: ScaleKind = .Linear, lo: f64 = std.f64.NEG_INFINITY, hi: f64 = std.f64.INFINITY }
+
+/// Nothing for an axis that needs the whole file.
+priv fn gate_of(axis: Axis) -> Option<Gate> {
+    let kind: ScaleKind = axis.kind ?? .Linear
+    if kind is .Time | .Category || axis.secondary_unit is .Some(_) { return .None }
+    let ends = axis.domain.clone() ?? return .Some(Gate { kind })
+    let (lo, hi) = (ends[0].as_f64()?, ends[1].as_f64()?)
+    // The binder says what is wrong with these.
+    if lo >= hi || (kind is .Log && lo <= 0.0) { return .None }
+    .Some(Gate { kind, lo, hi })
+}
+
+fn Gate.is_open(g: Gate) -> bool { !(g.kind is .Log) && g.lo == std.f64.NEG_INFINITY && g.hi == std.f64.INFINITY }
+
+/// Why a number has no place, as [[reject]] says it: 1 if it has no log, 2 if it is outside the domain, or 0 if it has
+/// one. What is added up has a place anywhere.
+fn Gate.refuses(g: Gate, x: f64, any_place: bool = false) -> u64 {
+    if g.kind is .Log && x <= 0.0 { 1 } else if !any_place && (x < g.lo || x > g.hi) { 2 } else { 0 }
+}
+
 /// A number that alone decides something about its column, such as the only one that isn't whole. The table gets a row for
 /// it that stands for no rows of the file, beside row `at`, which does.
 @derive(Copy)
@@ -40,6 +63,8 @@ priv struct Numbers {
     highest: Option<Telling> = .None
     /// The first that isn't whole, and the first like `007`.
     broken: Option<Telling> = .None
+    /// The first that isn't whole on an axis with another scale, where the bins are.
+    uneven: Option<Telling> = .None
     padded: Option<Telling> = .None
     /// How the first like `007` is written.
     code: str = ""
@@ -110,6 +135,11 @@ pub struct Reducer {
     priv measured: Option<u64>
     /// Those of the measured column, or of the column that is cut into bins.
     priv numbers: Numbers
+    /// Those of the column that is cut into bins, in rows that aren't drawn. They also decide what it is.
+    priv others: Numbers
+    /// The axis of the places, and of what is measured there.
+    priv place_gate: Gate
+    priv number_gate: Gate
     /// The numbers on x of a trend.
     priv across: Numbers
     /// The points of a trend that each row in `left` stands for, and the line through them once that is known.
@@ -133,6 +163,9 @@ pub struct Reducer {
 /// More names than this can't be drawn anyway, and would take the memory that this saves.
 priv const MOST_KEPT: u64 = 100_000
 
+/// Where rows go that a histogram doesn't draw, by why. No plot has so many bins.
+priv const NOT_IN_BINS: u64 = 1 << 20
+
 /// A header longer than this isn't one.
 priv const LONGEST_HEADER: u64 = 1 << 20
 
@@ -141,7 +174,7 @@ pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
     if spec.layers.len() != 1 || spec.query != "" || !spec.facts.is_empty() || !spec.plots.is_empty() || !spec.fields.is_empty() { return .None }
     let layer = spec.layers[0]
     if layer.aes is .Some(_) || layer.weight is .Some(_) || layer.missing is .Some(_) || layer.paired_by is .Some(_) { return .None }
-    if !is_whole_axis(spec.scales.x) || !is_whole_axis(spec.scales.y) { return .None }
+    if gate_of(spec.scales.x) is .None || gate_of(spec.scales.y) is .None { return .None }
     // No channel that would need more of a row.
     if spec.aes != (Aes { x: spec.aes.x.clone(), y: spec.aes.y.clone(), color: spec.aes.color.clone() }) { return .None }
     let tiled = layer.geom is .Tile | .Hexbin
@@ -157,6 +190,8 @@ pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
         _ => false
     } }
     if !fits { return .None }
+    // Counts start at zero, which has no log.
+    if !tiled && stat is .Count | .Bin && (if spec.aes.x is .Some(_) { spec.scales.y } else { spec.scales.x }).kind is .Some(.Log) { return .None }
     let own = spec.clone()
     // The grid of tiles is worked out with the whole spec, whose theme may be a file that only the caller can read.
     // Its colors are for the counts and sums at the end.
@@ -165,13 +200,10 @@ pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
         spec: move own, stat, keeping: tiled || stat is .Count | .Linear, head: []
         reader: csv.StreamReader.new(csv.Options {}), started: false, names: [], header_read: false
         places: Kept { at: 0, kind: .None, seen: Map.new() }, colors: Kept { at: 0, kind: .None, seen: Map.new() }
-        measured: .None, numbers: Numbers {}, across: Numbers {}, points: [], lines: [], row: 0, rows: 0, bins: .None, kept: Map.new(), left: [], wholes: [Tally {}]
+        measured: .None, numbers: Numbers {}, others: Numbers {}, place_gate: Gate {}, number_gate: Gate {}, across: Numbers {}, points: [], lines: [], row: 0, rows: 0, bins: .None, kept: Map.new(), left: [], wholes: [Tally {}]
         panels: Panels {}, sorts: sides == 2 && (hued || spec.facet is .Some(_)) && sorted, tiled, tiles: Tiles {}
     })
 }
-
-/// Whether an axis is linear or of names, from end to end of the data.
-priv fn is_whole_axis(axis: Axis) -> bool { axis.kind is .None && axis.domain is .None && axis.secondary_unit is .None }
 
 /// Takes the next piece of the file. An empty one ends it.
 pub fn Reducer.push(mut r: Reducer, piece: [u8]) -> ReduceStep {
@@ -231,6 +263,7 @@ pub fn Reducer.table(r: Reducer) -> Table {
     let t = Table.new([n.clone() for n in r.names])
     for i in 0..r.left.len() { r.put(mut t, r.left[i], r.left[i].place, r.left[i].number, r.left[i].tally, if r.points.is_empty() { Points {} } else { r.points[i].clone() }) }
     for (at, text) in r.numbers.tellings() { r.put(mut t, r.left[at], r.left[at].place, text, Tally {}, Points {}) }
+    for (at, text) in r.others.tellings() { r.put(mut t, r.left[at], r.left[at].place, text, Tally {}, Points {}) }
     for (at, text) in r.across.tellings() { r.put(mut t, r.left[at], text, r.left[at].number, Tally {}, Points {}) }
     t
 }
@@ -247,9 +280,15 @@ priv fn Reducer.put(r: Reducer, mut t: Table, l: Left, place: str, number: str, 
 /// The numbers that have a row left, and which.
 priv fn Numbers.tellings(n: Numbers) -> Vec<(u64, str)> {
     let out: Vec<(u64, str)> = []
-    for t in [n.lowest, n.highest, n.broken] { if t is .Some(found) { if found.at is .Some(at) { out.push((at, "${found.value}")) } } }
+    for t in [n.lowest, n.highest, n.broken, n.uneven] { if t is .Some(found) { if found.at is .Some(at) { out.push((at, "${found.value}")) } } }
     if n.padded is .Some(found) { if found.at is .Some(at) { out.push((at, n.code.clone())) } }
     out
+}
+
+/// Adds the numbers to a table with only their column.
+priv fn Numbers.tell(n: Numbers, mut t: Table) {
+    for one in [n.lowest, n.highest, n.broken] { if one is .Some(found) { t.push("${found.value}") } }
+    if n.padded is .Some(_) { t.push(n.code) }
 }
 
 /// Whether there is a line end outside quotes, as [[delimiter_of]] looks for.
@@ -270,9 +309,16 @@ priv fn Reducer.choose(mut r: Reducer) -> bool {
     // With fewer rows, the number of bins depends on the quartiles.
     if layer.bins is .None && layer.bin_width is .None && known < ALWAYS_MOST_BINS { return false }
     let telling: Vec<f64> = []
-    for n in [r.numbers.lowest, r.numbers.highest, r.numbers.broken] { if n is .Some(t) { telling.push(t.value) } }
-    let c = Column { name: "", meaning: .Number, guessed: true, unit: "", values: [], levels: [], missing: 0, unreadable: 0, strays: [], written: [], first: [], format: .None }
-    r.bins = .Some(try { choose_bins(telling, layer, c, .Linear, "", known)? } catch { Problems { .. } => return false })
+    let kind = r.place_gate.kind
+    for n in [r.numbers.lowest, r.numbers.highest, r.numbers.broken, r.numbers.uneven] { if n is .Some(t) { telling.push(kind.even(t.value)) } }
+    // On a log scale, it also matters whether the column is one of whole numbers.
+    let table = Table.new([r.names[r.places.at].clone()])
+    r.numbers.tell(mut table)
+    r.others.tell(mut table)
+    let column = table.column(0, Field { levels: [] })
+    // Codes and the names of months have no bins.
+    if !column.meaning.is_numeric() { return false }
+    r.bins = .Some(try { choose_bins(telling, layer, column, kind, "", known)? } catch { Problems { .. } => return false })
     true
 }
 
@@ -292,20 +338,24 @@ priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
     if !r.keeping && !(r.stat is .Bin) { return r.find_measured(data, spans) }
     let panel = r.panels.read(data, spans) ?? return false
     let has_panel = r.panels.has(panel)
-    // Its number wouldn't count for the bins, but for what the column is.
-    if r.stat is .Bin && !has_panel { return false }
     let place = plain_cell(data, spans[r.places.at]) ?? return false
-    if !r.keeping { return is_missing(place) || r.numbers.take(place, row, .None) }
+    // Reading a number takes most of the time, so each is read once.
+    let x = if r.stat is .Bin | .Linear { read_number(place) } else { std.f64.NAN }
+    let why = r.place_gate.refuses(x)
+    if !r.keeping {
+        if is_missing(place) { return true }
+        // The numbers of rows that aren't drawn don't count for the bins, but for what the column is.
+        return if has_panel && why == 0 { r.numbers.take(place, x, row, .None, r.place_gate.kind) } else { r.others.take(place, x, row, .None) }
+    }
     let slot: u64 = 0
     if !is_missing(place) {
-        if r.bins is .Some(bins) {
-            let x = read_number(place)
+        if !has_panel && r.bins is .Some(_) { slot = NOT_IN_BINS } else if why > 0 && r.bins is .Some(_) { slot = NOT_IN_BINS + why } else if r.bins is .Some(bins) {
             // Only a file that changed since the first time has others.
             if !r.numbers.reach(x) { return false }
-            slot = bin_at(bins, x) + 1
+            slot = bin_at(bins, r.place_gate.kind.even(x)) + 1
         } else if r.stat is .Linear {
-            // Where a point is doesn't matter, only that it has a place.
-            slot = 1
+            // Where a point is doesn't matter, only that it has a place, or why not.
+            slot = 1 + why
         } else { slot = r.places.slot(place) ?? return false }
         // Names are numbered in the order they come, from 1.
         if r.sorts && slot == r.wholes.len() { r.wholes.push(Tally {}) }
@@ -318,13 +368,15 @@ priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
     }
     let number = place
     if r.measured is .Some(c) { number = plain_cell(data, spans[c]) ?? return false }
-    // Rows without a number aren't drawn, so they have a row of their own.
+    // Rows that aren't drawn have a row of their own for each reason.
     let none = is_missing(number)
-    let key = (panel << 50 | hue << 32 | slot) << 1 | if none { 1 } else { 0 }
+    let y = if none || r.measured is .None { std.f64.NAN } else { read_number(number) }
+    let state: u64 = if none { 1 } else if r.number_gate.refuses(y, true) > 0 { 2 } else { 0 }
+    let key = (panel << 50 | hue << 32 | slot) << 2 | state
     let at = r.kept.lookup(key) ?? r.left.len()
     if !r.lines.is_empty() {
         if at == r.left.len() { return false }
-        if slot == 1 && !none { r.points[at].miss(r.lines[at], read_number(place), read_number(number)) }
+        if slot == 1 && state == 0 { r.points[at].miss(r.lines[at], r.place_gate.kind.even(x), r.number_gate.kind.even(y)) }
         return true
     }
     if at == r.left.len() {
@@ -334,17 +386,16 @@ priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
         r.left.push(Left { panel, slot, place: std.text.from_utf8_lossy(place), color: std.text.from_utf8_lossy(color), number: std.text.from_utf8_lossy(number), tally: Tally {} })
     }
     if r.stat is .Linear {
-        if slot == 1 && !r.across.take(place, row, .Some(at)) { return false }
-        if slot == 1 && !none { r.points[at].add(read_number(place), read_number(number)) }
+        if slot > 0 && !r.across.take(place, x, row, .Some(at)) { return false }
+        if slot == 1 && state == 0 { r.points[at].add(r.place_gate.kind.even(x), r.number_gate.kind.even(y)) }
     }
     if r.measured is .Some(_) && !none {
-        if !r.numbers.take(number, row, .Some(at)) { return false }
-        let x = read_number(number)
-        r.left[at].tally.add(x)
-        if r.sorts && has_panel { r.wholes[slot].add(x) }
+        if !r.numbers.take(number, y, row, .Some(at)) { return false }
+        r.left[at].tally.add(y)
+        if r.sorts && has_panel && state == 0 { r.wholes[slot].add(y) }
     } else {
         r.left[at].tally.rows += 1
-        if r.stat is .Bin { r.numbers.place(row, at) }
+        if r.stat is .Bin { r.numbers.place(row, at); r.others.place(row, at) }
     }
     true
 }
@@ -368,10 +419,14 @@ priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
         r.tiles.panels = r.panels.clone()
         r.tiles.x.at = r.find(r.spec.aes.x ?? "") ?? return false
         r.tiles.y.at = r.find(r.spec.aes.y ?? "") ?? return false
+        r.tiles.x.gate = gate_of(r.spec.scales.x) ?? return false
+        r.tiles.y.gate = gate_of(r.spec.scales.y) ?? return false
         if r.spec.aes.color is .Some(name) { r.tiles.z = .Some(r.find(name) ?? return false) }
         for c in r.panels.columns { if c.at == r.tiles.x.at || c.at == r.tiles.y.at || r.tiles.z == .Some(c.at) { return false } }
         return r.tiles.x.at != r.tiles.y.at && r.tiles.z != .Some(r.tiles.x.at) && r.tiles.z != .Some(r.tiles.y.at)
     }
+    if r.stat is .Bin | .Linear { r.place_gate = gate_of(if r.spec.aes.x is .Some(_) { r.spec.scales.x.clone() } else { r.spec.scales.y.clone() }) ?? return false }
+    if r.stat is .Linear { r.number_gate = gate_of(r.spec.scales.y) ?? return false }
     r.places.at = r.find(r.spec.aes.x ?? r.spec.aes.y ?? "") ?? return false
     if r.spec.aes.color is .Some(name) {
         r.colors.at = r.find(name) ?? return false
@@ -399,6 +454,9 @@ priv fn Reducer.find_measured(mut r: Reducer, data: [u8], spans: Vec<csv.FieldSp
     let of = if !read_number(up).is_nan() { y } else if !read_number(across).is_nan() { x } else { return false }
     if x == y || r.splits_by(of) || (r.spec.aes.color is .Some(_) && r.colors.at == of) { return false }
     r.measured = .Some(of)
+    // Bars start at zero, which has no log.
+    if r.spec.layers[0].geom is .Bar && (if of == y { r.spec.scales.y } else { r.spec.scales.x }).kind is .Some(.Log) { return false }
+    r.number_gate = gate_of(if of == y { r.spec.scales.y.clone() } else { r.spec.scales.x.clone() }) ?? return false
     r.places.at = if of == x { y } else { x }
     true
 }
@@ -406,25 +464,39 @@ priv fn Reducer.find_measured(mut r: Reducer, data: [u8], spans: Vec<csv.FieldSp
 /// Whether the rows that are left draw what all rows would. A sum or a line only is right if the binder reads the columns
 /// as they were read here, and no two rows are for one mark.
 priv fn Reducer.is_sure(r: Reducer) -> bool {
-    let c = r.measured ?? return true
+    if r.stat is .Count { return true }
     if r.numbers.known == 0 { return false }
     let table = r.table()
     let spec = r.spec.clone()
     let b = try { bind(mut spec, table)? } catch { Problems { .. } => return false }
     let u = b.layers[0]
+    let drawn = usable_rows(b, 0, spec.layers[0], table.rows).drawn
+    let c = r.measured ?? return r.has_its_bins(b, table, drawn)
     let (of, place) = if u.flat { (u.x ?? return false, u.y ?? return false) } else { (u.y ?? return false, u.x ?? return false) }
     if !reads_same(b.columns[of], table, c, r.names[c]) { return false }
     let line = r.stat is .Linear
-    if line && !(b.x.kind is .Linear && b.y.kind is .Linear && reads_same(b.columns[place], table, r.places.at, r.names[r.places.at])) { return false }
+    if line && !reads_same(b.columns[place], table, r.places.at, r.names[r.places.at]) { return false }
+    let along = if u.flat { b.y.kind } else { b.x.kind }
     let seen: Map<(u64, u64), bool> = Map.new()
-    for row in 0..table.rows {
-        let at = b.columns[place].values[row]
-        if b.columns[of].values[row].is_nan() || at.is_nan() || table.tallies[row].rows == 0 || b.grid.of(row) == b.grid.count { continue }
+    for row in drawn {
+        if table.tallies[row].rows == 0 { continue }
+        // Different numbers can have the same log.
+        let at = along.even(b.columns[place].values[row])
         let mark = (if line { 0 } else { place_key(at) }, split_of(b, u, row) * b.grid.count + b.grid.of(row))
         if seen.contains(mark) { return false }
         seen.insert(mark, true)
     }
     true
+}
+
+/// Whether the plot chooses the bins that the rows were counted in.
+priv fn Reducer.has_its_bins(r: Reducer, b: Bound, table: Table, drawn: [u64]) -> bool {
+    let u = b.layers[0]
+    let (at, kind) = if u.flat { (u.y ?? return false, b.y.kind) } else { (u.x ?? return false, b.x.kind) }
+    let bins = r.bins ?? return false
+    if !reads_same(b.columns[at], table, r.places.at, r.names[r.places.at]) { return false }
+    let own = try { choose_bins([kind.even(b.columns[at].values[row]) for row in drawn], r.spec.layers[0], b.columns[at], kind, "", r.numbers.known)? } catch { Problems { .. } => return false }
+    own == bins
 }
 
 /// Whether the binder took a column for plain numbers, as [[Numbers.take]] did.
@@ -437,15 +509,15 @@ priv fn reads_same(column: Column, table: Table, c: u64, name: str) -> bool {
     true
 }
 
-/// Takes the next number. `at` is the row that is left for it, if that is known. False for anything else.
-priv fn Numbers.take(mut n: Numbers, cell: [u8], row: u64, at: Option<u64>) -> bool {
-    let x = read_number(cell)
+/// Takes the next number, which `cell` was read as. `at` is the row that is left for it, if that is known. False for anything else.
+priv fn Numbers.take(mut n: Numbers, cell: [u8], x: f64, row: u64, at: Option<u64>, kind: ScaleKind = .Linear) -> bool {
     if x.is_nan() { return false }
     n.known += 1
     let it = Telling { value: x, row, at }
     if (if n.lowest is .Some(t) { x < t.value } else { true }) { n.lowest = .Some(it) }
     if (if n.highest is .Some(t) { x > t.value } else { true }) { n.highest = .Some(it) }
     if n.broken is .None && x != x.floor() { n.broken = .Some(it) }
+    if !(kind is .Linear) && n.uneven is .None && kind.even(x) != kind.even(x).floor() { n.uneven = .Some(it) }
     if n.padded is .None && is_padded(cell) { n.padded = .Some(it); n.code = std.text.from_utf8_lossy(cell) }
     true
 }
@@ -461,6 +533,7 @@ priv fn Numbers.place(mut n: Numbers, row: u64, at: u64) {
     if is_row(n.lowest, row) { n.lowest = placed_at(n.lowest, at) }
     if is_row(n.highest, row) { n.highest = placed_at(n.highest, at) }
     if is_row(n.broken, row) { n.broken = placed_at(n.broken, at) }
+    if is_row(n.uneven, row) { n.uneven = placed_at(n.uneven, at) }
     if is_row(n.padded, row) { n.padded = placed_at(n.padded, at) }
 }
 

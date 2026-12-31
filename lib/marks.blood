@@ -96,7 +96,7 @@ fn Marks.new() -> Marks {
 fn Marks.len(m: Marks) -> u64 { std.num.max(std.num.max(m.x.len(), m.to.len()), std.num.max(m.curves.len(), m.versus.len())) }
 
 /// Equal steps along an axis. On a log scale the steps are equal on the page.
-@derive(Copy)
+@derive(Copy, Eq)
 struct Bins {
     start: f64
     width: f64

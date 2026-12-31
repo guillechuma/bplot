@@ -283,18 +283,21 @@ class Contract(unittest.TestCase):
             for i in range(600_000):
                 out.write(f"{i * 7919 % 100003 / 8},group {i * i % 7},some more text,{i * 31 % 977}\n")
         os.mkfifo(self.cwd / "fifo.csv")
+        # Axes have no flags, so this one is a spec.
+        axes = {"aes": {"x": "value", "y": "other"}, "layers": [{"geom": "trend"}], "scales": {"x": {"type": "log", "domain": [10, 9000]}}}
         for flags in (["--x", "value", "--geom", "histogram"], ["--x", "value", "--geom", "histogram", "--bins", "9", "--color", "kind"],
                       ["--y", "kind", "--geom", "bar"], ["--x", "kind", "--y", "value", "--geom", "bar", "--stat", "sum"],
                       ["--x", "value", "--y", "kind", "--geom", "point", "--stat", "mean"],
                       ["--x", "value", "--y", "other", "--color", "kind", "--geom", "trend"],
                       ["--x", "value", "--y", "other", "--geom", "tile"], ["--x", "kind", "--y", "other", "--color", "value", "--geom", "tile", "--stat", "mean"],
                       ["--x", "value", "--y", "other", "--geom", "hexbin"],
-                      ["--x", "value", "--y", "other", "--geom", "trend", "--facet", "kind"], ["--x", "value", "--y", "other", "--geom", "tile", "--facet", "kind"]):
+                      ["--x", "value", "--y", "other", "--geom", "trend", "--facet", "kind"], ["--x", "value", "--y", "other", "--geom", "tile", "--facet", "kind"], axes):
             reports, pictures, memory = [], [], []
             for file in ("large.csv", "-", "fifo.csv"):
                 feeder = subprocess.Popen(["cp", "large.csv", "fifo.csv"], cwd=self.cwd) if file == "fifo.csv" else None
                 with (self.cwd / "large.csv").open() as data, tempfile.TemporaryFile() as out:
-                    child = subprocess.Popen([BINARY, "draw", file, *flags, "-o", "p.svg", "--json"], cwd=self.cwd, stdin=data, stdout=out)
+                    (self.cwd / "axes.json").write_text(json.dumps({"data": file, **axes}))
+                    child = subprocess.Popen([BINARY, "draw", *(["axes.json"] if flags is axes else [file, *flags]), "-o", "p.svg", "--json"], cwd=self.cwd, stdin=data, stdout=out)
                     _, status, usage = os.wait4(child.pid, 0)
                     child.returncode = os.waitstatus_to_exitcode(status)
                     self.assertEqual(child.returncode, 0)
@@ -304,7 +307,8 @@ class Contract(unittest.TestCase):
                     self.assertEqual(feeder.wait(30), 0)
                 pictures.append((self.cwd / "p.svg").read_bytes())
                 memory.append(usage.ru_maxrss)
-            self.assertEqual(reports[0]["rows"]["drawn"], 600_000)
+            self.assertEqual(reports[0]["rows"]["read"], 600_000)
+            self.assertEqual(reports[0]["rows"]["drawn"] == 600_000, flags is not axes)
             self.assertEqual(reports[0], reports[1])
             self.assertEqual(reports[0], reports[2])
             self.assertEqual(len(set(pictures)), 1)

@@ -19,7 +19,7 @@ A figure that takes too long moves to the next version.
 - [x] **1. Pipes.** `bplot draw - --x a` plots data from standard input. More than 4 GB there says so. No false
   `all_zero` warning for the `0 AS zero` column that the guide recommends.
 - [ ] **2. Streaming.** Histograms, counted bars, sums, means, straight trends, and tiles and hexbins that count or average, from
-  CSV and TSV work. Small multiples of all of them work too. Next are `domain`, log scales, dates, `fields` and figures.
+  CSV and TSV work. Small multiples of all of them work too, and so do log axes and `domain`. Next are dates, `fields` and figures.
 - [ ] **3. Less memory for the rest.** Medians, boxes, densities, points and lines need every value. Keep only the
   columns that a plot uses, as numbers, instead of the file and the place of every cell. Then gzip, and Parquet by row
   group if that isn't enough for it.
@@ -48,6 +48,8 @@ it stands for. Binding, layout, legends, reports and renderers then work as they
 - Tiles have no rules of their own for where a grid goes. The usual code chooses it from the rows with the numbers that
   decide it, and has to put every row that is left on the same tile again. With names or up to 1,000 ways to write numbers on both axes,
   counts need one pass, and so do sums if no two pairs of cells share a tile.
+- An axis that is binned, fitted or measured has a gate for the numbers that it draws. Rows with others are kept apart by the reason why they are dropped, and
+  still say what their column is.
 - From 520,000 rows, a histogram always asks for 60 bins before rounding their width, so it needs no sorting.
 
 ### Checks

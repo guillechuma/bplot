@@ -7,12 +7,12 @@ GitHub come from its section here.
 
 ### Files larger than memory
 
-Histograms and bars that count rows no longer read a large CSV or TSV file into memory. Neither do bars, points, lines and dashes with `"stat": "sum"` or `"mean"`, straight trends, and tiles and hexbins that count, add up or average. All of them can be small multiples. The plot and the report are the same, and there is nothing to set.
+Histograms and bars that count rows no longer read a large CSV or TSV file into memory. Neither do bars, points, lines and dashes with `"stat": "sum"` or `"mean"`, straight trends, and tiles and hexbins that count, add up or average. All of them can be small multiples, and have log or symlog axes and a `domain` of numbers. The plot and the report are the same, and there is nothing to set.
 
-- For now this is for a single plot with one layer, without `query`, `fields`, `domain` or an axis with a log scale, from a file of 8 MB or more. A histogram without `bins` or `bin_width` needs 520,000 numbers. A histogram in small multiples needs a panel for every row.
+- For now this is for a single plot with one layer, without `query`, `fields` or a second axis, from a file of 8 MB or more. A histogram without `bins` or `bin_width` needs 520,000 numbers that are drawn.
 - Other plots, compressed files and standard input are still read whole. So is a file with dates or words in the column of a histogram, or words, dates or units in the numbers of a sum, mean or trend.
   Tiles are also read whole with a `text` layer in them, with names sorted by a sum or mean, or when the grids of all panels have more than 100,000 tiles.
-  So are sums, means and trends where one place, color or panel is written in two ways, such as `1` and `1.0`.
+  So are sums, means and trends where one place, color or panel is written in two ways, such as `1` and `1.0`, or two places have the same log.
 
 ### Faster and more exact straight trends
 

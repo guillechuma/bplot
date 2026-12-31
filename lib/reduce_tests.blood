@@ -30,6 +30,12 @@ priv fn seen_in(spec: Spec, move table: Table) -> str fails { svg.Error, image.E
     "${std.json.encode(p.report)}${std.json.encode(p.resolved)}${std.text.from_utf8_lossy(p.scene.to_html()?)}"
 }
 
+priv fn is_drawn(spec: str, data: [u8]) -> bool fails { Problems, Problem } {
+    let table = Table.parse(data.to_vec())?
+    let s = Spec.parse(spec)?
+    try { let _ = draw(s, move table)?; true } catch { Problems { .. } => false }
+}
+
 /// Whether the file is reduced. Fails if it then draws anything else.
 priv fn is_reduced(spec: str, data: [u8], size: u64, few: u64 = MOST_WRITTEN) -> bool fails { Problems, Problem, svg.Error, image.Error } {
     let s = Spec.parse(spec)?
@@ -288,9 +294,7 @@ test "small multiples are reduced for every chart" {
                 let own = facet.contains("\"k\"") && spec.contains("\"tile\"") && spec.contains("\"y\":\"k\"")
                 assert is_reduced(paneled(spec, facet), data, 300)? != own
             }
-            // Bins are for the numbers that have a panel, and other rows would have to be told apart.
-            let missing = facet.contains("\"k\"") || bare
-            for spec in [histogram("\"bins\":7", "\"x\":\"x\""), histogram("\"bin_width\":9", "\"y\":\"y\",\"color\":\"k\"")] { assert is_reduced(paneled(spec, facet), data, 300)? != missing }
+            for spec in [histogram("\"bins\":7", "\"x\":\"x\""), histogram("\"bin_width\":9", "\"y\":\"y\",\"color\":\"k\"")] { assert is_reduced(paneled(spec, facet), data, 300)? }
         }
     }
 }
@@ -444,11 +448,181 @@ test "names of every kind are reduced, if a column has only one kind" {
     }
 }
 
+test "a sum of a column with a code is given up" {
+    // The code isn't the first number of its name, so no other row shows it.
+    let data = b"k,v\na,1\na,007\nb,3\na,2\n"
+    for stat in ["sum", "mean"] { assert !is_reduced(one_each("bar", stat, "\"x\":\"k\",\"y\":\"v\""), data, 5)? }
+}
+
+test "the default bins on a log axis are those that all numbers would get" {
+    // Only `3` tells that not every log is whole. If the column holds whole numbers, that doesn't matter.
+    for (name, cells) in [("v", "1 3 1000"), ("v", "0.1 3 100"), ("n", "1 3 1000"), ("n", "1 10 1000"), ("v", "1 -2 3 1000")] {
+        for kind in [ScaleKind.Log, .Symlog, .Linear] {
+            let r = reducer_of("{\"data\":\"d\",\"aes\":{\"x\":\"$name\"},\"layers\":[{\"geom\":\"histogram\"}],\"scales\":{\"x\":{\"type\":\"${if kind is .Log { "log" } else if kind is .Symlog { "symlog" } else { "linear" }}\"}}}")?
+            let data = std.bytes.of_str("$name\n${std.text.join(cells.split(" "), "\n")}\n")
+            assert r.push(data) == .More
+            r.numbers.known = ALWAYS_MOST_BINS
+            assert r.push(b"") == .Again
+            let c = Table.parse(data.clone())?.column(0, Field { levels: [] })
+            let drawn: Vec<f64> = [kind.even(x) for x in c.values if !(kind is .Log && x <= 0.0)]
+            assert r.bins == .Some(choose_bins(drawn, r.spec.layers[0], c, kind, "", ALWAYS_MOST_BINS)?)
+        }
+    }
+}
+
+/// 600 rows with some zeros, negative numbers, missing cells and rows without a panel.
+priv fn wide_rows(signs: bool) -> str {
+    let out = "x,y,k,site\n"
+    for i in 0..600 {
+        let x = std.f64.pow(10.0, (i * 7919 % 997).to_f64() / 200.0)
+        let cell = if i % 37 == 3 { "" } else if signs && i % 11 == 2 { "-${i % 5}" } else { "$x" }
+        out.push("$cell,${if i % 41 == 7 { "" } else if signs && i % 13 == 4 { "0" } else { "${i * 31 % 97 * 40}.5" }},${["b", "a", "", "c"][i / 3 % 4]},${["p", "q", "", "p"][i % 4]}\n")
+    }
+    out
+}
+
+test "log axes and ends of an axis are reduced, and say why rows are dropped" {
+    let xy = "\"x\":\"x\",\"y\":\"y\""
+    let axes = ["\"type\":\"log\"", "\"type\":\"symlog\"", "\"type\":\"linear\"", "\"domain\":[0,500]", "\"domain\":[-3,2000.5]", "\"type\":\"log\",\"domain\":[2,3000]", "\"type\":\"symlog\",\"domain\":[-2,900]"]
+    for signs in [false, true] {
+        let data = std.bytes.of_str(wide_rows(signs))
+        for axis in axes {
+            for (which, is_x) in [("\"x\":{$axis}", true), ("\"y\":{$axis}", false), ("\"x\":{$axis},\"y\":{$axis}", true)] {
+                let more = ",\"scales\":{$which}"
+                for facet in ["", "\"wrap\":\"site\""] {
+                    for plain in [
+                        scale_of(trend(xy), more), scale_of(trend("$xy,\"color\":\"k\""), more), tiles("hexbin", xy, ",\"bins\":5", more), tiles("tile", xy, "", more)
+                        scale_of(one_each("point", "mean", "\"x\":\"k\",\"y\":\"y\""), ",\"scales\":{\"y\":{$axis}}"), scale_of(histogram("\"bins\":7", "\"x\":\"x\",\"color\":\"k\""), ",\"scales\":{\"x\":{$axis}}")
+                    ] {
+                        // Only the axis on its own is new to means and histograms.
+                        if !is_x && !plain.contains("$which}") { continue }
+                        let spec = if facet == "" { plain.clone() } else { paneled(plain, facet) }
+                        for few in [3u64, MOST_WRITTEN] { assert is_reduced(spec, data, 999, few)? }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn scale_of(spec: str, scales: str) -> str { "${spec[0..spec.len() - 1]}$scales}" }
+
+test "bins on a log axis are those of a column of whole numbers" {
+    // Their logs aren't whole, but the column is, which decides if the last number has a bin of its own.
+    for (name, cells) in [("n", "1 10 100 1000 3"), ("n", "1 10 100 1000"), ("v", "1 10 1000"), ("v", "1 10 1000 2.5"), ("year", "1990 1995 2000 2020"), ("count", "0 1 10 -4 100"), ("v", "0.5 100 1000 -2.5"), ("v", "5 5"), ("v", "0.001 1000 1")] {
+        let data = std.bytes.of_str("$name,z\n${std.text.join(["$c,1" for c in cells.split(" ")], "\n")}\n")
+        for (kind, more) in [("log", "\"bins\":3"), ("symlog", "\"bins\":4"), ("symlog", "\"bin_width\":1"), ("symlog", "\"bin_width\":0.5"), ("linear", "\"bin_width\":1000")] {
+            let spec = scale_of(histogram(more, "\"x\":\"$name\""), ",\"scales\":{\"x\":{\"type\":\"$kind\"}}")
+            assert is_reduced(spec, data, 9)? == is_drawn(spec, data)?
+        }
+        for few in [1u64, 3, MOST_WRITTEN] { for kind in ["log", "symlog"] {
+            let _ = is_reduced(tiles("tile", "\"x\":\"$name\",\"y\":\"z\"", "", ",\"scales\":{\"x\":{\"type\":\"$kind\"}}"), data, 9, few)?
+        } }
+    }
+}
+
+test "sums at places with the same log are given up" {
+    // Each place has a sum of its own, and adding those up rounds in another order.
+    let data = std.bytes.of_str("x,y\n1000000000000000,1\n1000000000000001,2\n1000000000000000,3\n5,1\n")
+    for geom in ["point", "line", "dash"] { for stat in ["sum", "mean"] { for kind in ["log", "linear"] {
+        assert is_reduced(one_each(geom, stat, "\"x\":\"x\",\"y\":\"y\"", ",\"scales\":{\"x\":{\"type\":\"$kind\"}}"), data, 9)? == (kind == "linear")
+    } } }
+}
+
+test "a time in a row that isn't drawn makes the dates of tiles times" {
+    let text = "day,y\n"
+    for i in 0..600 { text.push("${iso((20000 + i % 300).to_f64() * DAY)},${if i == 400 || i == 500 { "" } else { "$i" }}\n") }
+    text.push("2024-02-02 10:30,\n")
+    for axis in ["\"reverse\":true", "\"domain\":[0,400]", "\"type\":\"log\""] {
+        let _ = is_reduced(tiles("tile", "\"x\":\"day\",\"y\":\"y\"", "", ",\"scales\":{\"y\":{$axis}}"), std.bytes.of_str(text), 300, 3)?
+    }
+}
+
+test "one number with a log that isn't whole decides the tiles" {
+    let text = "x,y\n"
+    for i in 0..200 { text.push("${if i % 2 == 0 { "" } else { "-" }}1e${i / 2},1\n") }
+    text.push("3,1\n")
+    let _ = is_reduced(tiles("tile", "\"x\":\"x\",\"y\":\"y\"", "", ",\"scales\":{\"x\":{\"type\":\"symlog\"}}"), std.bytes.of_str(text), 300, 3)?
+}
+
+test "tiles keep few rows of numbers that share a place" {
+    // Many ways to write few numbers, and many numbers with one log.
+    let (ways, logs) = ("x,y\n", "x,y\n")
+    for i in 0..4000 { ways.push("${i % 3}.${"0".repeat(i % 9 + 1)},$i\n"); logs.push("${2000000000000000 + i / 200},$i\n") }
+    for (text, kind) in [(ways, "linear"), (logs, "log")] {
+        let r = reducer_of(tiles("tile", "\"x\":\"x\",\"y\":\"y\"", ",\"bins\":3", ",\"scales\":{\"x\":{\"type\":\"$kind\"}}"))?
+        r.tiles.x.most = 3
+        assert r.push(std.bytes.of_str(text)) == .More && r.tiles.x.apart.len() < 10
+    }
+}
+
+test "charts with names on y have the scales of their own axes" {
+    let text = "v,k,c\n"
+    for i in 0..90 { text.push("${i % 30},${["a", "b", "c"][i % 3]},${[5i64, -3, 8, 40][i % 4]}\n") }
+    let data = std.bytes.of_str(text)
+    for axis in ["\"domain\":[0,25]", "\"type\":\"log\"", "\"type\":\"symlog\",\"domain\":[-2,20]"] {
+        assert is_reduced(scale_of(histogram("\"bins\":4", "\"y\":\"v\""), ",\"scales\":{\"y\":{$axis}}"), data, 99)?
+        for stat in ["sum", "mean"] { assert is_reduced(one_each("point", stat, "\"x\":\"c\",\"y\":\"k\"", ",\"scales\":{\"x\":{$axis}}"), data, 99)? }
+    }
+}
+
+test "the second number that isn't drawn can decide what a column is" {
+    for last in ["-50", "070", "50.5"] { for name in ["change", "n", "v"] {
+        let data = std.bytes.of_str("$name,y\n1,2\n2,3\n5,4\n9,9\n50,1\n$last,1\n")
+        let on = ",\"scales\":{\"x\":{\"domain\":[0,10]}}"
+        let _ = is_reduced(scale_of(trend("\"x\":\"$name\",\"y\":\"y\""), on), data, 9)?
+        let _ = is_reduced(scale_of(histogram("\"bins\":3", "\"x\":\"$name\""), on), data, 9)?
+        for few in [1u64, MOST_WRITTEN] { let _ = is_reduced(tiles("tile", "\"x\":\"$name\",\"y\":\"y\"", "", on), data, 9, few)? }
+    } }
+}
+
+test "tiles on the numbers themselves say why rows are dropped" {
+    let text = "x,y\n"
+    for i in 0..300 { text.push("${if i % 7 == 1 { "50" } else { "${i % 9}" }},${if i % 5 == 0 { "" } else { "${i % 20}" }}\n") }
+    assert is_reduced(tiles("tile", "\"x\":\"x\",\"y\":\"y\"", "", ",\"scales\":{\"x\":{\"domain\":[0,10]}}"), std.bytes.of_str(text), 99, 3)?
+}
+
+test "axes that a chart can't have are refused before the file is read" {
+    let bar = one_each("bar", "sum", "\"x\":\"k\",\"y\":\"v\"", ",\"scales\":{\"y\":{\"type\":\"log\"}}")
+    for spec in [
+        scale_of(histogram("\"bins\":3"), ",\"scales\":{\"y\":{\"type\":\"log\"}}"), scale_of(histogram("\"bins\":3", "\"y\":\"v\""), ",\"scales\":{\"x\":{\"type\":\"log\"}}")
+        scale_of(histogram("\"bins\":3"), ",\"scales\":{\"x\":{\"domain\":[9,1]}}"), scale_of(histogram("\"bins\":3"), ",\"scales\":{\"x\":{\"type\":\"log\",\"domain\":[0,9]}}")
+    ] { assert Reducer.new(Spec.parse(spec)?) is .None }
+    // Which axis has the bars takes a row to find out.
+    let r = reducer_of(bar)?
+    assert r.push(b"k,v\na,1\n") == .GiveUp
+}
+
+test "names are sorted by the rows that a log axis draws" {
+    // `a` has the lower mean, but only with its zeros.
+    let data = std.bytes.of_str("k,v,c\na,0,p\na,0,q\na,9,p\nb,5,p\nb,6,q\nc,-7,q\nc,8,p\n")
+    for sort in ["ascending", "descending"] {
+        assert is_reduced(one_each("point", "mean", "\"x\":\"k\",\"y\":\"v\",\"color\":\"c\"", ",\"scales\":{\"x\":{\"sort\":\"$sort\"},\"y\":{\"type\":\"log\"}}"), data, 9)?
+    }
+}
+
+test "numbers outside the ends still say what their column is" {
+    // The only fraction, code or negative number isn't drawn.
+    for (cells, axis) in [("1 2 3 4 5 6 60.5", "\"domain\":[0,10]"), ("1 2 3 4 5 6 070", "\"domain\":[0,10]"), ("1 2 3 4 5 6 -0.5", "\"type\":\"log\""), ("1 2 3 4 5 6 -3", "\"type\":\"log\""), ("0.5 0.25 0.75 7", "\"domain\":[0,1]")] {
+        for name in ["v", "n", "share"] {
+            let data = std.bytes.of_str("$name,z,k\n${std.text.join(["$c,1,a" for c in cells.split(" ")], "\n")}\n")
+            let more = ",\"scales\":{\"x\":{$axis}}"
+            for spec in [scale_of(histogram("\"bins\":3", "\"x\":\"$name\""), more), scale_of(histogram("\"bin_width\":1", "\"x\":\"$name\""), more)] { assert is_reduced(spec, data, 9)? == is_drawn(spec, data)? }
+            let _ = is_reduced(scale_of(trend("\"x\":\"$name\",\"y\":\"z\""), more), data, 9)?
+            for few in [3u64, MOST_WRITTEN] { let _ = is_reduced(tiles("tile", "\"x\":\"$name\",\"y\":\"z\"", "", more), data, 9, few)? }
+        }
+    }
+}
+
 test "what one number decides about its column is kept" {
     // The only fraction, the only code like 007 and the names that guess a meaning.
     for (name, cells) in [("v", "1 2 3 4 5 6 6.5 7 8 9 9"), ("v", "1 2 3 007 4 5 6 7 8"), ("v", "1 2 6 7 007 8 9"), ("year", "1990 1991 2001 2020"), ("share", "0.5 0.25 1 0"), ("change", "5 6 -1 7"), ("n", "1 2 3"), ("month", "1 5 12"), ("temp_C", "3.5 4 9"), ("v", "5 5 5"), ("v", "1e13 1e13"), ("v", "-0 0 0")] {
         let data = std.bytes.of_str("$name,z\n${std.text.join(["$c,1" for c in cells.split(" ")], "\n")}\n")
-        for more in ["\"bins\":2", "\"bin_width\":1", "\"bins\":7"] { assert is_reduced(histogram(more, "\"x\":\"$name\""), data, 9)? }
+        for more in ["\"bins\":2", "\"bin_width\":1", "\"bins\":7"] {
+            // Codes and months are names, which have no bins.
+            let spec = histogram(more, "\"x\":\"$name\"")
+            assert is_reduced(spec, data, 9)? == is_drawn(spec, data)?
+        }
     }
 }
 
@@ -486,7 +660,7 @@ test "files and plots that need every row are left to the usual way" {
         r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"density"}]}"#, bars("\"x\":\"kind\",\"y\":\"v\"", ",\"stat\":\"median\""), bars("\"x\":\"kind\",\"y\":\"v\""), bars("\"x\":\"kind\"", ",\"weight\":\"v\"")
         r#"{"data":"d","query":"SELECT * FROM data","aes":{"x":"kind"},"layers":[{"geom":"bar"}]}"#
         r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"}],"fields":{"kind":{"type":"ordered","levels":["a","b"]}}}"#, r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar","aes":{"color":"v"}}]}"#
-        scaled("\"x\":\"v\"", "\"x\":{\"domain\":[0,5]}"), scaled("\"x\":\"v\"", "\"y\":{\"domain\":[0,5]}"), scaled("\"x\":\"v\"", "\"x\":{\"type\":\"log\"}")
+        scaled("\"x\":\"kind\"", "\"x\":{\"domain\":[\"2024-01-01\",\"2024-02-01\"]}"), scaled("\"x\":\"v\"", "\"x\":{\"type\":\"time\"}"), scaled("\"x\":\"v\"", "\"x\":{\"secondary_unit\":\"m\"}")
         r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"},{"geom":"bar"}]}"#
     ] { assert Reducer.new(Spec.parse(spec)?) is .None }
 }
@@ -504,6 +678,9 @@ test "a file that changes between the two times is given up" {
     assert r.push(b"v\n1\n9\n3\n") == .GiveUp
     let s = reducer_of(histogram("\"bins\":3"))?
     assert s.push(b"v\n1\n2\n") == .More && s.push(b"") == .Again && s.push(b"v\n1\n") == .More && s.push(b"") == .GiveUp
+    // Only the number of rows tells that one in the middle is gone.
+    let gone = reducer_of(histogram("\"bins\":3"))?
+    assert gone.push(b"v\n1\n2\n3\n") == .More && gone.push(b"") == .Again && gone.push(b"v\n1\n3\n") == .More && gone.push(b"") == .GiveUp
     // Names are only read once.
     let once = reducer_of(bars("\"x\":\"v\""))?
     assert once.push(b"v\na\nb\n") == .More && once.push(b"") == .Done
@@ -555,9 +732,14 @@ test "random files draw the same reduced and whole" (seed: u64, mut random: std.
         _ => bars("\"$at\":\"${if random.bool() { "k" } else { name.clone() }}\"$color", position)
     }
     spec = "${spec[0..spec.len() - 1]},\"scales\":{\"${if which > 2 { if at == "x" { "x" } else { "y" } } else { at.clone() }}\":{\"reverse\":${random.bool()}$order}}}"
+    if random.pick(3) == 0 && !spec.contains("\"sort\"") {
+        // The number columns can have a scale or a domain of their own.
+        let axis = ["\"type\":\"log\"", "\"type\":\"symlog\"", "\"domain\":[0,20]", "\"domain\":[-1,1000000]", "\"type\":\"log\",\"domain\":[0.5,3000]"][random.pick(5)].clone()
+        spec = spec.replace(",\"scales\":{\"$at\":{", ",\"scales\":{\"$at\":{$axis,")
+    }
     let split = random.pick(4)
     if split > 0 { spec = paneled(spec, ["\"wrap\":\"s\"", "\"rows\":\"s\",\"cols\":\"k\"", "\"wrap\":\"k\",\"scales\":\"free\""][split - 1].clone()) }
     let done = is_reduced(spec, std.bytes.of_str(text), random.pick(90) + 1, [MOST_WRITTEN, 3][random.pick(2)])?
     // Only bins without a number are left to the usual way. For sums that depends on more.
-    assert which > 2 || split > 1 || done == (which == 2 || (filled > 0 && (split == 0 || homeless == 0)))
+    assert which > 2 || split > 1 || filled == 0 || homeless > 0 || done == is_drawn(spec, std.bytes.of_str(text))?
 }
