@@ -152,8 +152,21 @@ priv fn ready(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared = Shar
             } else { false }
         }
     }
-    let art = Art { x: axis_plans(spec, b, marks, true)?, y: axis_plans(spec, b, marks, false)?, palette: palette_for(b, spec, any), sizes: sizes_for(b, any), marks: move marks }
+    let palette = palette_for(b, spec, any)
+    if palette.log && spec.scales.color.domain is .None { above_zero(b, usable)? }
+    let art = Art { x: axis_plans(spec, b, marks, true)?, y: axis_plans(spec, b, marks, false)?, palette: move palette, sizes: sizes_for(b, any), marks: move marks }
     Ready { asked: asked.clone(), spec: move spec, b: move b, art: move art, usable: move usable, rows: move any, read, read_as, facts: facts.clone(), about_facts }
+}
+
+/// Checks that every number with a color has a log.
+priv fn above_zero(b: Bound, usable: Vec<UsableRows>) fails { Problems } {
+    for i in 0..b.layers.len() {
+        let c = b.layers[i].color ?? continue
+        if usable[i].drawn.is_empty() || b.columns[c].meaning.is_names() { continue }
+        let (lo, _) = b.columns[c].extent(usable[i].drawn)
+        if lo > 0.0 { continue }
+        fail one(Problem { code: "out_of_range", at: "scales.color.type", message: "`${b.columns[c].name}` goes down to ${label_of(b.columns[c], lo)}, and a log scale only has numbers above zero", suggest: "leave out `type`" })
+    }
 }
 
 /// A point layer can add shape or color while still showing every observation

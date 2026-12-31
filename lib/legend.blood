@@ -67,12 +67,13 @@ priv fn palette_for(b: Bound, spec: Spec, rows: [u64], all: Vec<str> = []) -> Pa
     if spec.scales.color.domain is .Some(ends) {
         out.lo = place_of(ends[0], c.meaning.is_time(), c.meaning is .Duration)
         out.hi = place_of(ends[1], c.meaning.is_time(), c.meaning is .Duration)
-    } else if centered(c.meaning, out.ramp, lo, hi) {
+    } else if !out.log && centered(c.meaning, out.ramp, lo, hi) {
         let far = out.lo.abs().max(out.hi.abs())
         out.lo = 0.0 - far
         out.hi = far
     }
-    out.diverging = c.meaning is .Delta
+    // A log scale has no zero to go both ways from.
+    out.diverging = c.meaning is .Delta && !out.log
     if out.hi <= out.lo { out.hi = out.lo + 1.0 }
     out
 }
@@ -85,7 +86,8 @@ fn Palette.of(p: Palette, x: f64) -> u32 {
     if x.is_nan() { return p.look.no_value }
     if p.names { return p.colors[x.to_u64()] }
     let k = p.kind()
-    p.along((k.even(x) - k.even(p.lo)) / (k.even(p.hi) - k.even(p.lo)))
+    // Numbers below the ends have no log if they aren't above zero, but the same color as the lowest.
+    p.along((k.even(if p.log { x.max(p.lo) } else { x }) - k.even(p.lo)) / (k.even(p.hi) - k.even(p.lo)))
 }
 
 /// Whether the lines of a color are dashed. A layer's own setting decides for all of its lines.

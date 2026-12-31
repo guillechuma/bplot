@@ -115,7 +115,8 @@ pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
     if !fits { return .None }
     let own = spec.clone()
     // The grid of tiles is worked out with the whole spec, whose theme may be a file that only the caller can read.
-    if tiled { own.theme = .Str { value: "light" } }
+    // Its colors are for the counts and sums at the end.
+    if tiled { own.theme = .Str { value: "light" }; own.scales.color = plain_colors() }
     .Some(Reducer {
         spec: move own, stat, keeping: tiled || stat is .Count | .Linear, head: []
         reader: csv.StreamReader.new(csv.Options {}), started: false, names: [], header_read: false

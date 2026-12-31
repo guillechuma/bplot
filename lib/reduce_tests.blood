@@ -262,6 +262,16 @@ test "a theme file doesn't keep tiles from being reduced" {
     assert done
 }
 
+test "tiles on a log color scale are reduced" {
+    // While the grid is chosen, tiles have a count of 0. Only a sum of 0 in the whole file is a mistake.
+    let (xy, log) = ("\"x\":\"x\",\"y\":\"y\"", ",\"scales\":{\"color\":{\"type\":\"log\"}}")
+    let data = std.bytes.of_str(grid_rows(700).replace(",0.0,", ",0.5,"))
+    for few in [3u64, MOST_WRITTEN] {
+        assert is_reduced(tiles("tile", xy, "", log), data, 500, few)? && is_reduced(tiles("hexbin", "$xy,\"color\":\"v\"", "", log), data, 500, few)?
+        assert is_reduced(tiles("tile", "$xy,\"color\":\"v\"", ",\"stat\":\"sum\"", log), b"x,y,v\n1,1,2\n1,1,-2\n2,2,3\n", 5, few)?
+    }
+}
+
 test "one number late in the file decides what the color of tiles is" {
     let rows = "x,y,n\n${std.text.join(["${i % 5},${i % 7},${i % 9}" for i in 0..400], "\n")}\n"
     for last in ["3,3,0.5", "3,3,-7", ",3,0.5", "3,3,900"] { for few in [3u64, MOST_WRITTEN] {

@@ -662,3 +662,48 @@ test "incomplete rows can be dropped, refused or kept as gaps" {
     let why = try { let _ = plot_of(s.replace("gap", "error"), data)?; "" } catch { Problems { list } => list[0].code.clone() }
     assert why == "missing_data"
 }
+
+/// Points or tiles with a color scale of their own, over a column with 0, one with changes, one above 0 and one of dates.
+priv fn shaded(column: str, scale: str, more: str = "", layer: str = "\"geom\":\"point\"") -> Plot fails { Problems } {
+    plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\"$column},\"layers\":[{$layer}],\"scales\":{\"color\":{$scale}}$more}", "x,y,v,change,w,day\n1,1,0,-3,5,2024-01-01\n2,3,10,2,20,2024-02-01\n3,2,100,7,300,2024-03-01\n4,5,5,9,40,2024-04-01\n1,1,0,3,5,2024-01-01\n")?
+}
+
+priv fn color_problem(column: str, scale: str, more: str = "", layer: str = "\"geom\":\"point\"") -> str {
+    try { let _ = shaded(",\"color\":\"$column\"", scale, more, layer)?; "" } catch { Problems { list } => "${list[0].code} ${list[0].at} ${list[0].suggest}" }
+}
+
+test "a color scale with a log needs numbers above zero, and says which column has others" {
+    let log = "\"type\":\"log\""
+    assert color_problem("v", log) == "out_of_range scales.color.type leave out `type`"
+    assert color_problem("change", log) == "out_of_range scales.color.type leave out `type`"
+    let message = try { let _ = shaded(",\"color\":\"v\"", log)?; "" } catch { Problems { list } => list[0].message.clone() }
+    assert message == "`v` goes down to 0, and a log scale only has numbers above zero"
+    // What tiles add up counts, not the numbers in the rows.
+    assert color_problem("change", log, "", "\"geom\":\"tile\",\"stat\":\"sum\"") == "out_of_range scales.color.type leave out `type`"
+    assert shaded("", log, "", "\"geom\":\"tile\"")?.report.layers[0].marks == 4
+    assert color_problem("w", log) == "" && color_problem("v", "") == "" && color_problem("change", "") == ""
+}
+
+test "the ends of a color scale follow the same rules as those of an axis" {
+    for (ends, problem) in [
+        ("0,500", "out_of_range scales.color.domain "), ("-5,500", "out_of_range scales.color.domain "), ("500,1", "out_of_range scales.color.domain [1, 500]")
+        ("\"2024-01-01\",\"2024-02-01\"", "wrong_type scales.color.domain [0, 100]"), ("1,500", "")
+    ] { assert color_problem("w", "\"type\":\"log\",\"domain\":[$ends]") == problem }
+    assert color_problem("w", "\"domain\":[0,500]") == "" && color_problem("w", "\"domain\":[7,7]") == "out_of_range scales.color.domain "
+    assert color_problem("day", "\"domain\":[\"2024-01-01\",\"2024-06-01\"]") == ""
+    let tiles = try { let _ = shaded("", "\"type\":\"log\",\"domain\":[0,9]", "", "\"geom\":\"tile\"")?; "" } catch { Problems { list } => "${list[0].code} ${list[0].at}" }
+    assert tiles == "out_of_range scales.color.domain"
+}
+
+test "numbers below the ends of a log color scale have the color of its start" {
+    for more in [false, true] {
+        let p = Palette { column: .Some(0), lo: 1.0, hi: 100.0, log: true, reversed: more, ..no_palette(.Some(0), look_of("light")) }
+        assert p.of(-3.0) == p.of(1.0) && p.of(0.0) == p.of(1.0) && p.of(100.0) != p.of(1.0)
+    }
+}
+
+test "changes on a log color scale go from their lowest to their highest" {
+    // Zero is in the middle of the colors for changes, and a log scale has no zero.
+    let p = shaded(",\"color\":\"w\"", "\"type\":\"log\"", ",\"fields\":{\"w\":{\"type\":\"delta\"}}")?
+    assert std.json.encode(p.report).contains("\"domain\":[5.0,300.0]")
+}

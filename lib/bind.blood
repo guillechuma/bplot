@@ -722,7 +722,7 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
     let scale = spec.scales.color.clone()
     let picked: Option<u64> = .None
     for u in layers { if u.color is .Some(c) { picked = .Some(c) } }
-    if picked is .None { for u in layers { if u.tile { fits_numbers(scale, "the number of rows", mut k); return } } }
+    if picked is .None { for u in layers { if u.tile { fits_numbers(scale, "the number of rows", .Count, mut k); return } } }
     let c = picked ?? return if scale != (ColorScale { values: Map.new(), dashed: [] }) { k.add(Problem { code: "unused_channel", at: "scales.color", message: "no layer has a color column", suggest: "add `aes.color`" }) }
     let (name, levels, names) = (k.columns[c].name.clone(), k.columns[c].levels.clone(), k.columns[c].meaning.is_names())
     for level in scale.values.keys() {
@@ -737,7 +737,7 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
             if names && !levels.contains(level) { k.add(Problem { code: "unknown_level", at: "scales.color.dashed[$i]", message: "`$name` has no value `$level`. It has ${listed(levels)}", suggest: closest(level, levels) }) }
         }
     }
-    if !names { fits_numbers(scale, "`$name`", mut k) }
+    if !names { fits_numbers(scale, "`$name`", k.columns[c].meaning, mut k) }
     if names && (scale.kind is .Some(_) || scale.domain is .Some(_)) { k.add(Problem { code: "wrong_scale", at: "scales.color", message: "`$name` holds names, so its colors have no `type` or `domain`", suggest: "use `values`" }) }
     if scale.kind is .Some(.Time) | .Some(.Category) | .Some(.Symlog) { k.add(Problem { code: "wrong_scale", at: "scales.color.type", message: "this can be `linear` or `log`" }) }
 }
@@ -774,8 +774,12 @@ priv fn Binder.check_shapes(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
     }
 }
 
-/// Checks that a palette can color numbers. `what` is what they are.
-priv fn fits_numbers(scale: ColorScale, what: str, mut k: Binder) {
+/// Checks that a scale can color numbers. `what` is what they are.
+priv fn fits_numbers(scale: ColorScale, what: str, meaning: Meaning, mut k: Binder) {
+    if scale.domain is .Some(ends) {
+        let kind: ScaleKind = scale.kind ?? if meaning.is_time() { .Time } else { .Linear }
+        let _ = k.domain(ends, meaning.is_time(), meaning is .Duration, kind, "scales.color.domain")
+    }
     let palette = scale.palette.clone() ?? return
     if palette.as_str() is .Some(name) {
         let known = find_palette(name) ?? return
@@ -861,7 +865,7 @@ priv fn Binder.domain(mut k: Binder, ends: Vec<std.json.Value>, times: bool, clo
         return .None
     }
     if lo >= hi {
-        k.add(Problem { code: "out_of_range", at: at.clone(), message: "the first end must be smaller than the second. To swap them, set `reverse`", suggest: "[${ends[1].encode()}, ${ends[0].encode()}]" })
+        k.add(Problem { code: "out_of_range", at: at.clone(), message: "the first end must be smaller than the second. To swap them, set `reverse`", suggest: if lo == hi { "" } else { "[${ends[1].encode()}, ${ends[0].encode()}]" } })
         return .None
     }
     // A linear axis maps distinct floats directly, even when there is no round tick between them.

@@ -41,6 +41,11 @@ A blank line, also at the end of a file, no longer stops with `uneven_row`. It i
 
 A trend on a log y axis no longer crashes when its 95% band is wider than the numbers a computer can hold. That could happen to a smooth trend through as few as six ordinary points. The band now ends at the last place an axis can have.
 
+### Color scales check their numbers
+
+- `"scales": {"color": {"type": "log"}}` with a 0 in the data, or a `domain` from 0, made bplot use all the memory it could get. Negative numbers drew colors that meant nothing. Both are now errors that say which column or `domain` it is.
+- A color `domain` with its ends swapped or equal, or with dates for a column of numbers, is an error, as it is for an axis. It was drawn wrong without a word.
+
 ## 0.4.1 - 2026-12-30
 
 bplot 0.4.1 fixes three results that could be wrong in 0.4.0 and adds correlations to SQL.
