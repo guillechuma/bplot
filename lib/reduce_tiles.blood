@@ -8,6 +8,9 @@ namespace bplot
 /// Numbers that are written in more ways than this are cut into bins.
 priv const MOST_WRITTEN: u64 = 1000
 
+/// So many times more ways to write a time are kept, because years of days are often counted by name.
+priv const MORE_TIMES: u64 = 20
+
 /// The cells of a row on both axes, its number to add up, which is NaN if it is missing, and its panel.
 @derive(Copy)
 priv struct Witness { x: Read = Read {}, y: Read = Read {}, z: f64 = std.f64.NAN, panel: u64 = 0, drawn: bool = false }
@@ -34,7 +37,7 @@ priv struct Edges {
 priv fn Edges.take(mut e: Edges, x: f64, spot: Witness, kind: ScaleKind = .Linear) {
     if x < e.lo { e.lo = x; e.lowest = spot }
     if x > e.hi { e.hi = x; e.highest = spot }
-    if e.whole && x != x.floor() { e.whole = false; e.broken = spot }
+    if e.whole && is_broken(x, kind) { e.whole = false; e.broken = spot }
     if !(kind is .Linear) && e.even && kind.even(x) != kind.even(x).floor() { e.even = false; e.uneven = spot }
 }
 
@@ -49,12 +52,16 @@ priv fn Edges.spots(e: Edges) -> Vec<Witness> {
 /// One axis.
 priv struct Lane {
     at: u64 = 0
+    axis: Axis = Axis {}
+    /// Known from the first cell on.
     gate: Gate = Gate {}
     /// Every way a cell is written, while there are few enough.
     kept: Kept = Kept { at: 0, kind: .None, seen: Map.new() }
     texts: Vec<str> = []
+    /// The number of each, or NaN for a name.
+    values: Vec<f64> = []
     few: bool = true
-    /// More than this many ways to write numbers aren't few.
+    /// More than this many ways to write numbers aren't few, and [[MORE_TIMES]] as many for times.
     most: u64 = MOST_WRITTEN
     /// Of the numbers in rows that are drawn, and in those that aren't, which also decide what a column is.
     drawn: Edges = Edges {}
@@ -75,32 +82,42 @@ priv struct Lane {
     where: Map<u64, u64> = Map.new()
 }
 
-priv fn Lane.is_numbers(l: Lane) -> bool { l.kept.kind is .Some(.Number) }
+priv fn Lane.is_times(l: Lane) -> bool { l.kept.kind is .Some(.Time) }
+
+priv fn Lane.holds(l: Lane) -> Holds { if l.is_times() { .Times } else { .Numbers } }
+
+/// Whether its cells have numbers. Those of times are seconds.
+priv fn Lane.is_numbers(l: Lane) -> bool { l.kept.kind is .Some(.Number) | .Some(.Time) }
 
 /// Reads a cell. Nothing for one that the whole column has to explain.
 priv fn Lane.read(mut l: Lane, cell: [u8]) -> Option<Read> {
     if is_missing(cell) { return .Some(Read {}) }
     if !l.few {
-        let x = read_number(cell)
+        let x = l.number_of(cell)
         if x.is_nan() { return .None }
         if is_padded(cell) { l.padded = true }
         return .Some(Read { x, slot: 1 })
     }
     let slot = l.kept.slot(cell)?
+    if l.texts.is_empty() { l.gate = gate_of(l.axis, l.is_times())? }
     if slot > l.texts.len() {
         l.texts.push(std.text.from_utf8_lossy(cell))
         l.met.push(false)
-        if l.is_numbers() && slot > l.most { l.few = false }
+        l.values.push(if l.is_numbers() { l.number_of(cell) } else { std.f64.NAN })
+        if l.is_numbers() {
+            if is_padded(cell) { l.padded = true }
+            if slot > l.most * if l.is_times() { MORE_TIMES } else { 1 } { l.few = false }
+        }
     }
-    if !l.is_numbers() { return .Some(Read { slot }) }
-    if is_padded(cell) { l.padded = true }
-    .Some(Read { x: read_number(cell), slot })
+    .Some(Read { x: l.values[slot - 1], slot })
 }
+
+priv fn Lane.number_of(l: Lane, cell: [u8]) -> f64 { if l.is_times() { read_time(cell) } else { read_number(cell) } }
 
 /// Remembers a cell, and its row if that may be needed.
 priv fn Lane.learn(mut l: Lane, cell: Read, spot: Witness) {
     if cell.slot == 0 { return }
-    if l.is_numbers() { if spot.drawn { l.drawn.take(cell.x, spot, l.gate.kind) } else { l.others.take(cell.x, spot) } }
+    if l.is_numbers() { if spot.drawn { l.drawn.take(cell.x, spot, l.gate.kind) } else { l.others.take(cell.x, spot, l.gate.kind) } }
     if !spot.drawn { return }
     if l.few {
         if l.met[cell.slot - 1] { return }
@@ -143,19 +160,19 @@ priv fn Lane.step(l: Lane, cell: Read) -> Option<u64> {
 
 /// Whether [[Lane.step]] finds every number. Those that a grid stands on come back from another scale with a last digit of
 /// their own.
-priv fn Lane.can_step(l: Lane) -> bool { l.few || l.gate.kind is .Linear || l.bins is .Some(_) }
+priv fn Lane.can_step(l: Lane) -> bool { l.few || l.gate.kind is .Linear | .Time || l.bins is .Some(_) }
 
-/// Where a row that isn't drawn goes the second time. Its number has told what it decides, unless it is a code or a time, so all
+/// Where a row that isn't drawn goes the second time. Its number has told what it decides, unless it is a code, so all
 /// that are missing for one reason go together. Their pairs with the other axis could be too many.
 priv fn Lane.aside(l: Lane, cell: Read, why: u64, hexagons: bool) -> u64 {
-    if cell.slot > 0 && (!l.few || ((hexagons || l.bins is .Some(_)) && l.is_numbers() && !l.padded)) { 1 + why } else { cell.slot }
+    if cell.slot > 0 && (!l.few || ((hexagons || l.bins is .Some(_)) && !l.padded)) { 1 + why } else { cell.slot }
 }
 
 /// Whether two of its cells can be on one step without being the same name.
 priv fn Lane.has_steps(l: Lane) -> bool { l.kept.kind is .Some(.Number) | .Some(.Time) | .Some(.Clock) }
 
 /// The cell of a row that is left for its numbers. Ids and codes are names, so it is written as in the file if that is known.
-priv fn Lane.text(l: Lane, cell: Read) -> str { if cell.slot == 0 { "" } else if l.few { l.texts[cell.slot - 1].clone() } else { "${cell.x}" } }
+priv fn Lane.text(l: Lane, cell: Read) -> str { if cell.slot == 0 { "" } else if l.few { l.texts[cell.slot - 1].clone() } else { told(cell.x, l.is_times()) } }
 
 /// A row that is left, for all rows of one tile, or of one kind that isn't drawn. Its steps count from 1.
 priv struct Tiled { panel: u64, across: u64, up: u64, drawn: bool, x: str, y: str, z: str, tally: Tally }
@@ -197,7 +214,7 @@ fn Tiles.take(mut t: Tiles, data: [u8], spans: [csv.FieldSpan]) -> bool {
     }
     let panel = t.panels.read(data, spans) ?? return false
     let (why_x, why_y) = (t.x.gate.refuses(x.x), t.y.gate.refuses(y.x))
-    // Names have no range, and those of times and durations aren't read here.
+    // Names have no range, and that of durations isn't read here.
     if (sx > 0 && x.x.is_nan() && !t.x.gate.is_open()) || (sy > 0 && y.x.is_nan() && !t.y.gate.is_open()) { return false }
     let drawn = t.panels.has(panel) && sx > 0 && sy > 0 && why_x == 0 && why_y == 0 && (t.z is .None || !z.is_nan())
     t.rows += 1
@@ -297,7 +314,11 @@ priv fn Tiles.choose(mut t: Tiles, spec: Spec, names: [str]) -> bool {
     t.forget()
     let table = Table.new(names.to_vec())
     let spots = t.spots()
-    for s in spots { t.put_spot(mut table, s) }
+    for s in spots {
+        // A time that can't be written like this isn't known to be in the same place.
+        if (s.x.slot > 0 && t.x.text(s.x) == "") || (s.y.slot > 0 && t.y.text(s.y) == "") { return false }
+        t.put_spot(mut table, s)
+    }
     // One of them stands for all rows that are drawn, because the default bins depend on how many there are.
     let drawn: Option<u64> = for k in 0..spots.len() { if spots[k].drawn { break .Some(k) } } else { .None }
     table.tallies[drawn ?? return false].rows = t.known
@@ -316,7 +337,7 @@ priv fn Tiles.choose(mut t: Tiles, spec: Spec, names: [str]) -> bool {
     if r.b.cut_x is .Some(c) { t.x.stand_on(c) }
     if r.b.cut_y is .Some(c) { t.y.stand_on(c) }
     if spec.layers[0].geom is .Hexbin {
-        // Times and durations have numbers too, but those aren't known here.
+        // Durations have numbers too, but those aren't known here.
         if !(t.x.is_numbers() && t.y.is_numbers()) { return false }
         let bins: u64 = if r.spec.layers[0].bins is .Some(n) { n } else { return false }
         let (kx, ky) = (t.x.gate.kind, t.y.gate.kind)
@@ -346,9 +367,9 @@ priv fn Tiles.reads_all(t: Tiles, b: Bound, table: Table, names: [str], grid: bo
     for c in columns {
         // The first column with the name. Those of the grid come later.
         let at = b.columns.find_index({ k => k.name == names[c] }) ?? return false
-        if !reads_same(b.columns[at], table, c, names[c]) { return false }
+        if !reads_same(b.columns[at], table, c, names[c], (c == t.x.at && t.x.is_times()) || (c == t.y.at && t.y.is_times())) { return false }
     }
-    !grid || ((t.x.few || b.x.holds is .Numbers) && (t.y.few || b.y.holds is .Numbers))
+    !grid || ((t.x.few || b.x.holds == t.x.holds()) && (t.y.few || b.y.holds == t.y.holds()))
 }
 
 /// Whether the plot puts the rows that are left where the rows they stand for were added up. False if some share a tile, and

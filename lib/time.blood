@@ -82,6 +82,16 @@ pub fn iso(x: f64) -> str {
     if x % DAY == 0.0 { date } else { "${date}T${clock(x, true)}" }
 }
 
+/// A text that [[read_time]] reads as exactly this time, also with a part of a second. `""` if there is none.
+fn exact_time(x: f64) -> str {
+    let whole = x.floor()
+    let text = if x == whole { iso(x) } else {
+        let part = "${((x - whole) * POWERS[12]).round().to_u64()}"
+        "${std.time.format_date(date_at(x))}T${clock(whole, true)}.${"0".repeat(12 - std.num.min(part.len(), 12))}$part"
+    }
+    if read_time(std.bytes.of_str(text)) == x { text } else { "" }
+}
+
 /// `5:30` or `1:06:28` in seconds, or NaN.
 pub fn read_clock(cell: [u8]) -> f64 { clock_in(cell) ?? std.f64.NAN }
 

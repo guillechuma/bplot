@@ -144,7 +144,7 @@ test "straight trends are reduced, with a line for each color" {
 
 test "trends that aren't sure to be the same are given up" {
     let xy = "\"x\":\"x\",\"y\":\"y\""
-    for data in ["x,y\na,1\nb,2\nc,3\n", "x,y\n1,a\n2,b\n3,c\n", "x,y\n2024-01-01,1\n2024-01-02,2\n2024-01-03,4\n", "x,y\n1 mm,1\n2 mm,2\n3 mm,4\n", "x,y\n,\n", "x,y\n"] {
+    for data in ["x,y\na,1\nb,2\nc,3\n", "x,y\n1,a\n2,b\n3,c\n", "x,y\n1,2024-01-01\n2,2024-01-02\n3,2024-01-03\n", "x,y\n1 mm,1\n2 mm,2\n3 mm,4\n", "x,y\n,\n", "x,y\n"] {
         assert !is_reduced(trend(xy), std.bytes.of_str(data), 5)?
     }
     let data = std.bytes.of_str("x,y,c\n1,2,1\n2,3,2\n3,5,3\n4,4,3.5\n")
@@ -468,6 +468,14 @@ test "the default bins on a log axis are those that all numbers would get" {
             assert r.bins == .Some(choose_bins(drawn, r.spec.layers[0], c, kind, "", ALWAYS_MOST_BINS)?)
         }
     }
+    // The same for the only time with a part of a second.
+    let r = reducer_of("{\"data\":\"d\",\"aes\":{\"x\":\"t\"},\"layers\":[{\"geom\":\"histogram\"}]}")?
+    let data = std.bytes.of_str("t\n2024-05-05T10:00:00\n2024-05-05T10:00:30.5\n2024-05-05T10:01:00\n")
+    assert r.push(data) == .More
+    r.numbers.known = ALWAYS_MOST_BINS
+    assert r.push(b"") == .Again
+    let c = Table.parse(data.clone())?.column(0, Field { levels: [] })
+    assert r.bins == .Some(choose_bins(c.values, r.spec.layers[0], c, .Time, "", ALWAYS_MOST_BINS)?)
 }
 
 /// 600 rows with some zeros, negative numbers, missing cells and rows without a panel.
@@ -532,7 +540,8 @@ test "sums at places with the same log are given up" {
 test "a time in a row that isn't drawn makes the dates of tiles times" {
     let text = "day,y\n"
     for i in 0..600 { text.push("${iso((20000 + i % 300).to_f64() * DAY)},${if i == 400 || i == 500 { "" } else { "$i" }}\n") }
-    text.push("2024-02-02 10:30,\n")
+    // Between the first and the last of those that aren't drawn, which are kept anyway.
+    text.push("${exact_time(20150.4375 * DAY)},\n")
     for axis in ["\"reverse\":true", "\"domain\":[0,400]", "\"type\":\"log\""] {
         let _ = is_reduced(tiles("tile", "\"x\":\"day\",\"y\":\"y\"", "", ",\"scales\":{\"y\":{$axis}}"), std.bytes.of_str(text), 300, 3)?
     }
@@ -591,6 +600,119 @@ test "axes that a chart can't have are refused before the file is read" {
     // Which axis has the bars takes a row to find out.
     let r = reducer_of(bar)?
     assert r.push(b"k,v\na,1\n") == .GiveUp
+}
+
+/// 700 rows from 2024 on, `step` seconds apart but not in order, some of them missing or before 1970.
+priv fn timed_rows(step: f64, zone: str = "") -> str {
+    let out = "day,y,k,site\n"
+    for i in 0..700 {
+        let x = 19723.0 * DAY + (i * 389 % 700).to_f64() * step
+        let cell = if i % 43 == 5 { "" } else if i % 101 == 7 { "1961-0${i % 9 + 1}-01" } else { "${exact_time(x)}${if x % DAY == 0.0 { "" } else { "$zone" }}" }
+        out.push("$cell,${if i % 31 == 4 { "" } else { "${i * 7 % 90}.5" }},${["a", "b", "", "c"][i / 5 % 4]},${["p", "q", "", "p"][i % 4]}\n")
+    }
+    out
+}
+
+test "dates and times are reduced in every chart, with bins, ends and panels" {
+    let xy = "\"x\":\"day\",\"y\":\"y\""
+    for (step, zone) in [(DAY, ""), (3600.0, "Z"), (0.25, "+02:00"), (86400.123, "")] {
+        let data = std.bytes.of_str(timed_rows(step, zone))
+        for axis in ["", "\"type\":\"time\"", "\"reverse\":true", "\"domain\":[\"2024-01-02\",\"2024-08-01\"]", "\"domain\":[\"1950-01-01\",\"2024-01-01T09:30\"]"] {
+            for facet in ["", "\"wrap\":\"site\""] {
+                let more = if axis == "" { "" } else { ",\"scales\":{\"x\":{$axis}}" }
+                for plain in [
+                    scale_of(histogram("\"bins\":7", "\"x\":\"day\",\"color\":\"k\""), more), scale_of(histogram("\"bin_width\":400", "\"x\":\"day\""), more), scale_of(trend(xy), more), scale_of(trend("$xy,\"color\":\"k\""), more)
+                    tiles("tile", xy, "", more), tiles("tile", "\"x\":\"day\",\"y\":\"k\",\"color\":\"y\"", ",\"stat\":\"mean\",\"bins\":9", more), scale_of(bars("\"x\":\"day\""), more), scale_of(one_each("line", "mean", xy), more)
+                ] {
+                    let spec = if facet == "" { plain.clone() } else { paneled(plain, facet) }
+                    for few in [3u64, MOST_WRITTEN] { assert is_reduced(spec, data, 2000, few)? || !is_drawn(spec, data)? }
+                }
+            }
+        }
+    }
+}
+
+test "years of days by a name are counted in one pass" {
+    let text = "day,k\n"
+    for i in 0..9000 { text.push("${iso((15000 + i % 3000).to_f64() * DAY)},${["a", "b", "c", "d"][i / 3 % 4]}\n") }
+    let data = std.bytes.of_str(text)
+    let spec = tiles("tile", "\"x\":\"day\",\"y\":\"k\"")
+    let r = reducer_of(spec)?
+    assert r.push(data) == .More && r.push(b"") == .Done && is_reduced(spec, data, 9999)?
+}
+
+test "one part of a second decides the tiles and is on either axis" {
+    let text = "t,k\n"
+    for i in 0..2401 { text.push("${exact_time(19848.0 * DAY + 36000.0 + i.to_f64())},a\n") }
+    // With the same name as others, so that no other rule keeps this row.
+    text.push("2024-05-05T10:05:30.5,a\n2024-05-05T10:20,b\n")
+    let data = std.bytes.of_str(text)
+    for bins in ["", ",\"bins\":20", ",\"bins\":40"] { for aes in ["\"x\":\"t\",\"y\":\"k\"", "\"x\":\"k\",\"y\":\"t\""] {
+        for few in [3u64, MOST_WRITTEN] { assert is_reduced(tiles("tile", aes, bins), data, 999, few)? }
+    } }
+}
+
+test "times that can't be written as exactly the same are given up" {
+    // Close to 1970 a time has more digits than its text, once a zone has moved it there. The first and last time can be
+    // written, so nothing else notices.
+    let odd = "1970-01-01T05:05:00.1+05:00"
+    assert exact_time(read_time(std.bytes.of_str(odd))) == ""
+    let clean = ""
+    for i in 0..601 { clean.push("${iso(i.to_f64())},${i % 7}\n") }
+    let whole = std.bytes.of_str("t,y\n$clean")
+    let mixed = std.bytes.of_str("t,y\n$odd,3\n$clean")
+    let undrawn = std.bytes.of_str("t,y\n1970-01-01,1\n$odd,\n$clean")
+    let ends = ",\"scales\":{\"x\":{\"domain\":[\"1970-01-01T00:06\",\"1970-01-01T00:10\"]}}"
+    let xy = "\"x\":\"t\",\"y\":\"y\""
+    for (spec, data) in [
+        (histogram("\"bins\":4", "\"x\":\"t\""), mixed.clone()), (scale_of(histogram("\"bins\":4", "\"x\":\"t\""), ends), mixed.clone())
+        (trend(xy), mixed.clone()), (tiles("tile", xy), mixed.clone()), (tiles("tile", xy), undrawn.clone())
+    ] {
+        assert is_reduced(spec, whole, 999, 3)?
+        assert !is_reduced(spec, data, 999, 3)?
+    }
+}
+
+test "a histogram of dates on y is reduced" {
+    let data = std.bytes.of_str(timed_rows(DAY))
+    assert is_reduced(scale_of(histogram("\"bins\":5", "\"y\":\"day\""), ",\"scales\":{\"y\":{\"domain\":[\"2024-02-01\",\"2024-08-01\"]}}"), data, 999)?
+}
+
+test "one time of day decides that a column holds times" {
+    // It can be in a row that isn't drawn, and neither the first nor the last time.
+    for last in ["2024-02-03 10:30,1", "2024-02-03 10:30,", "2024-02-03,1", "2024-02-03T00:00:00.5,", "2024-02-03 02:00+02:00,1"] {
+        let text = "day,y\n"
+        for i in 0..400 { text.push("${iso((19723 + i * 7 % 365).to_f64() * DAY)},${i % 50}\n") }
+        text.push("$last\n2024-05-05,\n")
+        let data = std.bytes.of_str(text)
+        for few in [3u64, MOST_WRITTEN] {
+            assert is_reduced(histogram("\"bins\":4", "\"x\":\"day\""), data, 999)? && is_reduced(trend("\"x\":\"day\",\"y\":\"y\""), data, 999)?
+            assert is_reduced(scale_of(histogram("\"bins\":4", "\"x\":\"day\""), ",\"scales\":{\"x\":{\"domain\":[\"2024-01-01\",\"2024-01-20\"]}}"), data, 999)?
+            assert is_reduced(tiles("tile", "\"x\":\"day\",\"y\":\"y\""), data, 999, few)?
+            assert is_reduced(tiles("tile", "\"x\":\"day\",\"y\":\"y\"", "", ",\"scales\":{\"y\":{\"domain\":[0,40]}}"), data, 999, few)?
+        }
+    }
+}
+
+test "columns with dates and anything else are given up" {
+    for cells in ["2024-01-05 2024", "2024 2024-01-05", "2024-01-05 x", "25/12/2024 24/12/2024", "2024-01-05 25/12/2024", "5:30 6:30", "2024-01-05 5:30"] {
+        let data = std.bytes.of_str("day,y\n${std.text.join(["$c,1\n$c,2" for c in cells.split(" ")], "\n")}\n")
+        for spec in [histogram("\"bins\":4", "\"x\":\"day\""), trend("\"x\":\"day\",\"y\":\"y\"")] { assert !is_reduced(spec, data, 9)? }
+    }
+    // Numbers have no dates as ends, and dates no numbers.
+    for (cell, ends) in [("5", "\"2024-01-01\",\"2024-02-01\""), ("2024-01-05", "1,5"), ("2024-01-05", "\"2024-02-01\",\"2024-01-01\"")] {
+        let spec = scale_of(histogram("\"bins\":4", "\"x\":\"day\""), ",\"scales\":{\"x\":{\"domain\":[$ends]}}")
+        assert !(if Reducer.new(Spec.parse(spec)?) is .Some(_) { is_reduced(spec, std.bytes.of_str("day,y\n$cell,1\n"), 9)? } else { false })
+    }
+}
+
+test "a time is written so that it is read as the same one" {
+    for text in ["2024-03-01", "2024-03-01T10:30:15", "2024-03-01T00:00:00.5", "1961-12-31T23:59:59.999", "2024-03-01T10:30:15.123456", "2024-03-01T10:30:15.000001", "0001-01-01", "9999-12-31T01:02:03", "1970-01-01T00:00:00.25"] {
+        let x = read_time(std.bytes.of_str(text))
+        assert read_time(std.bytes.of_str(exact_time(x))) == x
+    }
+    // Close to 1970, a number has more digits than a time can be written with.
+    assert exact_time(0.1 / 3.0) == "" && exact_time(std.f64.NAN) == ""
 }
 
 test "names are sorted by the rows that a log axis draws" {
@@ -660,7 +782,7 @@ test "files and plots that need every row are left to the usual way" {
         r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"density"}]}"#, bars("\"x\":\"kind\",\"y\":\"v\"", ",\"stat\":\"median\""), bars("\"x\":\"kind\",\"y\":\"v\""), bars("\"x\":\"kind\"", ",\"weight\":\"v\"")
         r#"{"data":"d","query":"SELECT * FROM data","aes":{"x":"kind"},"layers":[{"geom":"bar"}]}"#
         r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"}],"fields":{"kind":{"type":"ordered","levels":["a","b"]}}}"#, r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar","aes":{"color":"v"}}]}"#
-        scaled("\"x\":\"kind\"", "\"x\":{\"domain\":[\"2024-01-01\",\"2024-02-01\"]}"), scaled("\"x\":\"v\"", "\"x\":{\"type\":\"time\"}"), scaled("\"x\":\"v\"", "\"x\":{\"secondary_unit\":\"m\"}")
+        scaled("\"x\":\"kind\"", "\"x\":{\"domain\":[\"2024-01-01\",\"later\"]}"), scaled("\"x\":\"v\"", "\"x\":{\"type\":\"category\"}"), scaled("\"x\":\"v\"", "\"x\":{\"secondary_unit\":\"m\"}")
         r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"},{"geom":"bar"}]}"#
     ] { assert Reducer.new(Spec.parse(spec)?) is .None }
 }
@@ -687,7 +809,7 @@ test "a file that changes between the two times is given up" {
 }
 
 test "random files draw the same reduced and whole" (seed: u64, mut random: std.Tape) {
-    let kind = random.pick(7)
+    let kind = random.pick(9)
     let gaps = random.pick(3) * 4
     let names: Vec<str> = [["a", "b", "c"], ["10", "9", "010"], ["Mar", "Jan", "Feb"], ["x y", "\"z,1\"", " é "], ["2024-01-02", "2024-03-01", "2023-05-05"]][random.pick(5)].to_vec()
     let name = ["v", "year", "n", "share", "change", "temp_C", "id"][random.pick(7)].clone()
@@ -704,6 +826,8 @@ test "random files draw the same reduced and whole" (seed: u64, mut random: std.
                 3 => "${1000000.0 + random.pick(100).to_f64() / 1000.0}"
                 4 => "${random.pick(9)}e-${random.pick(9)}"
                 5 => "00${random.pick(20)}"
+                7 => iso((19000 + random.pick(500)).to_f64() * DAY)
+                8 => exact_time((19000 + random.pick(9)).to_f64() * DAY + random.pick(200).to_f64() * 0.25)
                 _ => "${random.pick(1000).to_f64() / 999.0}"
             }
         }

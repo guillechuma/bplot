@@ -19,7 +19,8 @@ A figure that takes too long moves to the next version.
 - [x] **1. Pipes.** `bplot draw - --x a` plots data from standard input. More than 4 GB there says so. No false
   `all_zero` warning for the `0 AS zero` column that the guide recommends.
 - [ ] **2. Streaming.** Histograms, counted bars, sums, means, straight trends, and tiles and hexbins that count or average, from
-  CSV and TSV work. Small multiples of all of them work too, and so do log axes and `domain`. Next are dates, `fields` and figures.
+  CSV and TSV work. Small multiples of all of them work too, and so do log axes, `domain`, and dates in
+  histograms, trends and tiles. Next are `fields` and figures.
 - [ ] **3. Less memory for the rest.** Medians, boxes, densities, points and lines need every value. Keep only the
   columns that a plot uses, as numbers, instead of the file and the place of every cell. Then gzip, and Parquet by row
   group if that isn't enough for it.
@@ -39,6 +40,7 @@ it stands for. Binding, layout, legends, reports and renderers then work as they
 
 - No new flag or spec key. A chart that can be reduced is, and any other takes the usual way.
 - `lib/` still only gets bytes. `cli/` opens the file and hands over the pieces.
+- An axis has numbers or times, which the first cell decides. A time that is written back has to be read as exactly the same one.
 - Dates to tidy, decimal commas, units in cells and words among numbers take the usual way.
 - Sums are added in the order of the rows, with what rounding lost, as `Tally.add` does. Two ways to write one place, such as
   `1` and `1.0`, would mix the order, so such a file takes the usual way.
@@ -46,8 +48,8 @@ it stands for. Binding, layout, legends, reports and renderers then work as they
   residual error 60 times too large. Its sums keep twice the digits, counted from the first point, so they need neither
   sorting nor a pass for the mean. A file read whole uses the same code.
 - Tiles have no rules of their own for where a grid goes. The usual code chooses it from the rows with the numbers that
-  decide it, and has to put every row that is left on the same tile again. With names or up to 1,000 ways to write numbers on both axes,
-  counts need one pass, and so do sums if no two pairs of cells share a tile.
+  decide it, and has to put every row that is left on the same tile again. With names, up to 1,000 ways to write numbers or
+  20,000 ways to write times on both axes, counts need one pass, and so do sums if no two pairs of cells share a tile.
 - An axis that is binned, fitted or measured has a gate for the numbers that it draws. Rows with others are kept apart by the reason why they are dropped, and
   still say what their column is.
 - From 520,000 rows, a histogram always asks for 60 bins before rounding their width, so it needs no sorting.

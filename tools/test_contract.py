@@ -279,25 +279,27 @@ class Contract(unittest.TestCase):
     def test_large_files(self):
         """A large file is read in pieces, and a pipe isn't, so both have to draw the same."""
         with (self.cwd / "large.csv").open("w") as out:
-            out.write("value,kind,text,other\n")
+            out.write("value,kind,text,other,time\n")
             for i in range(600_000):
-                out.write(f"{i * 7919 % 100003 / 8},group {i * i % 7},some more text,{i * 31 % 977}\n")
+                out.write(f"{i * 7919 % 100003 / 8},group {i * i % 7},some more text,{i * 31 % 977},2024-{i % 12 + 1:02}-{i % 28 + 1:02}T{i % 24:02}:{i % 60:02}:00\n")
         os.mkfifo(self.cwd / "fifo.csv")
-        # Axes have no flags, so this one is a spec.
+        # Axes have no flags, so these are specs.
         axes = {"aes": {"x": "value", "y": "other"}, "layers": [{"geom": "trend"}], "scales": {"x": {"type": "log", "domain": [10, 9000]}}}
+        dates = {"aes": {"x": "time"}, "layers": [{"geom": "histogram", "bins": 12}], "scales": {"x": {"domain": ["2024-02-01", "2024-11-15T12:00"]}}}
         for flags in (["--x", "value", "--geom", "histogram"], ["--x", "value", "--geom", "histogram", "--bins", "9", "--color", "kind"],
                       ["--y", "kind", "--geom", "bar"], ["--x", "kind", "--y", "value", "--geom", "bar", "--stat", "sum"],
                       ["--x", "value", "--y", "kind", "--geom", "point", "--stat", "mean"],
                       ["--x", "value", "--y", "other", "--color", "kind", "--geom", "trend"],
                       ["--x", "value", "--y", "other", "--geom", "tile"], ["--x", "kind", "--y", "other", "--color", "value", "--geom", "tile", "--stat", "mean"],
                       ["--x", "value", "--y", "other", "--geom", "hexbin"],
-                      ["--x", "value", "--y", "other", "--geom", "trend", "--facet", "kind"], ["--x", "value", "--y", "other", "--geom", "tile", "--facet", "kind"], axes):
+                      ["--x", "value", "--y", "other", "--geom", "trend", "--facet", "kind"], ["--x", "value", "--y", "other", "--geom", "tile", "--facet", "kind"],
+                      ["--x", "time", "--y", "other", "--geom", "trend"], ["--x", "time", "--y", "other", "--geom", "tile"], axes, dates):
             reports, pictures, memory = [], [], []
             for file in ("large.csv", "-", "fifo.csv"):
                 feeder = subprocess.Popen(["cp", "large.csv", "fifo.csv"], cwd=self.cwd) if file == "fifo.csv" else None
                 with (self.cwd / "large.csv").open() as data, tempfile.TemporaryFile() as out:
-                    (self.cwd / "axes.json").write_text(json.dumps({"data": file, **axes}))
-                    child = subprocess.Popen([BINARY, "draw", *(["axes.json"] if flags is axes else [file, *flags]), "-o", "p.svg", "--json"], cwd=self.cwd, stdin=data, stdout=out)
+                    (self.cwd / "axes.json").write_text(json.dumps({"data": file, **(flags if isinstance(flags, dict) else {})}))
+                    child = subprocess.Popen([BINARY, "draw", *(["axes.json"] if isinstance(flags, dict) else [file, *flags]), "-o", "p.svg", "--json"], cwd=self.cwd, stdin=data, stdout=out)
                     _, status, usage = os.wait4(child.pid, 0)
                     child.returncode = os.waitstatus_to_exitcode(status)
                     self.assertEqual(child.returncode, 0)
@@ -308,7 +310,7 @@ class Contract(unittest.TestCase):
                 pictures.append((self.cwd / "p.svg").read_bytes())
                 memory.append(usage.ru_maxrss)
             self.assertEqual(reports[0]["rows"]["read"], 600_000)
-            self.assertEqual(reports[0]["rows"]["drawn"] == 600_000, flags is not axes)
+            self.assertEqual(reports[0]["rows"]["drawn"] == 600_000, not isinstance(flags, dict))
             self.assertEqual(reports[0], reports[1])
             self.assertEqual(reports[0], reports[2])
             self.assertEqual(len(set(pictures)), 1)
