@@ -60,6 +60,7 @@ BUGS = [
     ("ties don't count in Mann-Whitney", "lib/compare.blood", "compare", "        ties += same * same * same - same\n", ""),
     ("rounding a p-value moves it across 0.05", "lib/compare.blood", "compare", "    while p < 0.05 && (std", "    while false && (std"),
     ("corr counts rows with only one value", "cli/corr.blood", "corr", '("(($x) + 0.0 * ($y))", "(($y) + 0.0 * ($x))")', '("(1.0 * ($x))", "(1.0 * ($y))")'),
+    ("a log axis ends at infinity", "lib/scale.blood", "scale", "(hi * room).min(LAST_PLACE)", "hi * room"),
     # Rounding, which went wrong several times
     ("corr answers when the digits are lost", "cli/corr.blood", "corr", "count($a) > 2 AND $xx > 1e-12 * avg($a * $a) AND $yy > 1e-12 * avg($b * $b)", "count($a) > 2"),
     ("a large offset hides the difference of two means", "lib/compare.blood", "regression", "let origin = if hi - lo < lo.abs().min(hi.abs()) { lo } else { 0.0 }", "let origin: f64 = 0.0"),

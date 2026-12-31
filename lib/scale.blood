@@ -34,7 +34,7 @@ pub fn ScaleKind.uneven(k: ScaleKind, x: f64) -> f64 {
             let v = std.f64.pow(10.0, (x.abs() - 1.0).min(300.0))
             if x < 0.0 { -v } else { v }
         }
-        .Log => std.f64.pow(10.0, x).max(SMALLEST).min(1.0e300)
+        .Log => std.f64.pow(10.0, x).max(SMALLEST).min(LAST_PLACE)
         .Time => x.max(FIRST_DAY * DAY).min((LAST_DAY + 1.0) * DAY)
         .Linear | .Category => x
     }
@@ -60,6 +60,9 @@ priv const LARGEST_ID: f64 = 9.3e18
 
 /// About the smallest number above zero.
 priv const SMALLEST: f64 = 1.0e-320
+
+/// Where a log axis ends at the latest. What reaches further, such as the band of a trend, ends there too.
+priv const LAST_PLACE: f64 = 1.0e300
 
 /// Room left between the data and the panel's edge.
 priv const PADDING: f64 = 0.04
@@ -182,8 +185,8 @@ fn Range.padded(r: Range) -> (f64, f64) {
     }
     if r.kind is .Log {
         let room = std.f64.pow(10.0, if lo == hi { 0.5 } else { PADDING * (hi.log10() - lo.log10()) })
-        // The smallest numbers there are must not become zero, which has no log.
-        return ((lo / room).max(SMALLEST), hi * room)
+        // Zero has no log, and an infinite end has no ticks.
+        return ((lo / room).max(SMALLEST), (hi * room).min(LAST_PLACE))
     }
     if r.kind is .Time {
         let room = if lo != hi { PADDING * (hi - lo) } else { DAY }

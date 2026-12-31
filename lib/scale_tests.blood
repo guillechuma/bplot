@@ -70,6 +70,11 @@ test "one value, or none, still makes a usable scale" {
     assert Range { lo: 7.0, hi: 7.0, kind: .Time }.scale(5).ticks.len() > 0
 }
 
+test "a log axis ends at a number, however far its marks reach" {
+    let s = Range { lo: ScaleKind.Log.uneven(-1000.0), hi: ScaleKind.Log.uneven(1000.0), kind: .Log }.scale(6)
+    assert s.lo > 0.0 && s.hi.is_finite() && s.ticks.len() > 1
+}
+
 test "colors" {
     assert read_color("#1f77b4") == .Some(0x1F77_B4FF)
     assert read_color("steelblue") == .Some(0x4682_B4FF)

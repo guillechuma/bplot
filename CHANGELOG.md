@@ -36,6 +36,10 @@ A plain zero in the outermost `SELECT` of a `query`, such as `0 AS zero` for the
 
 A blank line, also at the end of a file, no longer stops with `uneven_row`. It is left out. In a file with one column it is a missing value.
 
+### Trends on a log axis
+
+A trend on a log y axis no longer crashes when its 95% band is wider than the numbers a computer can hold. That could happen to a smooth trend through as few as six ordinary points. The band now ends at the last place an axis can have.
+
 ## 0.4.1 - 2026-12-30
 
 bplot 0.4.1 fixes three results that could be wrong in 0.4.0 and adds correlations to SQL.

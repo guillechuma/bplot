@@ -183,3 +183,11 @@ test "a perfect line is drawn from end to end without places between" {
     let lines = [points.len() for s in p.scene.shapes if s is .Path { points, .. }]
     assert lines == [2]
 }
+
+test "a trend whose band is wider than any number is drawn on a log axis" {
+    let few = "x,y\n1,0.46\n1,1.84\n1.03,0.67\n6.62,3.61\n7.17,0.62\n8.21,0.53\n"
+    for (stat, data) in [("smooth", few), ("linear", "x,y\n0,1\n0.001,1e90\n1000,1\n")] {
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\"},\"layers\":[{\"geom\":\"trend\",\"stat\":\"$stat\"}],\"scales\":{\"y\":{\"type\":\"log\"}}}", data)?
+        assert p.report.layers[0].marks == 1
+    }
+}
