@@ -3,7 +3,7 @@ namespace bplot_cli
 priv const ROWS: str = r#"[{"day":"2024-03-01","city":"Oslo","n":3},{"day":"2024-03-02","city":"Lima","n":5}]"#
 
 test "JSON rows can be drawn, described, piped and named in a spec, and specs still work" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.json", std.bytes.of_str(ROWS))?
         std.sys.Fs.write("d.jsonl", std.bytes.of_str("{\"day\":\"2024-03-01\",\"n\":3}\n{\"day\":\"2024-03-02\",\"n\":5}\n"))?
         std.sys.Fs.write("d.csv", std.bytes.of_str("day,city,n\n2024-03-01,Oslo,3\n2024-03-02,Lima,5\n"))?
@@ -35,7 +35,7 @@ test "JSON rows can be drawn, described, piped and named in a spec, and specs st
 }
 
 test "flags draw data from standard input, and a spec there refuses them" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         let csv = "day,n\n2024-03-01,3\n2024-03-02,5\n"
         std.sys.Fs.write("d.csv", std.bytes.of_str(csv))?
         assert bplot_with(["draw", "d.csv", "--x", "day", "--y", "n", "-o", "file.svg"])?.0 == 0
@@ -68,7 +68,7 @@ test "flags draw data from standard input, and a spec there refuses them" {
 }
 
 test "data on standard input without flags gets a command that draws it" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         for (data, code) in [("day,n\n1,3\n", "bad_json"), (ROWS, "not_a_spec")] {
             for command in ["draw", "check"] {
                 std.sys.Stdio.Capture.feed_text(data)
@@ -90,7 +90,7 @@ test "data on standard input without flags gets a command that draws it" {
 }
 
 test "classification keeps JSON rows and specs even if the file changes before plotting" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("rows.json", std.bytes.of_str(ROWS))?
         let input = classify("rows.json")?
         std.sys.Fs.write("rows.json", std.bytes.of_str("[]"))?

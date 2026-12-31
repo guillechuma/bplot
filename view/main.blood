@@ -15,11 +15,13 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
     // `bplot view` stops listening once the window is there.
     std.sys.Process.ignore_sigpipe()
     let s = Showing.new(file)
-    s.load()
-    provide { ui.WindowHost } { run(mut s) }
+    provide { ui.WindowHost, std.tasks.PoolTasks } {
+        s.load()
+        run(mut s)
+    }
 }
 
-priv fn run(mut s: Showing) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+priv fn run(mut s: Showing) -> u8 needs { ui.WindowHost, std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } {
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let (w, h) = first_size(s)

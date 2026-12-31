@@ -68,7 +68,7 @@ priv const USUAL_ACROSS: u64 = 10
 priv const USUAL_DOWN: u64 = 20
 
 /// The plot for the terminal `t`, and the report below it.
-priv fn show(s: ShowArgs, t: Terminal) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn show(s: ShowArgs, t: Terminal) -> str needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let style = s.style ?? if !std.sys.Stdio.is_tty(1) {
         fail only(bplot.Problem { code: "no_terminal", message: "there is no terminal to show the plot in", suggest: "bplot draw ${s.plot.file} -o plot.png, or add --style characters for plain text" })
     } else if t.images { ShowStyle.Image } else { ShowStyle.Characters }
@@ -78,7 +78,7 @@ priv fn show(s: ShowArgs, t: Terminal) -> str needs { std.sys.Fs, std.sys.Stdio,
     try { shown(s, t, style, move input)? } catch { bplot.Problems { list } => fail s.plot.in_flags(list, from_spec) }
 }
 
-priv fn shown(s: ShowArgs, t: Terminal, style: ShowStyle, move input: FileInput) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn shown(s: ShowArgs, t: Terminal, style: ShowStyle, move input: FileInput) -> str needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let spec = spec_for(s.plot, input)?
     let rows = std.num.max(t.rows, LEAST_ROWS + SPARE_ROWS) - SPARE_ROWS
     if style is .Image {

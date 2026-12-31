@@ -44,7 +44,7 @@ test "columns that don't fit in a table are left out, and times in another zone 
 test "a typed file can be plotted, queried, packed and piped like a CSV file" {
     provide { std.sys.Host } {
         let words = typed_bytes("words.parquet")?
-        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
             // The first bytes tell what a file is, not its name.
             std.sys.Fs.write("w.dat", words)?
             std.sys.Fs.write("w.gz", std.compress.gzip.compress(words))?

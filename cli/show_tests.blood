@@ -1,7 +1,7 @@
 namespace bplot_cli
 
 /// What `bplot show` prints in the terminal `t`, and its exit code.
-priv fn shown_in(t: Terminal, more: Vec<str>) -> (u8, str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock, std.sys.Process } fails { std.sys.IoError, std.Malformed, cli.Usage } {
+priv fn shown_in(t: Terminal, more: Vec<str>) -> (u8, str) needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock, std.sys.Process } fails { std.sys.IoError, std.Malformed, cli.Usage } {
     std.sys.Stdio.Capture.clear_stdout()
     let args: Vec<str> = ["show", "d.csv", "--x", "height", "--y", "mass"]
     for m in more { args.push(m.clone()) }
@@ -10,7 +10,7 @@ priv fn shown_in(t: Terminal, more: Vec<str>) -> (u8, str) needs { std.sys.Fs, s
 }
 
 test "show draws with characters that fit, and the report below" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         std.sys.Stdio.Capture.set_tty(true)
         let (code, out) = shown_in(Terminal { columns: 60, rows: 24 }, [])?
@@ -27,7 +27,7 @@ test "show draws with characters that fit, and the report below" {
 }
 
 test "show sends an image in parts, as wide as the terminal at most" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         std.sys.Stdio.Capture.set_tty(true)
         let (code, out) = shown_in(Terminal { columns: 80, rows: 60, across: 8, down: 16, images: true }, [])?
@@ -49,7 +49,7 @@ test "show sends an image in parts, as wide as the terminal at most" {
 }
 
 test "show says why it can't" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         let (piped, why) = shown_in(Terminal {}, [])?
         assert piped == 1 && why.contains(r#""no_terminal""#) && why.contains("bplot draw d.csv")

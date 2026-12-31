@@ -8,7 +8,7 @@ pub const WINDOW_IS_OPEN: str = "open"
 priv const LONGEST_START: u64 = 20_000_000_000
 
 /// The plot of the spec in `file`.
-pub fn open_plot(file: str) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+pub fn open_plot(file: str) -> bplot.Plot needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let (spec, base) = load_spec(file)?
     plot_from(spec, base)?
 }
@@ -28,7 +28,7 @@ pub fn files_of(file: str) -> Vec<str> needs { std.sys.Fs, std.sys.Stdio } {
 }
 
 /// Opens the window and returns while it stays open.
-priv fn view(file: str, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { bplot.Problems } {
+priv fn view(file: str, json: bool) -> str needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { bplot.Problems } {
     if !file.ends_with(".json") {
         fail only(bplot.Problem { code: "not_a_spec", at: "SPEC", message: "the window shows a JSON spec, and `$file` doesn't end in .json", suggest: "write one with `bplot draw ${if file == "-" { "data.csv" } else { file }} --x COLUMN --y COLUMN --spec > plot.json`" })
     }

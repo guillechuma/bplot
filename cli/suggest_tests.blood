@@ -1,7 +1,7 @@
 namespace bplot_cli
 
 test "recommendations count complete cases and save relative paths" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.create_dir("plots")?
         std.sys.Fs.write("d.csv", std.bytes.of_str("kind,value\na,1\na,2\na,3\nb,2\nb,3\nb,6\nb,\n"))?
         let (status, out) = bplot_with(["suggest", "d.csv", "--x", "kind", "--y", "value", "--json", "--save-spec", "plots/chart.json"])?
@@ -13,7 +13,7 @@ test "recommendations count complete cases and save relative paths" {
 }
 
 test "distributions, sparse categories and ordered labels" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         assert bplot_with(["suggest", "d.csv", "--x", "kind"])?.1.contains("frequency")
         assert bplot_with(["suggest", "d.csv", "--x", "height"])?.1.contains("histogram")
@@ -27,7 +27,7 @@ test "distributions, sparse categories and ordered labels" {
 }
 
 test "time series require unambiguous connections" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str("day,person,value\n2024-01-01,a,2\n2024-01-02,a,3\n2024-01-08,a,4\n2024-01-08,b,1\n2024-01-09,b,3\n"))?
         let (_, out) = bplot_with(["suggest", "d.csv", "--x", "day", "--y", "value", "--query", "SELECT * FROM data WHERE person = 'a'"])?
         assert out.contains("time_series") && out.contains(r#""irregular":true"#)
@@ -38,7 +38,7 @@ test "time series require unambiguous connections" {
 }
 
 test "suggest reports recoverable selection errors" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str("kind,value\na,\n,1\n"))?
         assert refusal(["suggest", "d.csv", "--x", "kind", "--y", "value"])?.contains("no_complete_rows")
         assert refusal(["suggest", "d.csv", "--x", "kind", "--y", "kind"])?.contains("invalid_selection")
@@ -48,7 +48,7 @@ test "suggest reports recoverable selection errors" {
 }
 
 test "repeated pairs and positive long tails" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         let data = "a,b,c\n"
         for i in 1..31 { data.push("$i,${if i > 26 { 1000 } else { i }},${i % 3}\n") }
         std.sys.Fs.write("d.csv", std.bytes.of_str(data))?
@@ -60,7 +60,7 @@ test "repeated pairs and positive long tails" {
 
 
 test "nearby distinct pairs can overlap on the actual page" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         let data = "a,b\n100000,100000\n"
         for i in 1..15 { data.push("$i,$i\n") }
         std.sys.Fs.write("d.csv", std.bytes.of_str(data))?
@@ -70,7 +70,7 @@ test "nearby distinct pairs can overlap on the actual page" {
 }
 
 test "missing subject IDs matter only on usable pairs" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str("t,mass,id\n1,3,A\n2,4,A\n1,7,\n2,8,\n3,,\n"))?
         assert refusal(["suggest", "d.csv", "--x", "t", "--y", "mass", "--group", "id"])?.contains("missing_group")
         let (code, out) = bplot_with(["suggest", "d.csv", "--x", "t", "--y", "mass", "--group", "id", "--query", "SELECT * FROM data WHERE mass IS NULL OR id IS NOT NULL"])?
@@ -79,7 +79,7 @@ test "missing subject IDs matter only on usable pairs" {
 }
 
 test "a row_mismatch excludes only the alternative that changes the denominator" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str("kind,label\na,r\na,s\na,\nb,s\n"))?
         let (code, out) = bplot_with(["suggest", "d.csv", "--x", "kind", "--y", "label"])?
         assert code == 0 && out.contains("count_heatmap") && out.contains(r#""complete":3"#) && !out.contains("proportions")
@@ -88,7 +88,7 @@ test "a row_mismatch excludes only the alternative that changes the denominator"
 }
 
 test "dates and labels give a count heatmap in either orientation" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str("day,city\n2025-01-01,a\n2025-01-01,a\n2025-01-02,b\n"))?
         assert bplot_with(["suggest", "d.csv", "--x", "day", "--y", "city"])?.1.contains("count_heatmap")
         assert bplot_with(["suggest", "d.csv", "--x", "city", "--y", "day"])?.1.contains("count_heatmap")
@@ -96,7 +96,7 @@ test "dates and labels give a count heatmap in either orientation" {
 }
 
 test "each violin needs variation within its own group" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         let data = "kind,mass,other\n"
         for i in 1..21 { data.push("a,1,$i\nb,$i,$i\n") }
         std.sys.Fs.write("d.csv", std.bytes.of_str(data))?
@@ -108,7 +108,7 @@ test "each violin needs variation within its own group" {
 }
 
 test "repeated observations at the same time can be counted in tiles" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         let data = "day,value\n"
         for i in 0..60 { data.push("2024-01-0${1 + i % 6},${1 + i % 2}\n") }
         std.sys.Fs.write("d.csv", std.bytes.of_str(data))?
@@ -118,7 +118,7 @@ test "repeated observations at the same time can be counted in tiles" {
 }
 
 test "suggest and draw use the same save rules" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         for command in ["suggest","draw"] {
             assert refusal([command.clone(), "d.csv", "--x", "height", "--save-spec", "out.chart"])?.contains("bad_save_spec")

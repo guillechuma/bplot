@@ -9,17 +9,18 @@ GitHub come from its section here.
 
 Histograms and bars that count rows no longer read a large CSV or TSV file into memory. Neither do bars, points, lines and dashes with `"stat": "sum"` or `"mean"`, straight trends, and tiles and hexbins that count, add up or average. All of them can be small multiples, and have log or symlog axes and a `domain` of numbers or dates. Histograms, trends and tiles can be over dates and times. Columns can have a type, order, unit or format in `fields`, so a mean by weekday works from many dates. The plot and the report are the same, and there is nothing to set.
 
-- This is for plots with one layer, without `query`, `display_unit` or a second axis, from a file of 8 MB or more. A histogram without `bins` or `bin_width` needs 520,000 numbers that are drawn.
+- This is for plots with one layer, without `query`, `display_unit` or a second axis, from a file of 8 MB or more. For a file compressed with gzip, its size once unpacked counts. A histogram without `bins` or `bin_width` needs 520,000 numbers that are drawn.
 - A file is read once for all plots of a figure that use it. If one of them needs all rows, all are drawn from the whole file.
 - Other plots of such files keep only the columns that the spec names, and free the text of the file before they draw. A box plot of 10 million rows takes 420 MB instead of 940 MB, and one of 1 million rows with 21 columns takes 52 MB instead of 326 MB. All columns are kept for a plot with a `query`, with `facts`, or with a bracket that tests groups, which looks through the others for subjects that are in both groups.
-- Compressed files and standard input are still read whole.
+- Files compressed with gzip are unpacked piece by piece, in a second thread. A histogram of 10 million rows from a `.csv.gz` takes half the time, and 21 MB instead of 580 MB. One from a file with many columns can take a fifth longer than before. A plot that is read in pieces can come from more than 4 GB of unpacked data.
+- Standard input and pipes are still read whole.
 - These also need every row:
   - A histogram or trend of a column with words, units or durations such as `5:30`, and sums and means of such numbers.
   - A `domain` of durations, and dates such as `25/12/2024`.
   - Tiles with a `text` layer in them, with names sorted by a sum or mean, or with more than 100,000 tiles in the grids of all panels.
   - A cell that can't be read as the type that `fields` sets for its column.
   - Sums, means and trends where one place, color or panel is written in two ways, such as `1` and `1.0` (but not `Jan` and `January`), or where two places have the same log.
-- A file with a mistake near its end is read two or three times before the error comes.
+- A file with a mistake near its end is read two or three times before the error comes. For gzip, that can take five times as long as before.
 
 ### Faster and more exact straight trends
 

@@ -32,7 +32,7 @@ test "the gallery shows every recipe" {
 }
 
 test "every recipe in the guide draws the saved plot" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         for r in RECIPES {
             let spec = bplot.Spec.parse(r.spec)?
             let plot = plot_from(spec, "examples/")?
@@ -45,7 +45,7 @@ test "every recipe in the guide draws the saved plot" {
 }
 
 test "resolved recipes reproduce the original marks and statistics" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         for r in RECIPES {
             let original = plot_from(bplot.Spec.parse(r.spec)?, "examples/")?
             let exported = tidy(std.json.encode_pretty(original.resolved))

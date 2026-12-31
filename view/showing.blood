@@ -27,7 +27,7 @@ pub struct Showing {
 pub fn Showing.new(file: str) -> Showing { Showing { file: file.clone(), title: file.clone() } }
 
 /// Reads the files and works out the plot. A spec with mistakes leaves the last plot as it is.
-pub fn Showing.load(mut s: Showing) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+pub fn Showing.load(mut s: Showing) needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } {
     // Looking before reading means that a change in between is seen at the next look.
     s.read = stamps(bplot_cli.files_of(s.file))
     s.seen = s.read.clone()
@@ -44,7 +44,7 @@ pub fn Showing.load(mut s: Showing) needs { std.sys.Fs, std.sys.Stdio, std.sys.C
 
 /// Reads the files again if they changed. A file that is still being written changes between two looks,
 /// so it is read once it stays the same. Returns whether anything was read.
-pub fn Showing.follow(mut s: Showing) -> bool needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+pub fn Showing.follow(mut s: Showing) -> bool needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } {
     let now = stamps(bplot_cli.files_of(s.file))
     let settled = now == s.seen
     s.seen = now.clone()

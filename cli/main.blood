@@ -95,7 +95,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
         if code != 0 { std.sys.Stdio.eprintln(hint_for(words)) }
         return code
     } }
-    run(args, terminal())?
+    provide { std.tasks.PoolTasks } { run(args, terminal())? }
 }
 
 /// What `bplot` alone prints. It has to be enough for someone who has never seen the program.
@@ -123,7 +123,7 @@ All flags: bplot draw --help
 priv const COMMANDS: [str; 9] = ["describe", "suggest", "check", "draw", "show", "view", "edit", "guide", "schema"]
 
 /// Runs one command. Returns the exit code.
-pub fn run(args: Bplot, terminal: Terminal = Terminal {}) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
+pub fn run(args: Bplot, terminal: Terminal = Terminal {}) -> u8 needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
     // A plot made of characters stays one when it is piped.
     let shown = if args is .Show(s) { s.style is .Some(_) } else { false }
     let json = !std.sys.Stdio.is_tty(1) && !shown || match args {
@@ -147,7 +147,7 @@ pub fn run(args: Bplot, terminal: Terminal = Terminal {}) -> u8 needs { std.sys.
     code
 }
 
-priv fn execute(args: Bplot, json: bool, terminal: Terminal) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { bplot.Problems } {
+priv fn execute(args: Bplot, json: bool, terminal: Terminal) -> str needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock, std.sys.Process } fails { bplot.Problems } {
     match args {
         .Suggest(s) => suggest(s, json)?
         .Describe { file, query, rows, .. } => {
@@ -196,7 +196,7 @@ priv fn spec_for(p: PlotArgs, input: FileInput) -> bplot.Spec needs { std.sys.Fs
     move spec
 }
 
-priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn draw(d: DrawArgs, json: bool) -> str needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let input = classify(d.plot.file, d.plot.describes_plot())?
     let from_spec = input.spec.is_some()
     try { drawn(d, json, move input)? } catch { bplot.Problems { list } => fail d.plot.in_flags(list, from_spec) }
@@ -208,7 +208,7 @@ priv fn validate_save(saved: Option<str>, print_spec: bool) fails { bplot.Proble
     }
 }
 
-priv fn drawn(d: DrawArgs, json: bool, move input: FileInput) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn drawn(d: DrawArgs, json: bool, move input: FileInput) -> str needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let spec = spec_for(d.plot, input)?
     let base = input.base.clone()
     validate_save(d.save_spec, d.spec)?
@@ -426,7 +426,7 @@ priv fn parsed_spec(path: str, bytes: [u8]) -> (bplot.Spec, str) fails { bplot.P
 
 /// The plot of a spec whose paths start at `base`. With `room`, it is laid out to fit in it. With `hover`, it says
 /// what its marks are, for a web page.
-priv fn plot_from(spec: bplot.Spec, base: str, room: Option<bplot.Room> = .None, hover: bool = false, move raw: Vec<u8> = []) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn plot_from(spec: bplot.Spec, base: str, room: Option<bplot.Room> = .None, hover: bool = false, move raw: Vec<u8> = []) -> bplot.Plot needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     if !spec.plots.is_empty() { return figure_from(spec, base, room, hover)? }
     let few: Option<Loaded> = if raw.is_empty() && bplot.Reducer.new(spec) is .Some(r) {
         if reduced([r], spec.files()[0].1, base) is .Some(tables) { .Some(Loaded { table: tables[0].clone(), rows: Map.new() }) } else { .None }
@@ -438,57 +438,6 @@ priv fn plot_from(spec: bplot.Spec, base: str, room: Option<bplot.Room> = .None,
     move plot
 }
 
-/// Files smaller than this are read whole, because reading them in pieces can take longer and saves little.
-priv const LEAST_TO_REDUCE: u64 = 8 << 20
-
-priv const PIECE: u64 = 1 << 20
-
-/// The rows that decide each plot of a large CSV file, which is read in pieces. Nothing when a plot needs every
-/// row, or when anything is wrong, so that the usual way says what.
-fn reduced(move each: Vec<bplot.Reducer>, path: str, base: str) -> Option<Vec<bplot.Table>> needs { std.sys.Fs } {
-    let r = bplot.Reducers.new(move each)
-    if in_pieces(path, base, { piece => r.push(piece) }) { .Some(r.tables()) } else { .None }
-}
-
-/// The columns of a large CSV file that are among `words`. Nothing when it has to be read whole.
-priv fn kept(words: Vec<str>, path: str, base: str) -> Option<bplot.Table> needs { std.sys.Fs } {
-    if path == "-" { return .None }
-    let size = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(beside(path, base)))?.len } catch { std.sys.IoError { .. } => return .None }
-    let k = bplot.Keeper.new(words.clone(), size)
-    if in_pieces(path, base, { piece => k.push(piece) }) { .Some(k.table()) } else { .None }
-}
-
-/// Gives a large file to `push` in pieces. False when it has to be read whole, or changed meanwhile.
-priv fn in_pieces(path: str, base: str, push: |[u8]| -> bplot.ReduceStep) -> bool needs { std.sys.Fs } {
-    if path == "-" { return false }
-    try {
-        // A pipe loses what is in it when it is opened and closed, so this has to be known before.
-        if !(std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(beside(path, base)))?.kind is .File) { return false }
-        let file = std.sys.Fs.open(beside(path, base), .Read)?
-        defer std.sys.Fs.close(move file) ?? ()
-        let before = std.sys.Fs.stat_fd(file)?
-        if before.len < LEAST_TO_REDUCE { return false }
-        let piece = std.bytes.Bytes.with_capacity(PIECE)
-        let at: u64 = 0
-        while true {
-            piece.clear()
-            let got = std.sys.Fs.read_at(file, at, PIECE, mut piece)?
-            if at == 0 && (piece.view_of().starts_with(b"\x1F\x8B") || not_text(piece, path) is .Some(_)) { return false }
-            at += got
-            match push(piece) {
-                .More => {}
-                .Again => { at = 0 }
-                .Done => {
-                    let after = std.sys.Fs.stat_fd(file)?
-                    return after.len == before.len && after.modified == before.modified
-                }
-                .GiveUp => return false
-            }
-        }
-        false
-    } catch { std.sys.IoError { .. } => false }
-}
-
 /// The rows to plot, the answers to the facts, and how many rows each file had when a query made the rows.
 struct Loaded {
     table: bplot.Table
@@ -498,7 +447,7 @@ struct Loaded {
 }
 
 /// Reads a spec's files, and runs its query and facts if it has them.
-priv fn load_data(spec: bplot.Spec, base: str, mut shelf: Shelf, move raw: Vec<u8> = []) -> Loaded needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn load_data(spec: bplot.Spec, base: str, mut shelf: Shelf, move raw: Vec<u8> = []) -> Loaded needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     let rows: Map<str, u64> = Map.new()
     let sources: Vec<Source> = []
     for (name, path) in spec.files() {

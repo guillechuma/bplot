@@ -16,7 +16,7 @@ pub struct SuggestArgs {
     @cli.Command(value_name: "PATH", help: "Save a .json spec relative to its new folder, without --spec") pub save_spec: Option<str>
 }
 
-priv fn suggest(s: SuggestArgs, json: bool) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn suggest(s: SuggestArgs, json: bool) -> str needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     if s.file == "-" { fail only(bplot.Problem { code: "needs_file", at: "data", message: "a reusable spec needs a data file", suggest: "save standard input to a file first" }) }
     validate_save(s.save_spec, s.spec)?
     let base = bplot.Spec.new(s.file)

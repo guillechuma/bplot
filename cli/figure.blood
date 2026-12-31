@@ -2,7 +2,7 @@
 namespace bplot_cli
 
 /// The figure of a spec with `plots`, whose paths start at `base`, and which has to fit in `room`.
-priv fn figure_from(spec: bplot.Spec, base: str, room: Option<bplot.Room>, hover: bool) -> bplot.Plot needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
+priv fn figure_from(spec: bplot.Spec, base: str, room: Option<bplot.Room>, hover: bool) -> bplot.Plot needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Clock } fails { bplot.Problems } {
     // Only queries and facts ask for a table twice, or a plot after one that failed. A second copy could take gigabytes.
     let asks = !spec.facts.is_empty() || (for p in spec.plots { if p.query != "" || !p.facts.is_empty() { break true } } else { false })
     let shelf = Shelf { keeps: asks, words: spec.words(), paths: [], tables: [] }
@@ -60,7 +60,7 @@ priv fn figure_from(spec: bplot.Spec, base: str, room: Option<bplot.Room>, hover
 
 /// The rows that decide each plot, for those whose file doesn't have to be in memory. A file is read once for all of its
 /// plots. If one of them or the figure needs it whole, all are drawn from that.
-priv fn reduced_parts(spec: bplot.Spec, base: str) -> Vec<Option<bplot.Table>> needs { std.sys.Fs } {
+priv fn reduced_parts(spec: bplot.Spec, base: str) -> Vec<Option<bplot.Table>> needs { std.sys.Fs, std.tasks.Tasks } {
     let out: Vec<Option<bplot.Table>> = [.None for _ in spec.plots]
     let ways = [bplot.Reducer.for_part(spec, i) for i in 0..spec.plots.len()]
     let files = [[path.clone() for (_, path) in spec.part(i).files()] for i in 0..spec.plots.len()]
@@ -94,7 +94,7 @@ struct Shelf {
     tables: Vec<bplot.Table>
 }
 
-fn Shelf.table(mut s: Shelf, path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+fn Shelf.table(mut s: Shelf, path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio } fails { bplot.Problems } {
     for i in 0..s.paths.len() { if s.paths[i] == path { return s.tables[i].clone() } }
     let few: Option<bplot.Table> = if s.words is .Some(words) { kept(words, path, base) } else { .None }
     let table = few ?? load_table(path, base)?

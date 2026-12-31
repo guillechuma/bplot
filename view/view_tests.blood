@@ -6,7 +6,7 @@ priv const SPEC: str = r#"{"data":"d.csv","aes":{"x":"x","y":"y"},"layers":[{"ge
 priv fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
 
 test "changes to the spec and its data are followed once the files stay the same" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("plots")?
         write("plots/d.csv", DATA)?
         write("plots/p.json", SPEC)?
@@ -24,7 +24,7 @@ test "changes to the spec and its data are followed once the files stay the same
 }
 
 test "a figure is followed with the files of all its plots" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         let plot = r#""aes":{"x":"x","y":"y"},"layers":[{"geom":"point"}]"#
         write("d.csv", DATA)?
         write("e.csv", DATA)?
@@ -38,7 +38,7 @@ test "a figure is followed with the files of all its plots" {
 }
 
 test "a broken spec keeps the last plot and says what is wrong, until it is mended" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         write("d.csv", DATA)?
         write("p.json", SPEC)?
         let s = Showing.new("p.json")
@@ -64,7 +64,7 @@ test "a broken spec keeps the last plot and says what is wrong, until it is mend
 }
 
 test "the plot is drawn with the pixels it takes up, once the window has its size" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.tasks.PoolTasks } {
         write("d.csv", DATA)?
         write("p.json", SPEC)?
         let s = Showing.new("p.json")

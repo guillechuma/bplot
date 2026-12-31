@@ -167,5 +167,8 @@ priv fn Table.has_lost_letters(t: Table, cells: u64, bytes: u64) -> bool {
     false
 }
 
+/// How many bytes the cells take.
+pub fn Keeper.held(k: Keeper) -> u64 { k.table.data.len() + 8 * k.table.fields.len() }
+
 /// The table, once [[Keeper.push]] is done.
 pub fn Keeper.table(move k: Keeper) -> Table { let Keeper { table, .. } = move k; table }

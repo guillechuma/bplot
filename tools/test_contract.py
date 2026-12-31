@@ -1,7 +1,9 @@
 """Exercise the installed-style CLI in an isolated working directory."""
+import gzip
 import json
 import math
 import os
+import shutil
 import statistics
 import subprocess
 import tempfile
@@ -363,6 +365,21 @@ class Contract(unittest.TestCase):
             self.assertEqual(reports[0], reports[1])
             self.assertEqual(pictures[0], pictures[1])
             self.assertLess(memory[0] * (2 if fewer else 1.4), memory[1])
+        # A gzip file is unpacked in pieces.
+        with (self.cwd / "large.csv").open("rb") as plain, gzip.open(self.cwd / "large.csv.gz", "wb", 1) as packed:
+            shutil.copyfileobj(plain, packed)
+        for flags in (["--x", "value", "--geom", "histogram"], ["--x", "kind", "--y", "value", "--geom", "bar", "--stat", "mean"], ["--x", "kind", "--y", "value", "--geom", "box"], ["--x", "time", "--y", "other", "--geom", "trend"]):
+            reports, memory = [], []
+            for file in ("large.csv", "large.csv.gz"):
+                with tempfile.TemporaryFile() as out:
+                    child = subprocess.Popen([BINARY, "draw", file, *flags, "-o", "p.svg", "--json"], cwd=self.cwd, stdout=out)
+                    _, status, usage = os.wait4(child.pid, 0)
+                    child.returncode = os.waitstatus_to_exitcode(status)
+                    out.seek(0)
+                    reports.append((json.load(out), (self.cwd / "p.svg").read_bytes()))
+                memory.append(usage.ru_maxrss)
+            self.assertEqual(reports[0], reports[1])
+            self.assertLess(memory[1], memory[0] * 1.5, flags)
         # A query can use columns that no key names, and so does the search for subjects that are in two groups.
         total = {"query": "SELECT kind, sum(other) AS total FROM data GROUP BY kind", "aes": {"x": "kind", "y": "total"}, "layers": [{"geom": "bar"}]}
         figure = json.loads(self.cli("check", "-", stdin=json.dumps({"data": "large.csv", "plots": [last, total]})))

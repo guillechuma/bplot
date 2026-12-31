@@ -22,7 +22,7 @@ A figure that takes too long moves to the next version.
   CSV and TSV work. Small multiples of all of them work too, and so do log axes, `domain`,
   dates in histograms, trends and tiles, `fields`, and figures.
 - [ ] **3. Less memory for the rest.** Medians, boxes, densities, points and lines need every value. Keep only the
-  columns that a plot uses, as numbers, instead of the file and the place of every cell. Then gzip, and Parquet by row
+  columns that a plot uses, as numbers, instead of the file and the place of every cell. Done for CSV files, also with gzip. Left: Parquet by row
   group if that isn't enough for it.
 - [ ] **4. Scientific notation** in `format`, such as `{.2e}`. Recipes for stem plots, x and y errors, volcano plots and
   Bland–Altman plots, which mostly need no new feature.
@@ -63,6 +63,9 @@ it stands for. Binding, layout, legends, reports and renderers then work as they
   be forgotten. Code that goes through all columns, as the search for paired subjects does, has to be in
   `Spec.needs_all_columns`. Anything odd in the file has it read whole, which says what is wrong. Box plots take 0.45 times the
   memory with 3 columns and 0.05 times with 101.
+- A gzip file is unpacked again for each pass, by a task that sends pieces of 1 MB in order. Without that task, a histogram
+  of 21 columns took 1.6 times as long as reading it whole. With it, 1.2 times, and a trend 1.1 times. Other charts
+  take less time than before. With a single CPU, those two take 1.7 times as long. Where no thread can start, it is read whole.
 - From 520,000 rows, a histogram always asks for 60 bins before rounding their width, so it needs no sorting.
 
 ### Checks

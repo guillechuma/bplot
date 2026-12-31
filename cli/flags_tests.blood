@@ -38,7 +38,7 @@ priv fn some_flags(mut random: std.Tape) -> Vec<str> {
 
 test "flags, their spec and its resolved spec draw the same, or are refused alike" (seed: u64) {
     let random = std.tape.fresh(seed)
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(HERD))?
         for _ in 0..6 {
             let words: Vec<str> = ["draw", "d.csv", "-o", "a.svg"]
@@ -66,7 +66,7 @@ test "flags, their spec and its resolved spec draw the same, or are refused alik
 }
 
 /// The first problem of `bplot draw d.csv` with `flags`.
-priv fn told(flags: Vec<str>) -> bplot.Problem needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock, std.sys.Process } fails { std.sys.IoError, std.Malformed, cli.Usage, std.json.Bad } {
+priv fn told(flags: Vec<str>) -> bplot.Problem needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock, std.sys.Process } fails { std.sys.IoError, std.Malformed, cli.Usage, std.json.Bad } {
     let words: Vec<str> = ["draw", "d.csv", "-o", "a.svg"]
     for f in flags { words.push(f.clone()) }
     let (_, out) = bplot_with(words)?
@@ -74,7 +74,7 @@ priv fn told(flags: Vec<str>) -> bplot.Problem needs { std.sys.Fs, std.sys.Stdio
 }
 
 test "mistakes in flags are called by the name of the flag" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(HERD))?
         assert told(["--geom=histogram", "--x=mass", "--bins=0"])?.at == "--bins"
         assert told(["--geom=histogram", "--x=mass", "--bin-width=0"])?.at == "--bin-width"
@@ -103,7 +103,7 @@ test "a command line that can't be read is a problem like any other" {
 }
 
 test "unit flags need an axis and convert data for HTML hints" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str("run,time\nA,250\nB,500\n"))?
         assert bplot_with(["draw", "d.csv", "--x", "run", "--y-unit", "ms", "-o", "p.html"])?.1.contains("missing_axis")
         let (code, out) = bplot_with(["draw", "d.csv", "--x", "run", "--y", "time", "--y-unit", "ms", "--y-display-unit", "s", "-o", "p.html"])?

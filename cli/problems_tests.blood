@@ -1,13 +1,13 @@
 namespace bplot_cli
 
 /// What `bplot` prints for `args`, when it refuses them.
-priv fn refusal(args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock, std.sys.Process } fails { std.sys.IoError, std.Malformed, cli.Usage } {
+priv fn refusal(args: Vec<str>) -> str needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Clock, std.sys.Process } fails { std.sys.IoError, std.Malformed, cli.Usage } {
     let (code, out) = bplot_with(args)?
     if code == 1 { out } else { "accepted" }
 }
 
 test "each mistake with files is found" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str(DATA))?
         std.sys.Fs.write("s.json", std.bytes.of_str(r#"{"data":"d.csv","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}]}"#))?
         std.sys.Fs.write("in.json", std.bytes.of_str(r#"{"data":"-","aes":{"x":"height","y":"mass"},"layers":[{"geom":"point"}]}"#))?
@@ -44,7 +44,7 @@ test "files that aren't text are named, not read as garbage" {
     // Text with a byte order mark, an empty file and names that only look alike are fine.
     assert not_text(b"\xEF\xBB\xBFa,b\n1,2\n", "d.csv") is .None && not_text(b"", "d.csv") is .None
     assert not_text(b"PK,b\n1,2\n", "d.csv") is .None && not_text(b"PAR,b\n1,2\n", "d.csv") is .None
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("book.csv", sheet.to_vec())?
         std.sys.Fs.write("book.gz", std.compress.gzip.compress(sheet))?
         assert refusal(["describe", "book.csv"])?.contains("--convert-to csv book.csv") && refusal(["describe", "book.gz"])?.contains("not_text")
@@ -71,7 +71,7 @@ test "a picture too large to make, a query too large to run and a window that st
 }
 
 test "thousands of marks become a picture inside an SVG" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         let rows: Vec<str> = ["a,b"]
         for i in 0..6000 { rows.push("${i % 97}.5,${i % 89}.5") }
         std.sys.Fs.write("d.csv", std.bytes.of_str(std.text.join(rows, "\n")))?
@@ -81,7 +81,7 @@ test "thousands of marks become a picture inside an SVG" {
 }
 
 test "a web page has the numbers behind its marks, and says when it can't" {
-    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test } {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture, std.sys.Clock.Fixed, std.sys.Process.Test, std.tasks.PoolTasks } {
         std.sys.Fs.write("d.csv", std.bytes.of_str("a,b\n1.5,2\n2.5,4\n"))?
         let (code, out) = bplot_with(["draw", "d.csv", "--x", "a", "--y", "b", "-o", "p.html"])?
         assert code == 0 && !out.contains("to_point_at") && std.sys.Fs.read_text("p.html")?.contains(r#"["A","1.5","B","2"]"#)
