@@ -19,8 +19,8 @@ A figure that takes too long moves to the next version.
 - [x] **1. Pipes.** `bplot draw - --x a` plots data from standard input. More than 4 GB there says so. No false
   `all_zero` warning for the `0 AS zero` column that the guide recommends.
 - [ ] **2. Streaming.** Histograms, counted bars, sums, means, straight trends, and tiles and hexbins that count or average, from
-  CSV and TSV work. Small multiples of all of them work too, and so do log axes, `domain`, and dates in
-  histograms, trends and tiles. Next are `fields` and figures.
+  CSV and TSV work. Small multiples of all of them work too, and so do log axes, `domain`,
+  dates in histograms, trends and tiles, and `fields`. Next are figures.
 - [ ] **3. Less memory for the rest.** Medians, boxes, densities, points and lines need every value. Keep only the
   columns that a plot uses, as numbers, instead of the file and the place of every cell. Then gzip, and Parquet by row
   group if that isn't enough for it.
@@ -41,6 +41,9 @@ it stands for. Binding, layout, legends, reports and renderers then work as they
 - No new flag or spec key. A chart that can be reduced is, and any other takes the usual way.
 - `lib/` still only gets bytes. `cli/` opens the file and hands over the pieces.
 - An axis has numbers or times, which the first cell decides. A time that is written back has to be read as exactly the same one.
+- A type or order in `fields` decides alone what a column is, so each cell is read on its own. Months and weekdays
+  have one place each, however they are written. `display_unit` takes the usual way, because a sum of converted
+  numbers isn't exactly the converted sum.
 - Dates to tidy, decimal commas, units in cells and words among numbers take the usual way.
 - Sums are added in the order of the rows, with what rounding lost, as `Tally.add` does. Two ways to write one place, such as
   `1` and `1.0`, would mix the order, so such a file takes the usual way.

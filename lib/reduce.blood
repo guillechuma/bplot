@@ -23,9 +23,15 @@ priv enum CellKind { Number, Time, Clock, Month, Weekday, Name }
 
 /// A column of names, or of numbers and times that stand for themselves.
 struct Kept {
-    at: u64
-    kind: Option<CellKind>
-    seen: Map<str, u64>
+    at: u64 = 0
+    kind: Option<CellKind> = .None
+    /// What `fields` says the column is, if anything.
+    set: Option<Meaning> = .None
+    seen: Map<str, u64> = Map.new()
+    /// How many different names there are. Months and weekdays have one each, however they are written.
+    count: u64 = 0
+    /// The name of a month or weekday, by its number.
+    calendar: Map<u64, u64> = Map.new()
 }
 
 /// The numbers that an axis has a place for. Rows with others are dropped, and the report says why.
@@ -173,7 +179,9 @@ priv const LONGEST_HEADER: u64 = 1 << 20
 
 /// A reducer for a histogram, a straight trend, or a layer of counts, sums or means, also in tiles. Nothing for a plot that needs its rows.
 pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
-    if spec.layers.len() != 1 || spec.query != "" || !spec.facts.is_empty() || !spec.plots.is_empty() || !spec.fields.is_empty() { return .None }
+    if spec.layers.len() != 1 || spec.query != "" || !spec.facts.is_empty() || !spec.plots.is_empty() { return .None }
+    // The sum of converted numbers isn't exactly the converted sum.
+    for name in spec.fields.keys() { if spec.fields.lookup(name) is .Some(f) { if f.display_unit != "" { return .None } } }
     let layer = spec.layers[0]
     if layer.aes is .Some(_) || layer.weight is .Some(_) || layer.missing is .Some(_) || layer.paired_by is .Some(_) { return .None }
     for axis in [spec.scales.x.clone(), spec.scales.y.clone()] { if gate_of(axis, false) is .None && gate_of(axis, true) is .None { return .None } }
@@ -201,7 +209,7 @@ pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
     .Some(Reducer {
         spec: move own, stat, keeping: tiled || stat is .Count | .Linear, head: []
         reader: csv.StreamReader.new(csv.Options {}), started: false, names: [], header_read: false
-        places: Kept { at: 0, kind: .None, seen: Map.new() }, colors: Kept { at: 0, kind: .None, seen: Map.new() }
+        places: Kept {}, colors: Kept {}
         measured: .None, numbers: Numbers {}, others: Numbers {}, place_gate: Gate {}, times: .None, number_gate: Gate {}, across: Numbers {}, points: [], lines: [], row: 0, rows: 0, bins: .None, kept: Map.new(), left: [], wholes: [Tally {}]
         panels: Panels {}, sorts: sides == 2 && (hued || spec.facet is .Some(_)) && sorted, tiled, tiles: Tiles {}
     })
@@ -326,7 +334,7 @@ priv fn Reducer.choose(mut r: Reducer) -> bool {
     let times = r.is_times()
     r.numbers.tell(mut table, times)
     r.others.tell(mut table, times)
-    let column = table.column(0, Field { levels: [] })
+    let column = table.column(0, r.spec.fields.lookup(r.names[r.places.at]) ?? Field.new(.None))
     // Codes and the names of months have no bins.
     if !(if times { column.meaning.is_time() } else { column.meaning.is_numeric() }) { return false }
     r.bins = .Some(try { choose_bins(telling, layer, column, kind, "", known)? } catch { Problems { .. } => return false })
@@ -419,6 +427,7 @@ priv fn Reducer.read_place(mut r: Reducer, cell: [u8]) -> Option<f64> {
     if is_missing(cell) { return .Some(std.f64.NAN) }
     if r.times is .None {
         let times = !read_time(cell).is_nan()
+        if r.places.set is .Some(m) { if m.is_time() != times { return .None } }
         r.place_gate = gate_of(if r.spec.aes.x is .Some(_) { r.spec.scales.x.clone() } else { r.spec.scales.y.clone() }, times)?
         r.times = .Some(times)
     }
@@ -434,10 +443,11 @@ priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
         r.names.push(name)
     }
     try { check_names(r.names)? } catch { Problem { .. } => return false }
+    for name in r.spec.fields.keys() { if r.find(name) is .None { return false } }
     if r.spec.facet is .Some(facet) {
         for name in [facet.wrap.clone(), facet.rows.clone(), facet.cols.clone()] {
             if name is .None { continue }
-            r.panels.columns.push(Kept { at: r.find(name ?? "") ?? return false, kind: .None, seen: Map.new() })
+            r.panels.columns.push(r.kept_of(name ?? "") ?? return false)
             r.panels.texts.push([])
         }
     }
@@ -445,6 +455,8 @@ priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
         r.tiles.panels = r.panels.clone()
         r.tiles.x.at = r.find(r.spec.aes.x ?? "") ?? return false
         r.tiles.y.at = r.find(r.spec.aes.y ?? "") ?? return false
+        r.tiles.x.kept.set = r.set_for(r.tiles.x.at)
+        r.tiles.y.kept.set = r.set_for(r.tiles.y.at)
         r.tiles.x.axis = r.spec.scales.x.clone()
         r.tiles.y.axis = r.spec.scales.y.clone()
         if r.spec.aes.color is .Some(name) { r.tiles.z = .Some(r.find(name) ?? return false) }
@@ -452,15 +464,18 @@ priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
         return r.tiles.x.at != r.tiles.y.at && r.tiles.z != .Some(r.tiles.x.at) && r.tiles.z != .Some(r.tiles.y.at)
     }
     if r.stat is .Linear { r.number_gate = gate_of(r.spec.scales.y, false) ?? return false }
-    r.places.at = r.find(r.spec.aes.x ?? r.spec.aes.y ?? "") ?? return false
+    r.places = r.kept_of(r.spec.aes.x ?? r.spec.aes.y ?? "") ?? return false
+    // Names have no bins and no line.
+    if r.stat is .Bin | .Linear && r.has_names(r.places.at) { return false }
     if r.spec.aes.color is .Some(name) {
-        r.colors.at = r.find(name) ?? return false
+        r.colors = r.kept_of(name) ?? return false
         // The color of numbers in a bin is a mistake that needs all of them.
         if r.colors.at == r.places.at && r.stat is .Bin | .Linear { return false }
     }
     if r.stat is .Linear {
         let up = r.find(r.spec.aes.y ?? "") ?? return false
         if up == r.places.at || (r.spec.aes.color is .Some(_) && r.colors.at == up) { return false }
+        if !r.can_measure(up) { return false }
         r.measured = .Some(up)
     }
     !(r.stat is .Bin | .Linear && r.splits_by(r.places.at)) && !(r.stat is .Linear && r.splits_by(r.measured ?? 0))
@@ -469,6 +484,23 @@ priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
 /// Whether a column splits the plot into panels. Its numbers can't be drawn too, because panels have names.
 priv fn Reducer.splits_by(r: Reducer, at: u64) -> bool { for c in r.panels.columns { if c.at == at { break true } } else { false } }
 
+/// What `fields` says about the column at `at`. An order without a type is of names, as in [[Table.column]].
+priv fn Reducer.set_for(r: Reducer, at: u64) -> Option<Meaning> {
+    let field = r.spec.fields.lookup(r.names[at])?
+    if field.meaning is .None && field.levels.len() > 0 { .Some(.Category) } else { field.meaning }
+}
+
+/// Whether `fields` says that a column has names, also those of months.
+priv fn Reducer.has_names(r: Reducer, at: u64) -> bool { if r.set_for(at) is .Some(m) { m.is_names() } else { false } }
+
+/// Whether a column can have the numbers of a sum or line.
+priv fn Reducer.can_measure(r: Reducer, at: u64) -> bool { if r.set_for(at) is .Some(m) { m.is_numeric() } else { true } }
+
+priv fn Reducer.kept_of(r: Reducer, name: str) -> Option<Kept> {
+    let at = r.find(name)?
+    .Some(Kept { at, set: r.set_for(at) })
+}
+
 priv fn Reducer.find(r: Reducer, name: str) -> Option<u64> { r.names.find_index({ n => n == name }) }
 
 /// Finds out whether a sum is of x or y, from the first row that has both. [[Reducer.is_sure]] checks it with all rows.
@@ -476,13 +508,14 @@ priv fn Reducer.find_measured(mut r: Reducer, data: [u8], spans: Vec<csv.FieldSp
     let (x, y) = (r.find(r.spec.aes.x ?? "") ?? return false, r.find(r.spec.aes.y ?? "") ?? return false)
     let (across, up) = (plain_cell(data, spans[x]) ?? return false, plain_cell(data, spans[y]) ?? return false)
     if is_missing(across) || is_missing(up) { return true }
-    let of = if !read_number(up).is_nan() { y } else if !read_number(across).is_nan() { x } else { return false }
+    let of = if r.can_measure(y) && !read_number(up).is_nan() { y } else if r.can_measure(x) && !read_number(across).is_nan() { x } else { return false }
     if x == y || r.splits_by(of) || (r.spec.aes.color is .Some(_) && r.colors.at == of) { return false }
     r.measured = .Some(of)
     // Bars start at zero, which has no log.
     if r.spec.layers[0].geom is .Bar && (if of == y { r.spec.scales.y } else { r.spec.scales.x }).kind is .Some(.Log) { return false }
     r.number_gate = gate_of(if of == y { r.spec.scales.y.clone() } else { r.spec.scales.x.clone() }, false) ?? return false
-    r.places.at = if of == x { y } else { x }
+    let place = if of == x { y } else { x }
+    r.places = Kept { at: place, set: r.set_for(place) }
     true
 }
 
@@ -578,13 +611,37 @@ fn Kept.slot(mut k: Kept, cell: [u8]) -> Option<u64> {
     if k.seen.lookup(text) is .Some(at) { return .Some(at) }
     // It looks like a letter that was lost, which other columns may have too.
     if text.contains("\u{FFFD}") { return .None }
-    let kind = cell_kind(cell)?
+    let (kind, x) = read_kind(cell, k.set)?
     if k.kind is .Some(other) && other != kind { return .None }
     k.kind = .Some(kind)
-    let next = k.seen.len() + 1
-    if next > MOST_KEPT { return .None }
-    k.seen.insert(text.clone(), next)
-    .Some(next)
+    let part: Option<u64> = if x.is_nan() { .None } else { .Some(x.to_u64()) }
+    let known: Option<u64> = if part is .Some(p) { k.calendar.lookup(p) } else { .None }
+    let slot = known ?? k.count + 1
+    if slot > MOST_KEPT { return .None }
+    if known is .None {
+        k.count = slot
+        if part is .Some(p) { k.calendar.insert(p, slot) }
+    }
+    // A file can have more dates than are worth remembering.
+    if k.seen.len() < MOST_KEPT { k.seen.insert(text.clone(), slot) }
+    .Some(slot)
+}
+
+/// What a cell is, and the number of a month or weekday. In a column with a type, nothing for a cell that isn't a month
+/// or weekday among others, because its row isn't drawn, and for dates that [[Table.tidy]] would write differently. If
+/// numbers, times and durations don't fit the type, none of them does, which is an error.
+priv fn read_kind(cell: [u8], set: Option<Meaning>) -> Option<(CellKind, f64)> {
+    if set is .Some(m) {
+        if split_date(cell) is .Some(_) { return .None }
+        match m {
+            .Category | .Ordered | .Id => return .Some((.Name, std.f64.NAN))
+            .Month => { let x = read_month(cell); return if x.is_nan() { .None } else { .Some((.Month, x)) } }
+            .Weekday => { let x = read_weekday(cell); return if x.is_nan() { .None } else { .Some((.Weekday, x)) } }
+            _ => {}
+        }
+    }
+    let kind = cell_kind(cell)?
+    .Some((kind, match kind { .Month => read_month(cell), .Weekday => read_weekday(cell), _ => std.f64.NAN }))
 }
 
 /// What a cell is, in the order in which [[guess_meaning]] asks. Nothing for dates that [[Table.tidy]] would write

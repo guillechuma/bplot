@@ -106,7 +106,7 @@ test "lines over numbers and dates are reduced, and rows without a number are co
 test "sums that can't be told apart from the rows that are left are given up" {
     let of_v = "\"x\":\"k\",\"y\":\"v\""
     // Two ways to write one place, whose rows would be added in another order.
-    for data in ["k,v\n1,1\n1.0,2\n", "k,v\nJan,1\nJanuary,2\n", "k,v\n2024-01,1\n2024-01-01,2\n"] { assert !is_reduced(one_each("point", "sum", of_v), std.bytes.of_str(data), 7)? }
+    for data in ["k,v\n1,1\n1.0,2\n", "k,v\n2024-01,1\n2024-01-01,2\n"] { assert !is_reduced(one_each("point", "sum", of_v), std.bytes.of_str(data), 7)? }
     // Numbers that are something else, no numbers, and a column on both axes.
     for data in ["k,v\na,007\nb,8\n", "k,v\na,1 mm\nb,2 mm\n", "k,v\na,b\n", "k,v\na,\n", "k,v\n", "k,v\na,1\nb,x\n", "k,v\na,1e101\n"] { assert !is_reduced(one_each("point", "sum", of_v), std.bytes.of_str(data), 7)? }
     let data = std.bytes.of_str("k,v,year\na,1,2020\nb,2,2021\na,3,2022\n")
@@ -326,12 +326,14 @@ test "a code in a row without a panel still makes the numbers of tiles names" {
 }
 
 test "a panel written in two ways only matters for sums" {
-    let text = "x,y,v,mon\n"
-    for i in 0..400 { text.push("${(i * 7919 % 1009).to_f64() / 8.0},${i * 31 % 97}.5,0.${i},${["Jan", "January", "Mar"][i / 2 % 3]}\n") }
+    let text = "x,y,v,mon,no\n"
+    for i in 0..400 { text.push("${(i * 7919 % 1009).to_f64() / 8.0},${i * 31 % 97}.5,0.${i},${["Jan", "January", "Mar"][i / 2 % 3]},${["1", "1.0", "3"][i / 2 % 3]}\n") }
     let data = std.bytes.of_str(text)
     for geom in ["tile", "hexbin"] {
-        assert is_reduced(paneled(tiles(geom, "\"x\":\"x\",\"y\":\"y\"", ",\"bins\":6"), "\"wrap\":\"mon\""), data, 300, 3)?
-        assert !is_reduced(paneled(tiles(geom, "\"x\":\"x\",\"y\":\"y\",\"color\":\"v\"", ",\"bins\":2,\"stat\":\"sum\""), "\"wrap\":\"mon\""), data, 300, 3)?
+        assert is_reduced(paneled(tiles(geom, "\"x\":\"x\",\"y\":\"y\"", ",\"bins\":6"), "\"wrap\":\"no\""), data, 300, 3)?
+        assert !is_reduced(paneled(tiles(geom, "\"x\":\"x\",\"y\":\"y\",\"color\":\"v\"", ",\"bins\":2,\"stat\":\"sum\""), "\"wrap\":\"no\""), data, 300, 3)?
+        // Months have one panel, however they are written.
+        assert is_reduced(paneled(tiles(geom, "\"x\":\"x\",\"y\":\"y\",\"color\":\"v\"", ",\"bins\":2,\"stat\":\"sum\""), "\"wrap\":\"mon\""), data, 300, 3)?
     }
 }
 
@@ -715,12 +717,108 @@ test "a time is written so that it is read as the same one" {
     assert exact_time(0.1 / 3.0) == "" && exact_time(std.f64.NAN) == ""
 }
 
+/// A spec with settings for its columns.
+priv fn typed(spec: str, fields: str) -> str { "${spec[0..spec.len() - 1]},\"fields\":{$fields}}" }
+
+/// Rows of names, doses with units, codes, years, dates and numbers. Some cells are missing.
+priv fn typed_rows() -> str {
+    let out = "size,dose,code,year,day,v,m,odd\n"
+    for i in 0..600 {
+        let size = if i % 37 == 3 { "" } else { ["mid", "low", "high"][i / 4 % 3].clone() }
+        let odd = ["7", "x", "2024-01-05", "5:30", "3 mm", "Mon"][i / 7 % 6]
+        out.push("$size,${["0.5 mg", "10 mg", "2 mg"][i % 3]},${["007", "7", "12"][i / 5 % 3]},${2019 + i % 4},${iso((19723 + i * 5 % 400).to_f64() * DAY)},${if i % 31 == 4 { "" } else { "${i * 7 % 90}.5" }},${i % 5 + 3},$odd\n")
+    }
+    out
+}
+
+test "columns with a set type or order are reduced in every chart" {
+    let data = std.bytes.of_str(typed_rows())
+    for (name, field) in [
+        ("size", "{\"type\":\"ordered\",\"levels\":[\"low\",\"mid\",\"high\"]}"), ("size", "{\"levels\":[\"high\",\"none\",\"low\",\"mid\"]}"), ("dose", "\"category\""), ("dose", "{\"levels\":[\"0.5 mg\",\"2 mg\",\"10 mg\"]}")
+        ("code", "\"category\""), ("year", "\"category\""), ("year", "{\"type\":\"ordered\",\"levels\":[2022,2021,2020,2019]}"), ("day", "\"month\""), ("day", "\"weekday\""), ("m", "\"month\""), ("odd", "\"category\"")
+    ] {
+        let more = "\"$name\":$field,\"v\":{\"unit\":\"mm\",\"format\":\"{.1f}\"}"
+        let (at, vx, vy) = ("\"x\":\"$name\"", "\"x\":\"v\"", "\"y\":\"v\"")
+        for plain in [
+            bars(at), bars("\"y\":\"$name\""), one_each("bar", "mean", "$at,$vy"), one_each("bar", "sum", "$vx,\"y\":\"$name\""), one_each("point", "mean", "$at,$vy,\"color\":\"size\"")
+            tiles("tile", "$at,$vy"), tiles("tile", "$at,\"y\":\"size\",\"color\":\"v\"", ",\"stat\":\"mean\""), histogram("\"bins\":5", "$vx,\"color\":\"$name\""), trend("\"x\":\"year\",$vy")
+        ] {
+            // A setting for the same column twice isn't valid.
+            let spec = typed(plain, if plain.contains("\"stat\":\"linear\"") && name == "year" { "\"year\":\"year\"" } else { "$more" })
+            // One column on both axes is always read whole.
+            assert is_reduced(spec, data, 777)? || !is_drawn(spec, data)? || (name == "size" && plain.contains("\"y\":\"size\""))
+            assert !is_drawn(spec, data)? || name == "size" || is_reduced(typed(paneled(bars("\"x\":\"size\""), "\"wrap\":\"$name\""), more), data, 777)?
+        }
+    }
+}
+
+test "means by weekday or month of many dates are reduced" {
+    // Many dates have the same weekday, and one bar has to hold them all.
+    let data = std.bytes.of_str(typed_rows())
+    for kind in ["month", "weekday"] {
+        for spec in [one_each("bar", "mean", "\"x\":\"day\",\"y\":\"v\""), paneled(one_each("bar", "sum", "\"x\":\"size\",\"y\":\"v\""), "\"wrap\":\"day\""), tiles("tile", "\"x\":\"day\",\"y\":\"size\",\"color\":\"v\"", ",\"stat\":\"mean\"")] {
+            assert is_reduced(typed(spec, "\"day\":\"$kind\""), data, 777)?
+        }
+    }
+    let names = std.bytes.of_str("m,v\nJan,1\nJanuary,2.5\nmar,4\nMarch,5\n")
+    assert is_reduced(one_each("bar", "mean", "\"x\":\"m\",\"y\":\"v\""), names, 9)?
+}
+
+test "histograms and trends over columns with a set type are reduced" {
+    let data = std.bytes.of_str(typed_rows())
+    for (name, field) in [("year", "\"number\""), ("year", "\"year\""), ("year", "\"rank\""), ("code", "\"number\""), ("m", "\"duration\""), ("v", "\"percent\""), ("day", "\"date\""), ("day", "\"datetime\""), ("v", "{\"unit\":\"mm\"}")] {
+        for spec in [histogram("\"bins\":4", "\"x\":\"$name\""), trend("\"x\":\"$name\",\"y\":\"v\"")] {
+            if name == "v" && spec.contains("linear") { continue }
+            assert is_reduced(typed(spec, "\"$name\":$field"), data, 777)?
+        }
+    }
+}
+
+test "cells that can't be read as the set type are given up" {
+    // Whether such a row is drawn changes the default bins, and in which panel it is.
+    let data = std.bytes.of_str(typed_rows())
+    for kind in ["month", "weekday", "number", "date", "duration"] {
+        assert !is_reduced(typed(bars("\"x\":\"odd\""), "\"odd\":\"$kind\""), data, 777)?
+        assert !is_reduced(typed(paneled(histogram("\"bins\":4"), "\"wrap\":\"odd\""), "\"odd\":\"$kind\""), std.bytes.of_str("v,odd\n1,7\n2,x\n3,Mon\n4,2024-01-05\n"), 9)?
+    }
+    for (name, field) in [("year", "\"category\""), ("day", "\"weekday\""), ("day", "\"number\""), ("v", "\"date\"")] {
+        assert !is_reduced(typed(histogram("\"bins\":4", "\"x\":\"$name\""), "\"$name\":$field"), data, 777)?
+    }
+    // Numbers and durations in one column are read differently.
+    assert !is_reduced(typed(tiles("tile", "\"x\":\"t\",\"y\":\"k\",\"color\":\"v\"", ",\"stat\":\"mean\""), "\"t\":\"number\""), b"t,k,v\n90,a,1\n80,b,2\n5:30,a,3\n70,b,4\n", 9)?
+    // A name that the levels leave out is an error, and so is a setting for a column that isn't there.
+    assert !is_drawn(typed(bars("\"x\":\"size\""), "\"size\":{\"levels\":[\"low\",\"mid\"]}"), data)?
+    assert !is_drawn(typed(bars("\"x\":\"size\""), "\"sise\":\"category\""), data)?
+    // Dates such as these are written differently before a type is looked at.
+    assert !is_reduced(typed(bars("\"x\":\"d\""), "\"d\":\"category\""), b"d,v\n25/12/2024,1\n24/12/2024,2\n", 9)?
+}
+
 test "a name with a control character next to it is another name" {
     let data = std.bytes.of_str("k,v,s\n\u{1}a,1,p\na,2,p\nb,3,q\n\u{1}a,4,q\n")
     for spec in [bars("\"x\":\"k\""), one_each("bar", "mean", "\"x\":\"k\",\"y\":\"v\""), paneled(bars("\"x\":\"s\""), "\"wrap\":\"k\""), tiles("tile", "\"x\":\"k\",\"y\":\"s\"")] { assert !is_reduced(spec, data, 9)? }
     assert !is_reduced(bars("\"x\":\"k\""), std.bytes.of_str("\u{1}k,v\na,1\nb,2\n"), 9)?
     // Spaces and tabs are cut in both.
     assert is_reduced(bars("\"x\":\"k\""), std.bytes.of_str(" k\t,v\na ,1\n\ta,2\nb,1\n"), 9)?
+}
+
+test "months are names of their own in a column of names" {
+    let data = std.bytes.of_str("k,v,s\nJan,1,p\nJanuary,2,p\nJan,3,q\nMarch,4,q\n")
+    for field in ["\"category\"", "\"id\"", "{\"type\":\"ordered\",\"levels\":[\"March\",\"January\",\"Jan\"]}", "{\"levels\":[\"March\",\"January\",\"Jan\"]}"] {
+        for spec in [bars("\"x\":\"k\""), one_each("bar", "sum", "\"x\":\"k\",\"y\":\"v\""), tiles("tile", "\"x\":\"k\",\"y\":\"s\""), tiles("tile", "\"x\":\"s\",\"y\":\"k\"")] {
+            assert is_reduced(typed(spec, "\"k\":$field"), data, 9)?
+        }
+    }
+}
+
+test "mistakes in the settings are found at the header" {
+    for fields in ["\"nope\":\"category\"", "\"v\":\"date\"", "\"v\":\"month\""] {
+        for spec in [one_each("bar", "mean", "\"x\":\"k\",\"y\":\"v\""), trend("\"x\":\"w\",\"y\":\"v\"")] {
+            let r = reducer_of(typed(spec, fields))?
+            assert r.push(b"k,v,w\na,1,2\n") == .GiveUp
+        }
+    }
+    // Every column is looked at for a unit to convert to.
+    assert Reducer.new(Spec.parse(typed(bars("\"x\":\"k\""), "\"a\":\"category\",\"v\":{\"unit\":\"mm\",\"display_unit\":\"cm\"},\"z\":\"category\""))?) is .None
 }
 
 test "names are sorted by the rows that a log axis draws" {
@@ -789,7 +887,7 @@ test "files and plots that need every row are left to the usual way" {
     for spec in [
         r#"{"data":"d","aes":{"x":"v"},"layers":[{"geom":"density"}]}"#, bars("\"x\":\"kind\",\"y\":\"v\"", ",\"stat\":\"median\""), bars("\"x\":\"kind\",\"y\":\"v\""), bars("\"x\":\"kind\"", ",\"weight\":\"v\"")
         r#"{"data":"d","query":"SELECT * FROM data","aes":{"x":"kind"},"layers":[{"geom":"bar"}]}"#
-        r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"}],"fields":{"kind":{"type":"ordered","levels":["a","b"]}}}"#, r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar","aes":{"color":"v"}}]}"#
+        r#"{"data":"d","aes":{"x":"kind","y":"v"},"layers":[{"geom":"bar","stat":"mean"}],"fields":{"v":{"unit":"mm","display_unit":"cm"}}}"#, r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar","aes":{"color":"v"}}]}"#
         scaled("\"x\":\"kind\"", "\"x\":{\"domain\":[\"2024-01-01\",\"later\"]}"), scaled("\"x\":\"v\"", "\"x\":{\"type\":\"category\"}"), scaled("\"x\":\"v\"", "\"x\":{\"secondary_unit\":\"m\"}")
         r#"{"data":"d","aes":{"x":"kind"},"layers":[{"geom":"bar"},{"geom":"bar"}]}"#
     ] { assert Reducer.new(Spec.parse(spec)?) is .None }

@@ -56,7 +56,7 @@ priv struct Lane {
     /// Known from the first cell on.
     gate: Gate = Gate {}
     /// Every way a cell is written, while there are few enough.
-    kept: Kept = Kept { at: 0, kind: .None, seen: Map.new() }
+    kept: Kept = Kept {}
     texts: Vec<str> = []
     /// The number of each, or NaN for a name.
     values: Vec<f64> = []
