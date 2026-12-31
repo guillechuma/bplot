@@ -7,11 +7,13 @@ pub fn is_arrow(data: [u8]) -> bool { data.starts_with(b"ARROW1") || data.starts
 /// The package's own limits are lower than those for other files.
 priv const ARROW_LIMITS: arrow.IpcReadOptions = arrow.IpcReadOptions { max_decompressed_bytes: MOST_BYTES, max_message_bytes: 1 << 28 }
 
-pub fn Table.from_arrow(data: [u8]) -> Table fails { Problem } {
+/// Only the columns that are among `words`, if there are any. The others still have to be ones that the package can read.
+pub fn Table.from_arrow(data: [u8], words: Option<Vec<str>> = .None) -> Table fails { Problem } {
     if data.starts_with(b"ARROW1") {
         let file = arrow.FileReader.with_options(data, ARROW_LIMITS) catch { e => fail arrow_problem(e) }
         let columns = ArrowColumns.new(file.schema())
         let table = typed_table(columns.names.clone())?
+        columns.choose(mut table, words)
         for i in 0..file.num_batches() {
             let batch = file.read_batch(data, i) catch { e => fail arrow_problem(e) }
             table.add_batch(batch, columns)?
@@ -22,6 +24,7 @@ pub fn Table.from_arrow(data: [u8]) -> Table fails { Problem } {
     let stream = arrow.StreamReader.with_options(data, ARROW_LIMITS) catch { e => fail arrow_problem(e) }
     let columns = ArrowColumns.new(stream.schema())
     let table = typed_table(columns.names.clone())?
+    columns.choose(mut table, words)
     while true {
         let next = stream.next_batch(data) catch { e => fail arrow_problem(e) }
         if next is .Some(batch) { table.add_batch(batch, columns)? } else { break }
@@ -36,7 +39,8 @@ priv struct ArrowColumns {
     places: Vec<u64>
     names: Vec<str>
     kinds: Vec<Kind>
-    zoned: Vec<bool>
+    /// The names of those with times in UTC, also if they aren't used.
+    zoned: Vec<str>
     left_out: Vec<str>
 }
 
@@ -49,9 +53,16 @@ priv fn ArrowColumns.new(schema: arrow.Schema) -> ArrowColumns {
         out.places.push(i)
         out.names.push(field.name.clone())
         out.kinds.push(kind)
-        out.zoned.push(if field.data_type is .Timestamp { timezone: .Some(zone), .. } { zone != "UTC" } else { false })
+        if field.data_type is .Timestamp { timezone: .Some(zone), .. } && zone != "UTC" { out.zoned.push(field.name.clone()) }
     }
     out
+}
+
+/// Leaves only the columns that a plot uses.
+priv fn ArrowColumns.choose(mut c: ArrowColumns, mut t: Table, words: Option<Vec<str>>) {
+    let kept = t.choose(words)
+    c.places = [c.places[i] for i in kept]
+    c.kinds = [c.kinds[i] for i in kept]
 }
 
 priv fn arrow_kind(of: arrow.DataType) -> Kind {

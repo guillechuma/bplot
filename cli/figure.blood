@@ -97,7 +97,7 @@ struct Shelf {
 fn Shelf.table(mut s: Shelf, path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.tasks.Tasks, std.sys.Stdio } fails { bplot.Problems } {
     for i in 0..s.paths.len() { if s.paths[i] == path { return s.tables[i].clone() } }
     let few: Option<bplot.Table> = if s.words is .Some(words) { kept(words, path, base) } else { .None }
-    let table = few ?? load_table(path, base)?
+    let table = few ?? load_table(path, base, s.words)?
     // Standard input can only be read once.
     if s.keeps || path == "-" {
         s.paths.push(path.clone())

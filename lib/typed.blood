@@ -56,11 +56,12 @@ fn Table.fill(mut t: Table, at: u64, from: u64, cells: Vec<CellSpan>) {
     for i in 0..cells.len() { t.fields[(from + i) * wide + at] = cells[i] }
 }
 
-/// The last steps for a file that isn't CSV. `kinds` and `zoned` go with the columns, and `left_out` has the names of the others.
-fn Table.finish_typed(mut t: Table, kinds: Vec<Kind>, zoned: Vec<bool>, left_out: Vec<str>) {
+/// The last steps for a file that isn't CSV. `kinds` go with the columns. `zoned` are the names of
+/// those with times in UTC, also if they aren't kept, and `left_out` those of columns that don't fit in a table.
+fn Table.finish_typed(mut t: Table, kinds: Vec<Kind>, zoned: Vec<str>, left_out: Vec<str>) {
     for at in 0..kinds.len() { if kinds[at] is .Moment { .. } { t.shorten_days(at) } }
     t.tidy(false)
-    let far = ["`${t.names[at]}`" for at in 0..zoned.len() if zoned[at]]
+    let far = ["`$n`" for n in zoned]
     if far.len() > 0 { t.notes.push(Problem { code: "utc_times", message: "times in ${std.text.join(far, ", ")} are in UTC, not in local time" }) }
     if left_out.len() > 0 {
         let names = ["`$n`" for n in left_out]
@@ -92,6 +93,16 @@ fn typed_table(move names: Vec<str>) -> Table fails { Problem } {
     if names.len() == 0 { fail Problem { code: "empty_data", message: "the file has no columns that can be plotted" } }
     check_names(names)?
     Table.new(move names)
+}
+
+/// Leaves the columns that are among `words` in a table without rows, and returns their places in the file. All stay if
+/// none is among them, so that a message can list them.
+fn Table.choose(mut t: Table, words: Option<Vec<str>>) -> Vec<u64> {
+    let places: Vec<u64> = if words is .Some(used) { [i for i in 0..t.names.len() if used.contains(t.names[i])] } else { [] }
+    if places.is_empty() { return [i for i in 0..t.names.len()] }
+    let names = [t.names[i].clone() for i in places]
+    t.header = std.mem.replace(mut t.names, move names)
+    places
 }
 
 /// A value of 1 to 8 bytes, the lowest first, with its sign.

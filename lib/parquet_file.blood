@@ -5,19 +5,21 @@ namespace bplot
 /// Whether `data` starts like a Parquet file.
 pub fn is_parquet(data: [u8]) -> bool { data.starts_with(b"PAR1") || data.starts_with(b"PARE") }
 
-pub fn Table.from_parquet(data: [u8]) -> Table fails { Problem } {
+/// Only the columns that are among `words`, if there are any. Nothing says whether the others are damaged.
+pub fn Table.from_parquet(data: [u8], words: Option<Vec<str>> = .None) -> Table fails { Problem } {
     let file = parquet_file(data)?
     let table = typed_table([c.name.clone() for c in file.columns])?
+    let places = table.choose(words)
     for group in file.groups {
         let from = table.rows
         table.grow(group.rows)?
-        for at in 0..file.columns.len() {
-            let c = file.columns[at]
+        for at in 0..places.len() {
+            let c = file.columns[places[at]]
             let cells = table.read_column(data, group.parts[c.part], c, group.rows)?
             table.fill(at, from, cells)
         }
     }
-    table.finish_typed([c.kind for c in file.columns], [c.zoned for c in file.columns], file.left_out)
+    table.finish_typed([file.columns[p].kind for p in places], [c.name.clone() for c in file.columns if c.zoned], file.left_out)
     table
 }
 

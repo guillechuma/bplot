@@ -105,4 +105,6 @@ odd = pa.table({
 parquet.write_table(odd, OUT / "odd.parquet", compression="gzip")
 feather.write_feather(odd, OUT / "odd.arrow", compression="uncompressed")
 parquet.write_table(odd.select(["id"]), OUT / "brotli.parquet", compression="brotli")
+# Only its last column can't be read.
+parquet.write_table(odd.select(["id", "last", "when"]), OUT / "partly.parquet", compression={"id": "none", "last": "none", "when": "brotli"})
 duckdb.sql(f"COPY (SELECT range AS id, ('00000000-0000-4000-8000-00000000000' || range)::UUID AS u FROM range(3)) TO '{OUT}/uuid.parquet'")

@@ -13,6 +13,7 @@ Histograms and bars that count rows no longer read a large CSV or TSV file into 
 - A file is read once for all plots of a figure that use it. If one of them needs all rows, all are drawn from the whole file.
 - Other plots of such files keep only the columns that the spec names, and free the text of the file before they draw. A box plot of 10 million rows takes 420 MB instead of 940 MB, and one of 1 million rows with 21 columns takes 52 MB instead of 326 MB. All columns are kept for a plot with a `query`, with `facts`, or with a bracket that tests groups, which looks through the others for subjects that are in both groups.
 - Files compressed with gzip are unpacked piece by piece, in a second thread. A histogram of 10 million rows from a `.csv.gz` takes half the time, and 21 MB instead of 580 MB. One from a file with many columns can take a fifth longer than before. A plot that is read in pieces can come from more than 4 GB of unpacked data.
+- From Parquet and Arrow files of any size, bplot decodes only the columns that the spec names, with the same exceptions. A histogram of a Parquet file with 21 columns and 1 million rows takes 0.09 s instead of 0.35 s, and 57 MB instead of 209 MB. In a Parquet file, a column that is damaged or stored in a way that bplot can't read only matters to a figure that names it. An Arrow file is still checked as a whole.
 - Standard input and pipes are still read whole.
 - These also need every row:
   - A histogram or trend of a column with words, units or durations such as `5:30`, and sums and means of such numbers.
@@ -49,11 +50,11 @@ A blank line, also at the end of a file, no longer stops with `uneven_row`. It i
 
 A trend on a log y axis no longer crashes when its 95% band is wider than the numbers a computer can hold. That could happen to a smooth trend through as few as six ordinary points. The band now ends at the last place an axis can have.
 
-### Color scales check their numbers
 ### Column names that start with a letter such as Á
 
 A mean, sum, median or range of a column whose name starts with a capital outside A to Z, such as `Águila` or `Økonomi`, stopped the program. Its axis title now says `Mean águila`.
 
+### Color scales check their numbers
 
 - `"scales": {"color": {"type": "log"}}` with a 0 in the data, or a `domain` from 0, made bplot use all the memory it could get. Negative numbers drew colors that meant nothing. Both are now errors that say which column or `domain` it is.
 - A color `domain` with its ends swapped or equal, or with dates for a column of numbers, is an error, as it is for an axis. It was drawn wrong without a word.

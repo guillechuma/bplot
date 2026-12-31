@@ -164,6 +164,14 @@ BUGS = [
     ("a gzip file that holds no text is drawn", "cli/pieces.blood", "main", "if first && is_other(piece)", "if false && is_other(piece)"),
     ("a file too short for gzip is looked for its last bytes", "cli/pieces.blood", "main", "if size < 18 || ", "if "),
     ("a gzip file is split without unpacking it", "cli/pieces.blood", "main", "if packed { unpacked_pass(file, push) }", "if false { unpacked_pass(file, push) }"),
+    ("a plot decodes all columns of a Parquet file", "lib/typed.blood", "cli/typed_tests.blood", "if words is .Some(used) { [i for i", "if words is .Some(used) && used.is_empty() { [i for i"),
+    ("a message leaves out the columns that weren't read", "lib/typed.blood", "cli/typed_tests.blood", "t.header = std.mem.replace(mut t.names, move names)", "t.names = move names"),
+    ("a plot decodes all columns of a file on disk", "cli/figure.blood", "typed", "load_table(path, base, s.words)?", "load_table(path, base)?"),
+    ("a plot decodes all columns of a piped file", "cli/main.blood", "typed", "table_from(path, std.mem.take(mut raw), shelf.words)?", "table_from(path, std.mem.take(mut raw))?"),
+    ("a description leaves out columns", "cli/main.blood", "typed", "load_data(spec, input.base, mut Shelf { keeps: false, words: .None,", "load_data(spec, input.base, mut Shelf { keeps: false, words: spec.words(),"),
+    ("an Arrow file gives the wrong column", "lib/arrow_file.blood", "cli/typed_tests.blood", "c.places = [c.places[i] for i in kept]", "c.places.truncate(kept.len())"),
+    ("a Parquet file gives the wrong column", "lib/parquet_file.blood", "cli/typed_tests.blood", "let c = file.columns[places[at]]", "let c = file.columns[at]"),
+    ("times in UTC are only told for columns that are used", "lib/parquet_file.blood", "cli/typed_tests.blood", "[c.name.clone() for c in file.columns if c.zoned]", "[file.columns[p].name.clone() for p in places if file.columns[p].zoned]"),
     ("one mark in two panels keeps small multiples from being reduced", "lib/reduce.blood", "reduce", "split_of(b, u, row) * b.grid.count + b.grid.of(row)", "split_of(b, u, row)"),
     ("numbers that are drawn split a reduced plot", "lib/reduce.blood", "reduce", "if c.at == at { break true }", ""),
     ("log colors keep tiles from being reduced", "lib/reduce.blood", "reduce", "; own.scales.color = plain_colors()", ""),
@@ -201,7 +209,9 @@ def plant(bug, jobs):
         # One file of tests is quick and mostly notices. Only all of the library's can say that none does.
         # The tests of the program include the gallery, so for its files only the ones named here count.
         package = file.split("/")[0]
-        for target in [f"{package}/{near}_tests.blood", *(["lib"] if package == "lib" else [])]:
+        # `lib/` can't open files, so `cli/` tests its readers.
+        targets = [near] if "/" in near else [f"{package}/{near}_tests.blood", *(["lib"] if package == "lib" else [])]
+        for target in targets:
             picked, failed, output = tests(copy, jobs, "--fail-fast", target)
             if picked == 0 or failed:
                 break

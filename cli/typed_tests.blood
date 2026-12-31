@@ -29,6 +29,43 @@ test "Parquet and Arrow files have the cells that their writers put in" {
     }
 }
 
+test "a plot reads only its own columns of Parquet and Arrow files" {
+    provide { std.sys.Host } {
+        for file in ["plain.parquet", "words.parquet", "delta.parquet", "int96.parquet", "lz4.arrow", "stream.arrows"] {
+            let all = load_table(file, "cli/typed/")?
+            let few = load_table(file, "cli/typed/", .Some(["midnight", "bar", "word"]))?
+            assert std.text.join(few.names, " ") == "word midnight" && few.rows == 60
+            for r in 0..60 { assert few.text(r, 0) == all.text(r, 10) && few.text(r, 1) == all.text(r, 20) }
+            // A message lists the others too, and without a column to read all are.
+            assert load_table(file, "cli/typed/", .Some(["bar"]))?.names.len() == 22
+            provide { std.sys.Stdio.Capture, std.tasks.PoolTasks } {
+                let (code, out) = bplot_with(["draw", "cli/typed/$file", "--geom", "point", "--x", "f64", "--y", "millys"])?
+                assert code == 1 && out.contains("millis")
+            }
+        }
+        // `when` is compressed with Brotli, which only stops what needs it.
+        let partly = typed_bytes("partly.parquet")?
+        assert code_of("partly.parquet") == "unsupported_file"
+        provide { std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks } {
+            std.sys.Fs.write("p.parquet", partly)?
+            std.sys.Fs.write("p.json", b"{\"data\": \"p.parquet\", \"aes\": {\"x\": \"last\", \"y\": \"id\"}, \"layers\": [{\"geom\": \"point\"}]}")?
+            for file in ["p.parquet", "-"] {
+                std.sys.Stdio.Capture.feed(partly)
+                assert bplot_with(["draw", file.clone(), "--geom", "point", "--x", "last", "--y", "id", "-o", "p.svg"])?.0 == 0
+            }
+            assert bplot_with(["draw", "p.json", "-o", "p.svg"])?.0 == 0
+            assert bplot_with(["draw", "p.parquet", "--geom", "point", "--x", "when", "--y", "id", "-o", "p.svg"])?.1.contains("unsupported_file")
+            // A description has all columns.
+            assert bplot_with(["describe", "p.json"])?.1.contains("unsupported_file")
+        }
+        // What the report says about a file doesn't depend on the plot.
+        for file in ["odd.parquet", "odd.arrow"] {
+            let t = load_table(file, "cli/typed/", .Some(["id"]))?
+            assert t.names.len() == 1 && t.notes.len() == 2 && t.notes[0].message.contains("`when`")
+        }
+    }
+}
+
 test "columns that don't fit in a table are left out, and times in another zone are in UTC" {
     provide { std.sys.Host } {
         for file in ["odd.parquet", "odd.arrow"] {

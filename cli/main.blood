@@ -451,7 +451,7 @@ priv fn load_data(spec: bplot.Spec, base: str, mut shelf: Shelf, move raw: Vec<u
     let rows: Map<str, u64> = Map.new()
     let sources: Vec<Source> = []
     for (name, path) in spec.files() {
-        let table = if raw.is_empty() { shelf.table(path, base)? } else { table_from(path, std.mem.take(mut raw))? }
+        let table = if raw.is_empty() { shelf.table(path, base)? } else { table_from(path, std.mem.take(mut raw), shelf.words)? }
         if spec.query == "" && spec.facts.is_empty() { return Loaded { table: move table, rows } }
         if spec.query != "" { rows.insert(name.clone(), table.rows) }
         sources.push(Source { name: name.clone(), table: move table })
@@ -464,15 +464,16 @@ priv fn load_data(spec: bplot.Spec, base: str, mut shelf: Shelf, move raw: Vec<u
 /// A path in a spec starts at the spec's folder.
 priv fn beside(path: str, base: str) -> str { if path == "-" || path.starts_with("/") { path.clone() } else { "$base$path" } }
 
-priv fn load_table(path: str, base: str) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
-    table_from(path, read(beside(path, base))?)?
+/// Only the columns that are among `words`, from a file that lets one choose.
+priv fn load_table(path: str, base: str, words: Option<Vec<str>> = .None) -> bplot.Table needs { std.sys.Fs, std.sys.Stdio } fails { bplot.Problems } {
+    table_from(path, read(beside(path, base))?, words)?
 }
 
-priv fn table_from(path: str, move raw: Vec<u8>) -> bplot.Table fails { bplot.Problems } {
+priv fn table_from(path: str, move raw: Vec<u8>, words: Option<Vec<str>> = .None) -> bplot.Table fails { bplot.Problems } {
     let packed = std.bytes.starts_with(raw, b"\x1F\x8B")
     let data = unpacked(move raw, path)?
     if not_text(data, path) is .Some(p) { fail only(p) }
-    let table = try { if bplot.is_parquet(data) { bplot.Table.from_parquet(data)? } else if bplot.is_arrow(data) { bplot.Table.from_arrow(data)? } else if bplot.is_json(data) { bplot.Table.from_json(move data)? } else { bplot.Table.parse(move data)? } } catch {
+    let table = try { if bplot.is_parquet(data) { bplot.Table.from_parquet(data, words)? } else if bplot.is_arrow(data) { bplot.Table.from_arrow(data, words)? } else if bplot.is_json(data) { bplot.Table.from_json(move data)? } else { bplot.Table.parse(move data)? } } catch {
         p => fail only(bplot.Problem { code: p.code.clone(), at: path.clone(), message: p.message.clone(), suggest: if path != "-" && !packed { p.suggest.replace(" data.json ", " $path ") } else { p.suggest.clone() } })
     }
     // The command can be copied with the file's own name in it, unless the file has to be unpacked first.
