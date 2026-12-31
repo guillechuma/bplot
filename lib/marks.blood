@@ -461,13 +461,17 @@ priv fn work_out_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails 
     if other { fail Problems { list: [Problem { code: "two_scales", at: "layers[$i]", message: "a plot has one `color` scale, and these tiles use it for their ${name_of(stat)}", suggest: "use a constant color in the other layer's `set`" }] } }
     let place: Map<u64, u64> = Map.new()
     let groups: Vec<Vec<f64>> = []
+    let tallies: Vec<Tally> = []
     for r in usable[i].drawn {
         let tile = tile_of(b, u, r)
         let at = place.lookup(tile) ?? groups.len()
-        if at == groups.len() { place.insert(tile, at); groups.push([]) }
-        groups[at].push(if u.color is .Some(c) { b.columns[c].values[r] } else { 1.0 })
+        if at == groups.len() { place.insert(tile, at); groups.push([]); tallies.push(Tally {}) }
+        let value = if u.color is .Some(c) { b.columns[c].values[r] } else { 1.0 }
+        tallies[at].take(b, r, value)
+        // Only a median needs them.
+        if stat is .Median { groups[at].push(value) }
     }
-    let results: Vec<f64> = [summary(stat, g.clone(), tally_of(g)) for g in groups]
+    let results: Vec<f64> = [summary(stat, groups[k].clone(), tallies[k]) for k in 0..groups.len()]
     let values = Vec.filled<f64>(b.columns[0].values.len(), std.f64.NAN)
     for r in usable[i].drawn { values[r] = results[place.lookup(tile_of(b, u, r)) ?? 0] }
     let meaning: Meaning = if u.color is .Some(c) { b.columns[c].meaning } else { .Count }

@@ -22,7 +22,7 @@ pub enum ReduceStep {
 priv enum CellKind { Number, Time, Clock, Month, Weekday, Name }
 
 /// A column of names, or of numbers and times that stand for themselves.
-priv struct Kept {
+struct Kept {
     at: u64
     kind: Option<CellKind>
     seen: Map<str, u64>
@@ -81,6 +81,9 @@ pub struct Reducer {
     /// The tally of each place in all colors, by its number in `places`. Only used when names are sorted by it.
     priv wholes: Vec<Tally>
     priv sorts: bool
+    /// Tiles and hexagons only use this, the reader and the names.
+    priv tiled: bool
+    priv tiles: Tiles
 }
 
 /// More names than this can't be drawn anyway, and would take the memory that this saves.
@@ -89,7 +92,7 @@ priv const MOST_KEPT: u64 = 100_000
 /// A header longer than this isn't one.
 priv const LONGEST_HEADER: u64 = 1 << 20
 
-/// A reducer for a histogram, a straight trend, or a layer of counts, sums or means. Nothing for a plot that needs its rows.
+/// A reducer for a histogram, a straight trend, or a layer of counts, sums or means, also in tiles. Nothing for a plot that needs its rows.
 pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
     if spec.layers.len() != 1 || spec.query != "" || !spec.facts.is_empty() || !spec.plots.is_empty() || spec.facet is .Some(_) || !spec.fields.is_empty() { return .None }
     let layer = spec.layers[0]
@@ -97,21 +100,28 @@ pub fn Reducer.new(spec: Spec) -> Option<Reducer> {
     if !is_whole_axis(spec.scales.x) || !is_whole_axis(spec.scales.y) { return .None }
     // No channel that would need more of a row.
     if spec.aes != (Aes { x: spec.aes.x.clone(), y: spec.aes.y.clone(), color: spec.aes.color.clone() }) { return .None }
-    let stat: Stat = layer.stat ?? if layer.geom is .Trend { .Linear } else { .Count }
+    let tiled = layer.geom is .Tile | .Hexbin
+    let hued = spec.aes.color is .Some(_)
+    let stat: Stat = layer.stat ?? if layer.geom is .Trend { .Linear } else if !tiled || !hued { .Count } else if layer.geom is .Hexbin { .Mean } else { .Identity }
     let sides: u64 = if spec.aes.x is .Some(_) && spec.aes.y is .Some(_) { 2 } else { 1 }
-    let fits = match stat {
+    let sorted = spec.scales.x.sort is .Some(_) || spec.scales.y.sort is .Some(_)
+    // The sum of a name in all of its tiles would be added up in another order.
+    let fits = if tiled { sides == 2 && if hued { stat is .Sum | .Mean && !sorted } else { stat is .Count } } else { match stat {
         .Count | .Bin => layer.geom is .Bar && sides == 1 && spec.aes.x.is_some() != spec.aes.y.is_some()
         .Sum | .Mean => layer.geom is .Bar | .Point | .Line | .Dash && sides == 2
         .Linear => layer.geom is .Trend && sides == 2
         _ => false
-    }
+    } }
     if !fits { return .None }
+    let own = spec.clone()
+    // The grid of tiles is worked out with the whole spec, whose theme may be a file that only the caller can read.
+    if tiled { own.theme = .Str { value: "light" } }
     .Some(Reducer {
-        spec: spec.clone(), stat, keeping: stat is .Count | .Linear, head: []
+        spec: move own, stat, keeping: tiled || stat is .Count | .Linear, head: []
         reader: csv.StreamReader.new(csv.Options {}), started: false, names: [], header_read: false
         places: Kept { at: 0, kind: .None, seen: Map.new() }, colors: Kept { at: 0, kind: .None, seen: Map.new() }
         measured: .None, numbers: Numbers {}, across: Numbers {}, points: [], lines: [], row: 0, rows: 0, bins: .None, kept: Map.new(), left: [], wholes: [Tally {}]
-        sorts: sides == 2 && spec.aes.color is .Some(_) && (spec.scales.x.sort is .Some(_) || spec.scales.y.sort is .Some(_))
+        sorts: sides == 2 && hued && sorted, tiled, tiles: Tiles {}
     })
 }
 
@@ -145,6 +155,11 @@ pub fn Reducer.push(mut r: Reducer, piece: [u8]) -> ReduceStep {
     }
     if piece.len() > 0 { return .More }
     if r.names.is_empty() { return .GiveUp }
+    if r.tiled {
+        let step = r.tiles.finish(r.spec, r.names)
+        if step is .Again { r.start_again() }
+        return step
+    }
     if r.keeping {
         let again = !r.lines.is_empty()
         if (r.stat is .Bin || again) && r.row != r.rows { return .GiveUp }
@@ -167,6 +182,7 @@ priv fn Reducer.start_again(mut r: Reducer) {
 
 /// The rows that are left, in the order of the file, each with the rows it stands for. Rows for telling numbers follow.
 pub fn Reducer.table(r: Reducer) -> Table {
+    if r.tiled { return r.tiles.table(r.names) }
     let t = Table.new([n.clone() for n in r.names])
     for i in 0..r.left.len() { r.put(mut t, r.left[i], r.left[i].place, r.left[i].number, r.left[i].tally, if r.points.is_empty() { Points {} } else { r.points[i].clone() }) }
     for (at, text) in r.numbers.tellings() { r.put(mut t, r.left[at], r.left[at].place, text, Tally {}, Points {}) }
@@ -225,6 +241,7 @@ priv fn Reducer.take(mut r: Reducer, mut spans: Vec<csv.FieldSpan>) -> bool {
     if is_blank(mut spans, r.names.len()) { return true }
     if spans.len() != r.names.len() { return false }
     let data = r.reader.buffer()
+    if r.tiled { return r.tiles.take(data, spans) }
     let row = r.row
     r.row += 1
     if !r.keeping && !(r.stat is .Bin) { return r.find_measured(data, spans) }
@@ -291,6 +308,12 @@ priv fn Reducer.take_header(mut r: Reducer, spans: Vec<csv.FieldSpan>) -> bool {
         r.names.push(name)
     }
     try { check_names(r.names)? } catch { Problem { .. } => return false }
+    if r.tiled {
+        r.tiles.x.at = r.find(r.spec.aes.x ?? "") ?? return false
+        r.tiles.y.at = r.find(r.spec.aes.y ?? "") ?? return false
+        if r.spec.aes.color is .Some(name) { r.tiles.z = .Some(r.find(name) ?? return false) }
+        return r.tiles.x.at != r.tiles.y.at && r.tiles.z != .Some(r.tiles.x.at) && r.tiles.z != .Some(r.tiles.y.at)
+    }
     r.places.at = r.find(r.spec.aes.x ?? r.spec.aes.y ?? "") ?? return false
     if r.spec.aes.color is .Some(name) {
         r.colors.at = r.find(name) ?? return false
@@ -386,7 +409,7 @@ priv fn placed_at(t: Option<Telling>, at: u64) -> Option<Telling> { if t is .Som
 
 /// The number of a name from 1, or nothing when the names are too many or of more than one kind. Among those, how
 /// many there are of each decides what the column is.
-priv fn Kept.slot(mut k: Kept, cell: [u8]) -> Option<u64> {
+fn Kept.slot(mut k: Kept, cell: [u8]) -> Option<u64> {
     let text = try { cell.to_str()? } catch { std.Malformed { .. } => return .None }
     if k.seen.lookup(text) is .Some(at) { return .Some(at) }
     // It looks like a letter that was lost, which other columns may have too.

@@ -1,0 +1,368 @@
+/// Tiles and hexagons that count, add up or average, for files larger than memory. See [[Reducer]].
+///
+/// The first time through the file keeps one row for each pair of cells. With names or a few numbers on both axes, that is
+/// all that counts need, and sums if no two pairs share a tile. Otherwise the cells that decide the grid are known by then,
+/// and the plot is cut as usual from the rows that have them. The second time keeps one row for each tile of that grid.
+namespace bplot
+
+/// Numbers that are written in more ways than this are cut into bins.
+priv const MOST_WRITTEN: u64 = 1000
+
+/// The cells of a row on both axes, and its number to add up. A missing one is NaN.
+@derive(Copy)
+priv struct Witness { x: Read = Read {}, y: Read = Read {}, z: f64 = std.f64.NAN }
+
+/// A cell on an axis. `slot` is which of its [[Lane]]'s texts it is, from 1, or 0 for a missing cell. The number of a name
+/// is NaN.
+@derive(Copy)
+priv struct Read { x: f64 = std.f64.NAN, slot: u64 = 0 }
+
+/// The numbers that decide what a column is and where its bins are, each with its whole row, which is in the same tile.
+priv struct Edges {
+    lo: f64 = std.f64.INFINITY
+    hi: f64 = std.f64.NEG_INFINITY
+    lowest: Witness = Witness {}
+    highest: Witness = Witness {}
+    whole: bool = true
+    /// The first that isn't whole.
+    broken: Witness = Witness {}
+}
+
+priv fn Edges.take(mut e: Edges, x: f64, spot: Witness) {
+    if x < e.lo { e.lo = x; e.lowest = spot }
+    if x > e.hi { e.hi = x; e.highest = spot }
+    if e.whole && x != x.floor() { e.whole = false; e.broken = spot }
+}
+
+priv fn Edges.spots(e: Edges) -> Vec<Witness> {
+    if e.lo > e.hi { [] } else if e.whole { [e.lowest, e.highest] } else { [e.lowest, e.highest, e.broken] }
+}
+
+/// One axis.
+priv struct Lane {
+    at: u64 = 0
+    /// Every way a cell is written, while there are few enough.
+    kept: Kept = Kept { at: 0, kind: .None, seen: Map.new() }
+    texts: Vec<str> = []
+    few: bool = true
+    /// More than this many ways to write numbers aren't few.
+    most: u64 = MOST_WRITTEN
+    /// Of the numbers in rows that are drawn, and in those that aren't, which also decide what a column is.
+    drawn: Edges = Edges {}
+    others: Edges = Edges {}
+    padded: bool = false
+    /// A drawn row for each of `texts`. When numbers are too many for that, at least one row more than a grid can have on
+    /// the numbers themselves. So the grid of the rows that are left is only on them if that of the whole file is.
+    apart: Vec<Witness> = []
+    different: Map<u64, bool> = Map.new()
+    /// Which of `texts` have a row in `apart`.
+    met: Vec<bool> = []
+    /// The step of each of `texts` once the grid is chosen, from 1, or 0 if no row with it is drawn. If there are
+    /// too many, the grid has bins, or stands on the numbers in `places`.
+    steps: Vec<u64> = []
+    bins: Option<Bins> = .None
+    places: Vec<f64> = []
+    /// Where each of `places` is.
+    where: Map<u64, u64> = Map.new()
+}
+
+priv fn Lane.is_numbers(l: Lane) -> bool { l.kept.kind is .Some(.Number) }
+
+/// Reads a cell. Nothing for one that the whole column has to explain.
+priv fn Lane.read(mut l: Lane, cell: [u8]) -> Option<Read> {
+    if is_missing(cell) { return .Some(Read {}) }
+    if !l.few {
+        let x = read_number(cell)
+        if x.is_nan() { return .None }
+        if is_padded(cell) { l.padded = true }
+        return .Some(Read { x, slot: 1 })
+    }
+    let slot = l.kept.slot(cell)?
+    if slot > l.texts.len() {
+        l.texts.push(std.text.from_utf8_lossy(cell))
+        l.met.push(false)
+        if l.is_numbers() && slot > l.most { l.few = false }
+    }
+    if !l.is_numbers() { return .Some(Read { slot }) }
+    if is_padded(cell) { l.padded = true }
+    .Some(Read { x: read_number(cell), slot })
+}
+
+/// Remembers a cell, and its row if that may be needed.
+priv fn Lane.learn(mut l: Lane, cell: Read, spot: Witness, drawn: bool) {
+    if cell.slot == 0 { return }
+    if l.is_numbers() { if drawn { l.drawn.take(cell.x, spot) } else { l.others.take(cell.x, spot) } }
+    if !drawn { return }
+    if l.few {
+        if l.met[cell.slot - 1] { return }
+        l.met[cell.slot - 1] = true
+    } else if l.different.len() > MOST_STEPS_WORKED_OUT.to_u64() + 1 { return }
+    if l.is_numbers() { l.different.insert(place_key(cell.x), true) }
+    l.apart.push(spot)
+}
+
+/// Adds the rows that decide what the column is and where its steps are.
+priv fn Lane.tell(l: Lane, mut out: Vec<Witness>) {
+    out.append_copy(l.drawn.spots())
+    out.append_copy(l.others.spots())
+    out.append_copy(l.apart)
+}
+
+priv fn Lane.reaches(l: Lane, x: f64) -> bool { x >= l.drawn.lo && x <= l.drawn.hi }
+
+/// Takes over the steps along its axis.
+priv fn Lane.stand_on(mut l: Lane, cut: Cut) {
+    l.bins = cut.bins
+    l.places = cut.places.clone()
+    for k in 0..l.places.len() { l.where.insert(place_key(l.places[k]), k) }
+}
+
+/// Which step of the grid a cell is on, from 1. Nothing if the file didn't have it the first time.
+priv fn Lane.step(l: Lane, cell: Read) -> Option<u64> {
+    if l.few {
+        if cell.slot > l.steps.len() || l.steps[cell.slot - 1] == 0 { return .None }
+        return .Some(l.steps[cell.slot - 1])
+    }
+    if !l.reaches(cell.x) { return .None }
+    .Some(1 + if l.bins is .Some(bins) { bin_at(bins, cell.x) } else { l.where.lookup(place_key(cell.x))? })
+}
+
+/// Whether two of its cells can be on one step without being the same name.
+priv fn Lane.has_steps(l: Lane) -> bool { l.kept.kind is .Some(.Number) | .Some(.Time) | .Some(.Clock) }
+
+/// The cell of a row that is left for its numbers. Ids and codes are names, so it is written as in the file if that is known.
+priv fn Lane.text(l: Lane, cell: Read) -> str { if cell.slot == 0 { "" } else if l.few { l.texts[cell.slot - 1].clone() } else { "${cell.x}" } }
+
+/// A row that is left, for all rows of one tile, or of one kind that isn't drawn. Its steps count from 1.
+priv struct Tiled { across: u64, up: u64, drawn: bool, x: str, y: str, z: str, tally: Tally }
+
+struct Tiles {
+    x: Lane = Lane {}
+    y: Lane = Lane {}
+    /// The column that a sum or mean is of.
+    z: Option<u64> = .None
+    measured: Edges = Edges {}
+    rows: u64 = 0
+    /// How many rows are drawn.
+    known: u64 = 0
+    /// Whether this is the second time, and how many rows there were the first.
+    again: bool = false
+    before: u64 = 0
+    /// Whether `left` has every row.
+    keeping: bool = true
+    hexagons: Option<Hexagons> = .None
+    where: Map<u64, u64> = Map.new()
+    left: Vec<Tiled> = []
+}
+
+/// Takes a row. False when the file has to be read whole.
+fn Tiles.take(mut t: Tiles, data: [u8], spans: [csv.FieldSpan]) -> bool {
+    let (across, up) = (plain_cell(data, spans[t.x.at]) ?? return false, plain_cell(data, spans[t.y.at]) ?? return false)
+    let x = t.x.read(across) ?? return false
+    let y = t.y.read(up) ?? return false
+    let (sx, sy) = (x.slot, y.slot)
+    let cell: [u8] = b""
+    let z = std.f64.NAN
+    if t.z is .Some(c) {
+        cell = plain_cell(data, spans[c]) ?? return false
+        if !is_missing(cell) {
+            z = read_number(cell)
+            if z.is_nan() || is_padded(cell) { return false }
+        }
+    }
+    let drawn = sx > 0 && sy > 0 && (t.z is .None || !z.is_nan())
+    t.rows += 1
+    if drawn && t.again {
+        if t.hexagons is .Some(h) {
+            // Only a file that changed since the first time has others.
+            if !t.x.reaches(x.x) || !t.y.reaches(y.x) { return false }
+            let (i, j) = h.at(x.x, y.x)
+            sx = i + 1
+            sy = j + 1
+        } else {
+            sx = t.x.step(x) ?? return false
+            sy = t.y.step(y) ?? return false
+        }
+    } else if !t.again {
+        let spot = Witness { x, y, z }
+        if drawn { t.known += 1 }
+        t.x.learn(x, spot, drawn)
+        t.y.learn(y, spot, drawn)
+        if !z.is_nan() { t.measured.take(z, spot) }
+        if t.keeping && !(t.x.few && t.y.few) { t.forget() }
+        if !t.keeping { return true }
+    }
+    let key = (sx << 32 | sy) << 1 | if t.z is .Some(_) && z.is_nan() { 1 } else { 0 }
+    let at = t.where.lookup(key) ?? t.left.len()
+    if at == t.left.len() {
+        if at == MOST_KEPT {
+            if t.again || !(t.x.has_steps() || t.y.has_steps()) { return false }
+            t.forget()
+            return true
+        }
+        t.where.insert(key, at)
+        t.left.push(Tiled { across: sx, up: sy, drawn, x: std.text.from_utf8_lossy(across), y: std.text.from_utf8_lossy(up), z: std.text.from_utf8_lossy(cell), tally: Tally {} })
+    }
+    if z.is_nan() { t.left[at].tally.rows += 1 } else { t.left[at].tally.add(z) }
+    true
+}
+
+/// Leaves the rows to the second time.
+priv fn Tiles.forget(mut t: Tiles) {
+    t.keeping = false
+    t.where = Map.new()
+    t.left = []
+}
+
+/// What to do at the end of the file.
+fn Tiles.finish(mut t: Tiles, spec: Spec, names: [str]) -> ReduceStep {
+    if t.again { return if t.rows == t.before && t.fit(spec, names) == .Some(true) { .Done } else { .GiveUp } }
+    if t.known == 0 { return .GiveUp }
+    if t.keeping {
+        // Every pair of cells has its own row, so counting them is all that is left to do.
+        if t.z is .None { return .Done }
+        // Going through the file again only helps rows that share a tile.
+        if t.fit(spec, names) ?? return .GiveUp { return .Done }
+    }
+    if !t.choose(spec, names) { return .GiveUp }
+    t.forget()
+    t.again = true
+    t.before = t.rows
+    t.rows = 0
+    .Again
+}
+
+/// The rows that are left. Those that only tell what a column is follow, and stand for no rows of the file.
+fn Tiles.table(t: Tiles, names: [str]) -> Table {
+    let out = Table.new(names.to_vec())
+    for l in t.left { t.put(mut out, l.x, l.y, l.z, l.tally) }
+    for s in t.spots() { t.put_spot(mut out, s) }
+    out
+}
+
+/// The rows that only tell what a column is.
+priv fn Tiles.spots(t: Tiles) -> Vec<Witness> {
+    let out = t.measured.spots()
+    // Otherwise every cell of both axes is still there.
+    if t.again || !t.keeping {
+        t.x.tell(mut out)
+        t.y.tell(mut out)
+    }
+    out
+}
+
+priv fn Tiles.draws(t: Tiles, s: Witness) -> bool { s.x.slot > 0 && s.y.slot > 0 && (t.z is .None || !s.z.is_nan()) }
+
+priv fn Tiles.put(t: Tiles, mut out: Table, x: str, y: str, z: str, tally: Tally) {
+    for i in 0..out.names.len() { out.push(if i == t.x.at { x } else if i == t.y.at { y } else if t.z == .Some(i) { z } else { "" }) }
+    out.tallies.push(tally)
+}
+
+priv fn Tiles.put_spot(t: Tiles, mut out: Table, s: Witness) { t.put(mut out, t.x.text(s.x), t.y.text(s.y), if s.z.is_nan() { "" } else { "${s.z}" }, Tally {}) }
+
+/// Lets the plot choose its grid, from the rows that decide it.
+priv fn Tiles.choose(mut t: Tiles, spec: Spec, names: [str]) -> bool {
+    // As numbers, two codes could be the same.
+    if t.x.padded && !t.x.few || t.y.padded && !t.y.few { return false }
+    t.forget()
+    let table = Table.new(names.to_vec())
+    let spots = t.spots()
+    for s in spots { t.put_spot(mut table, s) }
+    // One of them stands for all rows that are drawn, because the default bins depend on how many there are.
+    let drawn: Option<u64> = for k in 0..spots.len() { if t.draws(spots[k]) { break .Some(k) } } else { .None }
+    table.tallies[drawn ?? return false].rows = t.known
+    if t.rows > t.known { t.put(mut table, "", "", "", Tally { rows: t.rows - t.known }) }
+    let r = try { ready(spec, table, [])? } catch { Problems { .. } => return false }
+    if !t.reads_all(r.b, table, names, true) { return false }
+    let u = r.b.layers[0]
+    let (across, up) = (steps_on(r.b.cut_x, r.b.columns[u.x ?? 0], spots.len()), steps_on(r.b.cut_y, r.b.columns[u.y ?? 0], spots.len()))
+    t.x.steps = Vec.filled<u64>(t.x.texts.len(), 0)
+    t.y.steps = Vec.filled<u64>(t.y.texts.len(), 0)
+    for k in 0..spots.len() {
+        if !t.draws(spots[k]) { continue }
+        if t.x.few { t.x.steps[spots[k].x.slot - 1] = across[k] + 1 }
+        if t.y.few { t.y.steps[spots[k].y.slot - 1] = up[k] + 1 }
+    }
+    if r.b.cut_x is .Some(c) { t.x.stand_on(c) }
+    if r.b.cut_y is .Some(c) { t.y.stand_on(c) }
+    if spec.layers[0].geom is .Hexbin {
+        // Times and durations have numbers too, but those aren't known here.
+        if !(t.x.is_numbers() && t.y.is_numbers()) { return false }
+        let bins: u64 = if r.spec.layers[0].bins is .Some(n) { n } else { return false }
+        t.hexagons = .Some(hexagons_of((t.x.drawn.lo, t.x.drawn.hi), (t.y.drawn.lo, t.y.drawn.hi), bins))
+        return bins * bins <= MOST_KEPT
+    }
+    let (wide, high): (u64, u64) = (1, 1)
+    for x in across { wide = std.num.max(wide, x + 1) }
+    for y in up { high = std.num.max(high, y + 1) }
+    // So many tiles may not fit in what is kept, and reading the file again would be for nothing.
+    wide * high <= MOST_KEPT
+}
+
+/// The step of each of the first `count` rows along one axis, from 0. See [[tile_of]].
+priv fn steps_on(cut: Option<Cut>, names: Column, count: u64) -> Vec<u64> {
+    if cut is .Some(c) { return c.slot[0..count].to_vec() }
+    [if names.values[r].is_nan() { 0 } else { names.values[r].to_u64() } for r in 0..count]
+}
+
+/// Whether the plot took the cells for the numbers that they were taken for here. Cells that are kept as they are written
+/// can be anything.
+priv fn Tiles.reads_all(t: Tiles, b: Bound, table: Table, names: [str], grid: bool) -> bool {
+    let columns: Vec<u64> = if t.z is .Some(c) { [c] } else { [] }
+    if grid && !t.x.few { columns.push(t.x.at) }
+    if grid && !t.y.few { columns.push(t.y.at) }
+    for c in columns {
+        // The first column with the name. Those of the grid come later.
+        let at = b.columns.find_index({ k => k.name == names[c] }) ?? return false
+        if !reads_same(b.columns[at], table, c, names[c]) { return false }
+    }
+    !grid || ((t.x.few || b.x.holds is .Numbers) && (t.y.few || b.y.holds is .Numbers))
+}
+
+/// Whether the plot puts the rows that are left where the rows they stand for were added up. False if some share a tile, and
+/// nothing if it sees something else in the file.
+priv fn Tiles.fit(t: Tiles, spec: Spec, names: [str]) -> Option<bool> {
+    let table = t.table(names)
+    let r = try { ready(spec, table, [])? } catch { Problems { .. } => return .None }
+    if !t.reads_all(r.b, table, names, t.again) { return .None }
+    let u = r.b.layers[0]
+    if t.again {
+        let spots = t.spots()
+        let (across, up) = (steps_on(r.b.cut_x, r.b.columns[u.x ?? 0], table.rows), steps_on(r.b.cut_y, r.b.columns[u.y ?? 0], table.rows))
+        // The step here and in the plot of every cell whose step was chosen.
+        let (xs, ys): (Vec<(u64, u64)>, Vec<(u64, u64)>) = ([], [])
+        for k in 0..t.left.len() { if t.left[k].drawn { xs.push((t.left[k].across, across[k])); ys.push((t.left[k].up, up[k])) } }
+        if t.hexagons is .None {
+            for k in 0..spots.len() {
+                if !t.draws(spots[k]) { continue }
+                xs.push((t.x.step(spots[k].x)?, across[t.left.len() + k]))
+                ys.push((t.y.step(spots[k].y)?, up[t.left.len() + k]))
+            }
+        }
+        if !t.x.is_on(r.b.cut_x, xs) || !t.y.is_on(r.b.cut_y, ys) { return .None }
+    }
+    let seen: Map<u64, bool> = Map.new()
+    for row in 0..t.left.len() {
+        if !t.left[row].drawn { continue }
+        // Adding up the sums of two rows could round to something else.
+        let tile = tile_of(r.b, u, row)
+        if seen.contains(tile) { return .Some(false) }
+        seen.insert(tile, true)
+    }
+    .Some(true)
+}
+
+/// Whether the grid is the chosen one, and has every cell on its step. The names can be in another order.
+priv fn Lane.is_on(l: Lane, cut: Option<Cut>, steps: Vec<(u64, u64)>) -> bool {
+    if cut is .Some(c) {
+        if c.places != l.places { return false }
+        return for (mine, theirs) in steps { if theirs + 1 != mine { break false } } else { true }
+    }
+    let (there, back): (Map<u64, u64>, Map<u64, u64>) = (Map.new(), Map.new())
+    for (mine, theirs) in steps {
+        if (there.lookup(mine) ?? theirs) != theirs || (back.lookup(theirs) ?? mine) != mine { return false }
+        there.insert(mine, theirs)
+        back.insert(theirs, mine)
+    }
+    true
+}

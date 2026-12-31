@@ -18,8 +18,8 @@ A figure that takes too long moves to the next version.
 
 - [x] **1. Pipes.** `bplot draw - --x a` plots data from standard input. More than 4 GB there says so. No false
   `all_zero` warning for the `0 AS zero` column that the guide recommends.
-- [ ] **2. Streaming.** Histograms, counted bars, sums, means and straight trends from CSV and TSV work. Next are tiles and
-  hexbins that count or average. Then facets, `domain`, log scales, dates, `fields` and figures.
+- [ ] **2. Streaming.** Histograms, counted bars, sums, means, straight trends, and tiles and hexbins that count or average, from
+  CSV and TSV work. Next are facets, `domain`, log scales, dates, `fields` and figures.
 - [ ] **3. Less memory for the rest.** Medians, boxes, densities, points and lines need every value. Keep only the
   columns that a plot uses, as numbers, instead of the file and the place of every cell. Then gzip, and Parquet by row
   group if that isn't enough for it.
@@ -45,6 +45,9 @@ it stands for. Binding, layout, legends, reports and renderers then work as they
 - A trend gets another pass for its residuals. Running covariances lose small ones: on a steep line, a prototype gave a
   residual error 60 times too large. Its sums keep twice the digits, counted from the first point, so they need neither
   sorting nor a pass for the mean. A file read whole uses the same code.
+- Tiles have no rules of their own for where a grid goes. The usual code chooses it from the rows with the numbers that
+  decide it, and has to put every row that is left on the same tile again. With names or up to 1,000 ways to write numbers on both axes,
+  counts need one pass, and so do sums if no two pairs of cells share a tile.
 - From 520,000 rows, a histogram always asks for 60 bins before rounding their width, so it needs no sorting.
 
 ### Checks

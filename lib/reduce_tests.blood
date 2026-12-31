@@ -2,9 +2,15 @@
 /// many really were reduced.
 namespace bplot
 
-/// The rows that a reducer keeps of a file read in pieces of `size` bytes, or nothing if it gives up.
-priv fn reduced(spec: Spec, data: [u8], size: u64) -> Option<Table> {
+/// A reducer for a plot that has one.
+priv fn reducer_of(spec: str) -> Reducer fails { Problems } { Reducer.new(Spec.parse(spec)?) ?? fail one(Problem { code: "not_reduced", at: "", message: spec.clone() }) }
+
+/// The rows that a reducer keeps of a file read in pieces of `size` bytes, or nothing if it gives up. More than `few`
+/// ways to write numbers make tiles read the file twice.
+priv fn reduced(spec: Spec, data: [u8], size: u64, few: u64 = MOST_WRITTEN) -> Option<Table> {
     let r = Reducer.new(spec)?
+    r.tiles.x.most = few
+    r.tiles.y.most = few
     let at: u64 = 0
     while true {
         let end = std.num.min(at + size, data.len())
@@ -25,9 +31,9 @@ priv fn seen_in(spec: Spec, move table: Table) -> str fails { svg.Error, image.E
 }
 
 /// Whether the file is reduced. Fails if it then draws anything else.
-priv fn is_reduced(spec: str, data: [u8], size: u64) -> bool fails { Problems, Problem, svg.Error, image.Error } {
+priv fn is_reduced(spec: str, data: [u8], size: u64, few: u64 = MOST_WRITTEN) -> bool fails { Problems, Problem, svg.Error, image.Error } {
     let s = Spec.parse(spec)?
-    let table = reduced(s, data, size) ?? return false
+    let table = reduced(s, data, size, few) ?? return false
     let whole = Table.parse(data.to_vec())?
     assert table.total() == whole.rows
     assert seen_in(s, move table)? == seen_in(s, move whole)?
@@ -53,7 +59,7 @@ test "histograms and counts are reduced, in pieces of any size" {
             bars("\"x\":\"kind\""), bars("\"y\":\"kind\"", ",\"stat\":\"count\""), bars("\"x\":\"kind\",\"color\":\"kind\""), bars("\"x\":\"v\""), bars("\"x\":\"v\",\"color\":\"kind\"", ",\"position\":\"fill\"")
         ] { assert is_reduced(spec, data, size)? }
     }
-    let table = reduced(Spec.parse(histogram("\"bins\":9"))?, data, 61) ?? return
+    let table = reduced(Spec.parse(histogram("\"bins\":9"))?, data, 61) ?? Table.new([])
     // The bins, and the lowest, highest and first broken number by themselves.
     assert table.rows <= 12 && table.total() == 300
 }
@@ -68,7 +74,7 @@ test "sums and means are reduced for every geometry, in both directions" {
             for size in [13u64, 1 << 20] { assert is_reduced(one_each(geom, stat, aes), data, size)? }
         }
     }
-    let table = reduced(Spec.parse(one_each("bar", "sum", "\"x\":\"kind\",\"y\":\"v\""))?, data, 61) ?? return
+    let table = reduced(Spec.parse(one_each("bar", "sum", "\"x\":\"kind\",\"y\":\"v\""))?, data, 61) ?? Table.new([])
     // A row for each name, and the lowest, the highest and the first broken number.
     assert table.rows == 6 && table.total() == 300
 }
@@ -139,6 +145,157 @@ test "trends that aren't sure to be the same are given up" {
     for aes in ["\"x\":\"x\",\"y\":\"x\"", "$xy,\"color\":\"x\"", "$xy,\"color\":\"c\""] { assert !is_reduced(trend(aes), data, 5)? }
     // Any other trend needs its rows.
     assert reduced(Spec.parse(one_each("trend", "smooth", xy))?, data, 5) is .None
+}
+
+/// Tiles or hexagons.
+priv fn tiles(geom: str, aes: str, more: str = "", scales: str = "") -> str { "{\"data\":\"d\",\"aes\":{$aes},\"layers\":[{\"geom\":\"$geom\"$more}]$scales}" }
+
+/// Rows of numbers that need bins, whole numbers, a few numbers, a number to average and a name. Some cells are missing.
+priv fn grid_rows(count: u64) -> str {
+    let out = "x,y,few,v,k\n"
+    for i in 0..count {
+        let x = if i % 41 == 5 { "" } else { "${(i * 7919 % 1009).to_f64() / 8.0}" }
+        let y = if i % 53 == 7 { "NA" } else { "${i * 31 % 977}" }
+        out.push("$x,$y,${i * i % 7},${if i % 37 == 3 { "" } else { "${(i * 17 % 101).to_f64() / 10.0}" }},${["b", "a", "", "c d"][i / 3 % 4]}\n")
+    }
+    out
+}
+
+test "tiles and hexagons are reduced, in pieces of any size" {
+    let data = std.bytes.of_str(grid_rows(700))
+    for (x, y) in [("x", "y"), ("few", "y"), ("x", "few"), ("k", "few"), ("k", "y"), ("x", "k")] {
+        let aes = "\"x\":\"$x\",\"y\":\"$y\""
+        for more in ["", ",\"bins\":7"] {
+            for (size, few) in [(61u64, MOST_WRITTEN), (1 << 20, 3)] {
+                assert is_reduced(tiles("tile", aes, more), data, size, few)?
+                for stat in ["sum", "mean"] { assert is_reduced(tiles("tile", "$aes,\"color\":\"v\"", "$more,\"stat\":\"$stat\""), data, size, few)? }
+                if x == "k" || y == "k" { continue }
+                assert is_reduced(tiles("hexbin", aes, more), data, size, few)? && is_reduced(tiles("hexbin", "$aes,\"color\":\"v\"", more), data, size, few)?
+            }
+        }
+    }
+    // Names that are sorted by their counts, and an axis upside down.
+    assert is_reduced(tiles("tile", "\"x\":\"k\",\"y\":\"few\"", "", ",\"scales\":{\"x\":{\"sort\":\"descending\"},\"y\":{\"reverse\":true}}"), data, 99)?
+}
+
+test "a reduced file has a row for each tile and few others" {
+    let data = std.bytes.of_str(grid_rows(5000))
+    let s = Spec.parse(tiles("tile", "\"x\":\"x\",\"y\":\"y\"", ",\"bins\":5"))?
+    let table = reduced(s, data, 999, 3) ?? Table.new([])
+    // At most 6 by 6 tiles, 102 different numbers for each axis, the ends, and what is missing.
+    assert table.rows <= 36 + 204 + 10 + 3 && table.total() == 5000
+    // Names and a few numbers are read once.
+    let once = reducer_of(tiles("tile", "\"x\":\"few\",\"y\":\"k\""))?
+    assert once.push(data) == .More && once.push(b"") == .Done
+}
+
+test "a grid on the numbers themselves needs all of them" {
+    // Even steps of 1, but for one number in between late in the file, or more steps than such a grid can have.
+    for last in ["5,5", "5.5,5", "5.05,5", "130,5", "100,5", "99,1e-9"] {
+        let rows = "x,y\n"
+        for i in 0..400 { rows.push("${i % 20},${i / 20}\n") }
+        let data = std.bytes.of_str("$rows$last\n")
+        for few in [3u64, MOST_WRITTEN] { assert is_reduced(tiles("tile", "\"x\":\"x\",\"y\":\"y\""), data, 50, few)? && is_reduced(tiles("hexbin", "\"x\":\"x\",\"y\":\"y\""), data, 50, few)? }
+    }
+    let rows = "x,y,v\n"
+    for i in 0..3000 { rows.push("${i % 150},${i % 7},${i % 11}.1\n") }
+    for few in [3u64, MOST_WRITTEN] { assert is_reduced(tiles("tile", "\"x\":\"x\",\"y\":\"y\""), std.bytes.of_str(rows), 500, few)? }
+    assert is_reduced(tiles("tile", "\"x\":\"x\",\"y\":\"y\",\"color\":\"v\"", ",\"stat\":\"mean\""), std.bytes.of_str(rows), 500)?
+}
+
+test "numbers in rows that no tile has still decide what their column is" {
+    let xy = "\"x\":\"x\",\"y\":\"y\""
+    // The first row with 2.5 is drawn and the one without y isn't, which gives the axis other labels. Ids and codes are
+    // names, and need their cells as they are written.
+    for data in ["x,y\n2.5,3\n1,5\n1,\n2.5,\n2,4\n2,8\n1,1\n2,0\n1,9\n", "x,y\n1,2\n2,3\n3,\n4,5\n5,1\n,-2.5\n", "x,y\n5:30,1\n6:10,2\n5:50,3\n6:00,9\n5:35,4\n"] {
+        for geom in ["tile", "hexbin"] { for few in [1u64, 3, MOST_WRITTEN] {
+            let sure = is_reduced(tiles(geom, xy, ",\"bins\":1"), std.bytes.of_str(data), 50, few)?
+            assert sure || data.contains(":")
+        } }
+    }
+    for data in ["id,y,v\n7,1,2\n8,2,3\n12,9,1.5\n", "id,y,v\n095,1,2\n101,2,3\n12,9,1.5\n"] {
+        assert is_reduced(tiles("tile", "\"x\":\"id\",\"y\":\"y\""), std.bytes.of_str(data), 50)?
+        assert is_reduced(tiles("tile", "\"x\":\"id\",\"y\":\"y\",\"color\":\"v\"", ",\"stat\":\"mean\""), std.bytes.of_str(data), 50)?
+    }
+}
+
+/// How many times a reducer goes through a file, whether it then has its rows, and how many.
+priv fn passes(spec: str, data: [u8]) -> (u64, bool, u64) fails { Problems } {
+    let r = reducer_of(spec)?
+    for time in [1u64, 2, 3] {
+        let step = r.push(data)
+        if step is .More { step = r.push(b"") }
+        if !(step is .Again) { return (time, step is .Done, if step is .Done { r.table().rows } else { 0 }) }
+    }
+    (4, false, 0)
+}
+
+test "sums in tiles know which dates, months and names are on one step" {
+    // 400 days are more than a grid can have, so many are in one bin.
+    let rows = "day,month,k,x,v\n"
+    for i in 0..3000 {
+        let day = "20${10 + i % 400 / 57}-${10 + i % 400 / 19 % 3}-${10 + i % 400 % 19}"
+        rows.push("${if i % 97 == 5 { "" } else { day }},${i % 12 + 1},${["Jan", "January", "Feb"][i % 3]},${i * 7919 % 2003}.5,${if i % 31 == 0 { "" } else { "${i % 17}.25" }}\n")
+    }
+    let data = std.bytes.of_str(rows)
+    for (x, y) in [("day", "month"), ("day", "x"), ("month", "x"), ("k", "month"), ("day", "k"), ("x", "k")] {
+        let aes = "\"x\":\"$x\",\"y\":\"$y\""
+        assert is_reduced(tiles("tile", aes), data, 700)?
+        for stat in ["sum", "mean"] { assert is_reduced(tiles("tile", "$aes,\"color\":\"v\"", ",\"stat\":\"$stat\""), data, 700)? }
+    }
+    let (times, done, left) = passes(tiles("tile", "\"x\":\"day\",\"y\":\"month\",\"color\":\"v\"", ",\"stat\":\"mean\""), data)?
+    assert times == 2 && done && left < 1500
+}
+
+test "tiles don't go through a file again for nothing" {
+    // A color column that the plot reads in another way, and more tiles than are kept.
+    let years = "x,y,v\n1,1,2 mm\n1,1.0,3 mm\n"
+    assert passes(tiles("tile", "\"x\":\"x\",\"y\":\"y\",\"color\":\"v\"", ",\"stat\":\"sum\""), std.bytes.of_str(years))? == (1, false, 0)
+    let many = "x,y\n${std.text.join(["${i * 7919 % 9973}.5,${i}" for i in 0..3000], "\n")}\n"
+    assert passes(tiles("tile", "\"x\":\"x\",\"y\":\"y\"", ",\"bins\":400"), std.bytes.of_str(many))? == (1, false, 0)
+}
+
+test "a theme file doesn't keep tiles from being reduced" {
+    // Reading the theme is up to the caller, so the reducer hasn't seen it.
+    let data = std.bytes.of_str(grid_rows(3000))
+    let (_, done, _) = passes(tiles("tile", "\"x\":\"x\",\"y\":\"y\",\"color\":\"v\"", ",\"stat\":\"mean\"", ",\"theme\":\"mine.json\""), data)?
+    assert done
+}
+
+test "one number late in the file decides what the color of tiles is" {
+    let rows = "x,y,n\n${std.text.join(["${i % 5},${i % 7},${i % 9}" for i in 0..400], "\n")}\n"
+    for last in ["3,3,0.5", "3,3,-7", ",3,0.5", "3,3,900"] { for few in [3u64, MOST_WRITTEN] {
+        for more in [",\"bins\":3", ""] { assert is_reduced(tiles("tile", "\"x\":\"x\",\"y\":\"y\",\"color\":\"n\"", "$more,\"stat\":\"sum\""), std.bytes.of_str("$rows$last\n"), 90, few)? }
+    } }
+    // Codes like 0205 are names, and 205 would be another one.
+    assert !is_reduced(tiles("tile", "\"x\":\"x\",\"y\":\"y\"", ",\"bins\":1"), b"x,y\n201,1\n0205,1\n210,2\n220,1\n230,3\n", 9, 1)?
+}
+
+test "tiles that aren't sure to be the same are given up" {
+    let xy = "\"x\":\"x\",\"y\":\"y\""
+    let (sum, mean) = (",\"stat\":\"sum\"", ",\"stat\":\"mean\"")
+    // Names and numbers in one column, dates written in another way, units, and nothing to draw.
+    for data in ["x,y\n1,2\na,3\n", "x,y\n25/12/2024,1\n24/12/2024,2\n", "x,y\n5 mm,1\n6 mm,2\n", "x,y\n1,\n,2\n", "x,y\n"] { assert !is_reduced(tiles("tile", xy), std.bytes.of_str(data), 5)? }
+    // Values that are no numbers.
+    for data in ["x,y,v\na,1,b\n", "x,y,v\na,1,007\nb,2,3\n", "x,y,v\na,1,1 mm\n"] { assert !is_reduced(tiles("tile", "$xy,\"color\":\"v\"", sum), std.bytes.of_str(data), 5)? }
+    let data = std.bytes.of_str(grid_rows(60))
+    assert !is_reduced(tiles("tile", "\"x\":\"x\",\"y\":\"x\""), data, 50)? && !is_reduced(tiles("tile", "$xy,\"color\":\"y\"", sum), data, 50)?
+    // Values of single tiles, medians, contours, words in tiles, and names sorted by a sum need all rows.
+    for spec in [
+        tiles("tile", "$xy,\"color\":\"v\""), tiles("tile", "$xy,\"color\":\"v\"", ",\"stat\":\"median\""), tiles("contour", "$xy,\"color\":\"v\"")
+        tiles("tile", xy, "},{\"geom\":\"text\""), tiles("tile", "\"x\":\"k\",\"y\":\"few\",\"color\":\"v\"", mean, ",\"scales\":{\"x\":{\"sort\":\"ascending\"}}")
+    ] { assert Reducer.new(Spec.parse(spec)?) is .None }
+}
+
+test "tiles of a file that changes between the two times are given up" {
+    let first = "x,y\n${std.text.join(["$i,${i * i}" for i in 0..1200], "\n")}\n"
+    for (second, end) in [(first.replace("\n7,49\n", "\n7,1e9\n"), ReduceStep.GiveUp), (first.replace("\n7,49\n", "\n"), .GiveUp), (first.clone(), .Done)] {
+        let r = reducer_of(tiles("tile", "\"x\":\"x\",\"y\":\"y\""))?
+        assert r.push(std.bytes.of_str(first)) == .More && r.push(b"") == .Again
+        let step = r.push(std.bytes.of_str(second))
+        if step is .More { step = r.push(b"") }
+        assert step == end
+    }
 }
 
 test "names split by color are sorted by the sum of all their rows, in the order of the file" {
@@ -223,13 +380,13 @@ test "from many rows on, a histogram asks for the most bins whatever its values"
 }
 
 test "a file that changes between the two times is given up" {
-    let r = Reducer.new(Spec.parse(histogram("\"bins\":3"))?) ?? return
+    let r = reducer_of(histogram("\"bins\":3"))?
     assert r.push(b"v\n1\n2\n3\n") == .More && r.push(b"") == .Again
     assert r.push(b"v\n1\n9\n3\n") == .GiveUp
-    let s = Reducer.new(Spec.parse(histogram("\"bins\":3"))?) ?? return
+    let s = reducer_of(histogram("\"bins\":3"))?
     assert s.push(b"v\n1\n2\n") == .More && s.push(b"") == .Again && s.push(b"v\n1\n") == .More && s.push(b"") == .GiveUp
     // Names are only read once.
-    let once = Reducer.new(Spec.parse(bars("\"x\":\"v\""))?) ?? return
+    let once = reducer_of(bars("\"x\":\"v\""))?
     assert once.push(b"v\na\nb\n") == .More && once.push(b"") == .Done
 }
 
@@ -239,7 +396,7 @@ test "random files draw the same reduced and whole" (seed: u64, mut random: std.
     let names: Vec<str> = [["a", "b", "c"], ["10", "9", "010"], ["Mar", "Jan", "Feb"], ["x y", "\"z,1\"", " é "], ["2024-01-02", "2024-03-01", "2023-05-05"]][random.pick(5)].to_vec()
     let name = ["v", "year", "n", "share", "change", "temp_C", "id"][random.pick(7)].clone()
     let end = ["\n", "\r\n"][random.pick(2)].clone()
-    let text = "${if random.bool() { "\u{FEFF}" } else { "" }}$name,k,t$end"
+    let text = "${if random.bool() { "\u{FEFF}" } else { "" }}$name,k,t,m,w$end"
     let filled: u64 = 0
     for _ in 0..random.pick(80) + 1 {
         let cell = if random.pick(20) < gaps { ["", "NA", " "][random.pick(3)].clone() } else {
@@ -254,23 +411,29 @@ test "random files draw the same reduced and whole" (seed: u64, mut random: std.
             }
         }
         if !is_missing(std.bytes.of_str(cell.trim())) { filled += 1 }
-        text.push("$cell,${if random.pick(20) < gaps { "" } else { names[random.pick(names.len())].clone() }},${["", "\"a\n\"\"b\"\", c\"", "word"][random.pick(3)]}$end")
+        text.push("$cell,${if random.pick(20) < gaps { "" } else { names[random.pick(names.len())].clone() }},${["", "\"a\n\"\"b\"\", c\"", "word"][random.pick(3)]},${if random.pick(20) < gaps { "" } else { "${random.pick(300)}" }},${if random.pick(20) < gaps { "" } else { "${random.pick(300).to_f64() / 7.0}" }}$end")
         if random.pick(30) == 0 { text.push(end) }
     }
     let at = if random.bool() { "x" } else { "y" }
     let color = ["", ",\"color\":\"k\""][random.pick(2)].clone()
     let position = ["", ",\"position\":\"dodge\"", ",\"position\":\"fill\""][random.pick(3)].clone()
-    let which = random.pick(6)
+    let which = random.pick(8)
     let order = ["", ",\"sort\":\"ascending\"", ",\"sort\":\"descending\""][random.pick(3)].clone()
     let spec = match which {
         0 => histogram("\"bins\":${random.pick(30) + 1}$position", "\"$at\":\"$name\"$color")
         1 => histogram("\"bin_width\":${["1", "0.5", "10"][random.pick(3)]}$position", "\"$at\":\"$name\"$color")
-        5 => trend("\"x\":\"$name\",\"y\":\"n\"$color")
+        5 => trend("\"x\":\"$name\",\"y\":\"m\"$color")
+        6 | 7 => {
+            let (geom, hue) = (["tile", "hexbin"][random.pick(2)].clone(), random.pick(3))
+            let aes = if at == "x" { "\"x\":\"$name\",\"y\":\"m\"" } else { "\"x\":\"k\",\"y\":\"$name\"" }
+            let more = "${if hue > 0 { ",\"stat\":\"${["sum", "mean"][hue - 1]}\"" } else { "" }}${["", ",\"bins\":${random.pick(9) + 1}"][random.pick(2)]}"
+            tiles(geom, if hue > 0 { "$aes,\"color\":\"w\"" } else { aes }, more)
+        }
         3 | 4 => one_each(["bar", "point", "line", "dash"][random.pick(4)].clone(), ["sum", "mean"][random.pick(2)].clone(), if at == "x" { "\"x\":\"k\",\"y\":\"$name\"$color" } else { "\"x\":\"$name\",\"y\":\"k\"$color" })
         _ => bars("\"$at\":\"${if random.bool() { "k" } else { name.clone() }}\"$color", position)
     }
     spec = "${spec[0..spec.len() - 1]},\"scales\":{\"${if which > 2 { if at == "x" { "x" } else { "y" } } else { at.clone() }}\":{\"reverse\":${random.bool()}$order}}}"
-    let done = is_reduced(spec, std.bytes.of_str(text), random.pick(90) + 1)?
+    let done = is_reduced(spec, std.bytes.of_str(text), random.pick(90) + 1, [MOST_WRITTEN, 3][random.pick(2)])?
     // Only bins without a number are left to the usual way. For sums that depends on more.
     assert which > 2 || done == (filled > 0 || which == 2)
 }

@@ -50,14 +50,16 @@ priv fn cut_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Pro
     }
     let rows: Vec<u64> = []
     for j in 0..b.layers.len() { if b.layers[j].tile { rows.append_copy(usable[j].drawn) } }
+    let count: u64 = 0
+    for r in rows { count += b.times_of(r) }
     if u.special is .Some(.Hexbin) {
-        let n: u64 = if spec.layers[i].bins is .Some(k) { k } else { tile_bins(rows.len()) }
+        let n: u64 = if spec.layers[i].bins is .Some(k) { k } else { tile_bins(count) }
         let (x, y) = hex_grid(b.columns[u.x ?? 0], b.columns[u.y ?? 0], b.x.kind, b.y.kind, rows, n)?
         b.cut_x = .Some(x)
         b.cut_y = .Some(y)
     } else {
-        if !(b.x.holds is .Names) { b.cut_x = .Some(cut_axis(b.columns[u.x ?? 0], b.x.kind, rows, spec.layers[i], i, "x")?) }
-        if !(b.y.holds is .Names) { b.cut_y = .Some(cut_axis(b.columns[u.y ?? 0], b.y.kind, rows, spec.layers[i], i, "y")?) }
+        if !(b.x.holds is .Names) { b.cut_x = .Some(cut_axis(b.columns[u.x ?? 0], b.x.kind, rows, count, spec.layers[i], i, "x")?) }
+        if !(b.y.holds is .Names) { b.cut_y = .Some(cut_axis(b.columns[u.y ?? 0], b.y.kind, rows, count, spec.layers[i], i, "y")?) }
     }
     if u.special is .Some(.Contour) {
         for cut in [b.cut_x.clone(), b.cut_y.clone()] {
@@ -81,7 +83,8 @@ priv fn Bound.stepped(mut b: Bound, c: u64, cut: Cut, rows: Vec<u64>) -> u64 {
     b.columns.len() - 1
 }
 
-priv fn cut_axis(c: Column, kind: ScaleKind, rows: Vec<u64>, layer: Layer, i: u64, channel: str) -> Cut fails { Problems } {
+/// `count` is how many rows of the file `rows` stand for. See [[Reducer]].
+priv fn cut_axis(c: Column, kind: ScaleKind, rows: Vec<u64>, count: u64, layer: Layer, i: u64, channel: str) -> Cut fails { Problems } {
     let positions: Vec<f64> = [kind.even(c.values[r]) for r in rows]
     let steps = positions.clone()
     std.slice.sort_f64(mut steps)
@@ -99,7 +102,7 @@ priv fn cut_axis(c: Column, kind: ScaleKind, rows: Vec<u64>, layer: Layer, i: u6
         }
     }
     let whole = c.meaning.is_whole() || (for x in steps { if x != x.floor() { break false } } else { true })
-    let most: u64 = if layer.bins is .Some(n) { n } else { tile_bins(rows.len()) }
+    let most: u64 = if layer.bins is .Some(n) { n } else { tile_bins(count) }
     let bins = round_bins(lo, hi, most, whole, c, kind, "layers[$i].bins")?
     let slot = Vec.filled<u64>(c.values.len(), 0)
     for k in 0..rows.len() { slot[rows[k]] = bin_at(bins, positions[k]) }
@@ -158,31 +161,46 @@ priv fn Cut.ends(c: Cut, x: f64) -> (f64, f64) {
     (c.lo[from], c.hi[from])
 }
 
-/// Pointy-top hexagons on two staggered rectangular lattices. In half-column
+/// Pointy-top hexagons on two staggered rectangular lattices, from `a` and `b` on. In half-column
 /// units a row is sqrt(3) away, so distance squared is dx² + 3 dy².
+@derive(Copy)
+struct Hexagons { a: f64, b: f64, dx: f64, dy: f64, nx: u64, ny: u64 }
+
+/// `bins` hexagons along each axis, between ends that are already even.
+priv fn hexagons_of(x: (f64, f64), y: (f64, f64), bins: u64) -> Hexagons {
+    let (nx, ny) = (2 * bins, bins)
+    Hexagons { a: x.0, b: y.0, dx: (x.1 - x.0) / nx.to_f64(), dy: (y.1 - y.0) / ny.to_f64(), nx, ny }
+}
+
+/// The column and row of the hexagon whose middle is closest.
+fn Hexagons.at(h: Hexagons, x: f64, y: f64) -> (u64, u64) {
+    let px = (x - h.a) / h.dx
+    let py = (y - h.b) / h.dy
+    let best = std.f64.INFINITY
+    let out: (u64, u64) = (0, 0)
+    for offset in [0.0f64, 1.0] {
+        let i = (((px - offset) / 2.0).round().max(0.0) * 2.0 + offset).min(h.nx.to_f64() - offset)
+        let j = ((py - offset) / 2.0).round().max(0.0) * 2.0 + offset
+        if j > h.ny.to_f64() { continue }
+        let d = (px - i) * (px - i) + 3.0 * (py - j) * (py - j)
+        if d < best { best = d; out = (i.to_u64(), j.to_u64()) }
+    }
+    out
+}
+
 priv fn hex_grid(x: Column, y: Column, kx: ScaleKind, ky: ScaleKind, rows: [u64], bins: u64) -> (Cut, Cut) fails { Problems } {
     let (a, z) = x.extent(rows)
     let (b, h) = y.extent(rows)
     if kx.is_same_place(a, z) || ky.is_same_place(b, h) {
         fail one(Problem { code: "wrong_scale", at: "layers", message: "hexbin requires variation on both axes" })
     }
-    let nx = 2 * bins
-    let ny = bins
-    let dx = (kx.even(z) - kx.even(a)) / nx.to_f64()
-    let dy = (ky.even(h) - ky.even(b)) / ny.to_f64()
-    let xs = hex_steps(kx, kx.even(a), dx, nx, 1.0, x.values.len())
-    let ys = hex_steps(ky, ky.even(b), dy, ny, 2.0 / 3.0, y.values.len())
+    let grid = hexagons_of((kx.even(a), kx.even(z)), (ky.even(b), ky.even(h)), bins)
+    let xs = hex_steps(kx, grid.a, grid.dx, grid.nx, 1.0, x.values.len())
+    let ys = hex_steps(ky, grid.b, grid.dy, grid.ny, 2.0 / 3.0, y.values.len())
     for r in rows {
-        let px = (kx.even(x.values[r]) - kx.even(a)) / dx
-        let py = (ky.even(y.values[r]) - ky.even(b)) / dy
-        let best = std.f64.INFINITY
-        for offset in [0.0f64, 1.0] {
-            let i = (((px - offset) / 2.0).round().max(0.0) * 2.0 + offset).min(nx.to_f64() - offset)
-            let j = ((py - offset) / 2.0).round().max(0.0) * 2.0 + offset
-            if j > ny.to_f64() { continue }
-            let d = (px - i) * (px - i) + 3.0 * (py - j) * (py - j)
-            if d < best { best = d; xs.slot[r] = i.to_u64(); ys.slot[r] = j.to_u64() }
-        }
+        let (i, j) = grid.at(kx.even(x.values[r]), ky.even(y.values[r]))
+        xs.slot[r] = i
+        ys.slot[r] = j
     }
     (xs, ys)
 }

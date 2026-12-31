@@ -286,7 +286,9 @@ class Contract(unittest.TestCase):
         for flags in (["--x", "value", "--geom", "histogram"], ["--x", "value", "--geom", "histogram", "--bins", "9", "--color", "kind"],
                       ["--y", "kind", "--geom", "bar"], ["--x", "kind", "--y", "value", "--geom", "bar", "--stat", "sum"],
                       ["--x", "value", "--y", "kind", "--geom", "point", "--stat", "mean"],
-                      ["--x", "value", "--y", "other", "--color", "kind", "--geom", "trend"]):
+                      ["--x", "value", "--y", "other", "--color", "kind", "--geom", "trend"],
+                      ["--x", "value", "--y", "other", "--geom", "tile"], ["--x", "kind", "--y", "other", "--color", "value", "--geom", "tile", "--stat", "mean"],
+                      ["--x", "value", "--y", "other", "--geom", "hexbin"]):
             reports, pictures, memory = [], [], []
             for file in ("large.csv", "-", "fifo.csv"):
                 feeder = subprocess.Popen(["cp", "large.csv", "fifo.csv"], cwd=self.cwd) if file == "fifo.csv" else None
