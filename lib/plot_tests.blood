@@ -716,3 +716,17 @@ test "changes on a log color scale go from their lowest to their highest" {
     let p = shaded(",\"color\":\"w\"", "\"type\":\"log\"", ",\"fields\":{\"w\":{\"type\":\"delta\"}}")?
     assert std.json.encode(p.report).contains("\"domain\":[5.0,300.0]")
 }
+
+/// The title of the y axis.
+priv fn y_title(aes: str, layer: str) -> str fails { Problems } {
+    let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"k\",$aes},\"layers\":[{$layer}]}", "k,Águila,Øvre,GDP,o\na,1,2,3,4\nb,2,3,4,5\n")?
+    p.resolved.labels.y ?? ""
+}
+
+test "a title that goes on after a word can start with any letter" {
+    let mean = r#""geom":"bar","stat":"mean""#
+    assert y_title(r#""y":"Águila""#, mean)? == "Mean águila"
+    assert y_title(r#""y":"GDP""#, mean)? == "Mean GDP"
+    assert y_title(r#""y":"o""#, mean)? == "Mean o"
+    assert y_title(r#""low":"Águila","high":"Øvre""#, r#""geom":"range""#)? == "Águila to øvre"
+}

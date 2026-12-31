@@ -512,17 +512,22 @@ priv fn axis_title(spec: Spec, b: Bound, is_x: bool) -> str {
 /// `Start to end` from `Start` and `End`.
 priv fn joined_title(low: str, high: str) -> str {
     if low == high { return low.clone() }
-    let bytes: [u8] = high
-    let acronym = bytes.len() > 1 && std.text.is_ascii_upper(bytes[1])
-    "$low to ${if acronym { high.clone() } else { "${std.text.ascii_lower_str(high[0..1].clone())}${high[1..high.len()].clone()}" }}"
+    "$low to ${lower_start(high)}"
+}
+
+/// A title after another word: `Body mass (g)` is `body mass (g)`, and `GDP` stays `GDP`.
+priv fn lower_start(title: str) -> str {
+    let bytes: [u8] = title
+    if bytes.len() > 1 && std.text.is_ascii_upper(bytes[1]) { return title.clone() }
+    let out = ""
+    for c in title.chars() { std.text.push_char(mut out, if out == "" { std.text.lower_char(c) } else { c }) }
+    out
 }
 
 /// `Mean body mass (g)` from `Body mass (g)`.
 priv fn worked_title(stat: Stat, title: str) -> str {
     let word = match stat { .Sum => "Total", .Mean => "Mean", .Median => "Median", _ => return title.clone() }
-    let bytes: [u8] = title
-    let acronym = bytes.len() > 1 && std.text.is_ascii_upper(bytes[1])
-    if acronym { "$word $title" } else { "$word ${std.text.ascii_lower_str(title[0..1].clone())}${title[1..title.len()].clone()}" }
+    "$word ${lower_start(title)}"
 }
 
 priv fn titled(c: Column) -> str { title_for(c.name, c.unit) }

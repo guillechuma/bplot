@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # The code has to be there exactly once.
 BUGS = [
     # Nothing silent
+    ("a title keeps its capital after another word", "lib/plot.blood", "plot", "if out == \"\" { std.text.lower_char(c) } else { c }", "c"),
     ("dropped rows aren't counted", "lib/plot.blood", "plot", "        out[at].count += b.times_of(row)\n", ""),
     ("dropped rows give no warning", "lib/plot.blood", "plot", "    if rows.dropped.len() > 0 {\n        let why", "    if false {\n        let why"),
     ("unknown keys are ignored", "lib/spec.blood", "plot", "        if !known.contains(key) {\n            r.problems.push(Problem { code: \"unknown_key\"", "        if false {\n            r.problems.push(Problem { code: \"unknown_key\""),
