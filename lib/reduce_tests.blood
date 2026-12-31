@@ -715,6 +715,14 @@ test "a time is written so that it is read as the same one" {
     assert exact_time(0.1 / 3.0) == "" && exact_time(std.f64.NAN) == ""
 }
 
+test "a name with a control character next to it is another name" {
+    let data = std.bytes.of_str("k,v,s\n\u{1}a,1,p\na,2,p\nb,3,q\n\u{1}a,4,q\n")
+    for spec in [bars("\"x\":\"k\""), one_each("bar", "mean", "\"x\":\"k\",\"y\":\"v\""), paneled(bars("\"x\":\"s\""), "\"wrap\":\"k\""), tiles("tile", "\"x\":\"k\",\"y\":\"s\"")] { assert !is_reduced(spec, data, 9)? }
+    assert !is_reduced(bars("\"x\":\"k\""), std.bytes.of_str("\u{1}k,v\na,1\nb,2\n"), 9)?
+    // Spaces and tabs are cut in both.
+    assert is_reduced(bars("\"x\":\"k\""), std.bytes.of_str(" k\t,v\na ,1\n\ta,2\nb,1\n"), 9)?
+}
+
 test "names are sorted by the rows that a log axis draws" {
     // `a` has the lower mean, but only with its zeros.
     let data = std.bytes.of_str("k,v,c\na,0,p\na,0,q\na,9,p\nb,5,p\nb,6,q\nc,-7,q\nc,8,p\n")

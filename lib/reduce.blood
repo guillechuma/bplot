@@ -599,11 +599,14 @@ priv fn cell_kind(cell: [u8]) -> Option<CellKind> {
     if quantity(std.text.from_utf8_lossy(cell), false) is .Some(_) { .None } else { .Some(.Name) }
 }
 
+/// Whether [[Table.raw]] cuts this byte from the ends of a cell, but a name keeps it.
+priv fn is_control(b: u8) -> bool { b < ' ' && !(b == '\t' || b == '\n' || b == '\r' || b == 12) }
+
 /// A cell without outer spaces, as [[Table.raw]] has it. Nothing for one with doubled quotes.
 priv fn plain_cell(data: [u8], span: csv.FieldSpan) -> Option<[u8]> {
     if span.quoting is .Escaped { return .None }
     let (from, to) = (span.start, span.end)
-    while from < to && data[from] <= ' ' { from += 1 }
-    while to > from && data[to - 1] <= ' ' { to -= 1 }
+    while from < to && data[from] <= ' ' { if is_control(data[from]) { return .None }; from += 1 }
+    while to > from && data[to - 1] <= ' ' { if is_control(data[to - 1]) { return .None }; to -= 1 }
     .Some(data[from..to])
 }

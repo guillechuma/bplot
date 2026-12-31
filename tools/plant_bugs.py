@@ -110,6 +110,7 @@ BUGS = [
     ("a time that can't be written counts as missing in tiles", "lib/reduce_tiles.blood", "reduce", 't.x.text(s.x) == ""', "false"),
     ("tiles with many times on y are always read whole", "lib/reduce_tiles.blood", "reduce", "|| (c == t.y.at && t.y.is_times())", ""),
     ("years of days by a name are read twice", "lib/reduce_tiles.blood", "reduce", "if l.is_times() { MORE_TIMES } else { 1 }", "1"),
+    ("a control character is cut from a name", "lib/reduce.blood", "reduce", "b < ' ' && !(b", "false && !(b"),
     ("one mark in two panels keeps small multiples from being reduced", "lib/reduce.blood", "reduce", "split_of(b, u, row) * b.grid.count + b.grid.of(row)", "split_of(b, u, row)"),
     ("numbers that are drawn split a reduced plot", "lib/reduce.blood", "reduce", "if c.at == at { break true }", ""),
     ("log colors keep tiles from being reduced", "lib/reduce.blood", "reduce", "; own.scales.color = plain_colors()", ""),
