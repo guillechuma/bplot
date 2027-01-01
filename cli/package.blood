@@ -1,6 +1,6 @@
 Package {
     name: "bplot_cli"
-    version: "0.5.0"
+    version: "0.5.1"
     entry: "bplot_cli.main"
     deps: [Dep { name: "bplot", source: .Path { path: "../lib" }, caps: [] }, Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }]
 }

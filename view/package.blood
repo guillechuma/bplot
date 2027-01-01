@@ -2,7 +2,7 @@
 /// libraries and still draws on machines without a screen.
 Package {
     name: "bplot_view"
-    version: "0.5.0"
+    version: "0.5.1"
     entry: "bplot_view.main"
     deps: [
         Dep { name: "bplot", source: .Path { path: "../lib" }, caps: [] }

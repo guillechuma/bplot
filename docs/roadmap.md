@@ -3,7 +3,8 @@
 | Version | Focus | Status |
 | --- | --- | --- |
 | 0.4.1 | Correct units, medians and paired tests, `corr` in SQL | Released |
-| 0.5.0 | Files larger than memory, then scientific figures | Finished |
+| 0.5.0 | Files larger than memory, then scientific figures | Released |
+| 0.5.1 | Fixes for names beside curves, and for memory on log axes | Finished |
 
 The [principles](../.claude/skills/design-principles/SKILL.md) and [goals](../.claude/skills/project-goals/SKILL.md)
 decide what is in it. The [guide](README.md) describes what works today.
