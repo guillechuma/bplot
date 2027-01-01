@@ -28,6 +28,10 @@
 | Studies with their intervals (a forest plot) | the same with `y` for the names, then `point` with `aes.x`, and a `rule` at no effect |
 | The same around a line, as a shaded area | `range` before `line` |
 | The area under a line | the same, with `low` from a column of zeros: `SELECT day, total, 0 AS zero FROM data` |
+| Errors of both x and y | two `range` layers and a `point`, each with its own `aes`. See the recipe `both-errors` |
+| A line from zero to each value (stems, lollipops) | `range` from a column of zeros, then `point`. See the recipe `stems` |
+| Changes against p-values (a volcano plot) | `point` with the p-values on a log `y` with `"reverse": true`. See the recipe `volcano` |
+| Whether two methods agree (a Bland–Altman plot) | their difference against their mean, with the limits as a `range`. See the recipe `agreement` |
 | A period or a stretch of an axis | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
 | A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}`, or a date such as `"x": "2025-09-15"`. `"dashed": true` works too |
 | Groups of points that stay apart in gray print, or for color-blind readers | `point` with the same column as `color` and `shape`. There are 6 shapes |

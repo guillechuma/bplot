@@ -20,12 +20,17 @@ priv enum FormatKind {
     Percent
     /// 12500 as `12.5K`.
     Short
+    /// 12500 as `1.25×10⁴`.
+    Power
 }
 
 priv const SHORT_UNITS: [(f64, str); 4] = [(1.0e12, "T"), (1.0e9, "B"), (1.0e6, "M"), (1.0e3, "K")]
 
-/// Reads words around one `{}`, which holds the same as in Python and D3: `+`, `,`, `.2` and then `f`, `%`
-/// or `s`, all optional. None when it's something else.
+/// How far from its place the label of a tick may be, as a share of the way to the next one. Only for rounding noise.
+const TICK_SLACK: f64 = 0.001
+
+/// Reads words around one `{}`, which holds the same as in Python and D3: `+`, `,`, `.2` and then `f`, `%`,
+/// `s` or `e`, all optional. None when it's something else.
 pub fn read_format(text: str) -> Option<Format> {
     let bytes: [u8] = text
     let open = text.find("{") ?? return .None
@@ -44,7 +49,7 @@ pub fn read_format(text: str) -> Option<Format> {
         if digits > 10 { return .None }
         out.decimals = .Some(digits.to_u8())
     }
-    if bytes[i] == 'f' { i += 1 } else if bytes[i] == '%' { out.kind = .Percent; i += 1 } else if bytes[i] == 's' { out.kind = .Short; i += 1 }
+    if bytes[i] == 'f' { i += 1 } else if bytes[i] == '%' { out.kind = .Percent; i += 1 } else if bytes[i] == 's' { out.kind = .Short; i += 1 } else if bytes[i] == 'e' { out.kind = .Power; i += 1 }
     if i == close { .Some(out) } else { .None }
 }
 
@@ -56,42 +61,132 @@ priv fn format_problem(text: str, at: str) -> Option<Problem> {
     let start: u64 = 0
     while start < bytes.len() && !(bytes[start] is '+' | ',' | '.') { start += 1 }
     let braced = "${text[0..start]}{${text[start..text.len()]}}"
+    // Python also writes `E`. The words around the number keep their case: a `Mg` is no `mg`.
+    let (open, close) = (text.find("{") ?? 0, text.find("}") ?? 0)
+    let small = if open < close { "${text[0..open]}${std.text.ascii_lower_str(text[open..close].clone())}${text[close..text.len()]}" } else { "" }
     .Some(Problem {
         code: "bad_format", at: at.clone()
-        message: "`$text` isn't a format. The number goes in braces, with what it needs: `,` for commas, `.2f` for two decimals, `.0%` for 0.15 as 15%, `s` for 1.5M, and `+` for plus signs"
-        suggest: if start < text.len() && read_format(braced) is .Some(_) { braced } else { "€{,.0f}" }
+        message: "`$text` isn't a format. The number goes in braces, with what it needs: `,` for commas, `.2f` for two decimals, `.0%` for 0.15 as 15%, `s` for 1.5M, `.1e` for 1.5×10⁶, and `+` for plus signs"
+        suggest: if read_format(small) is .Some(_) { small } else if start < text.len() && read_format(braced) is .Some(_) { braced } else { "€{,.0f}" }
     })
 }
 
-/// Writes numbers that are read together. `exact` is for ticks, which are round, so all their digits
-/// matter. NaN becomes no words at all.
-pub fn Format.texts(f: Format, xs: Vec<f64>, exact: bool) -> Vec<str> {
-    let shares: f64 = if f.kind is .Percent { 100.0 } else { 1.0 }
+/// Writes numbers that are read together. NaN becomes no words at all.
+pub fn Format.texts(f: Format, xs: Vec<f64>) -> Vec<str> {
     let decimals: u8 = f.decimals ?? 0
     if f.decimals is .None && !(f.kind is .Short) {
-        for x in xs { if !x.is_nan() { decimals = std.num.max(decimals, needed(x * shares, exact)) } }
+        for x in xs { if !x.is_nan() { decimals = std.num.max(decimals, needed(f.part(x).0)) } }
     }
-    let out: Vec<str> = []
-    for x in xs {
-        if x.is_nan() { out.push(""); continue }
-        let (part, letter): (f64, str) = (x.abs() * shares, "")
-        if f.kind is .Short {
-            // 999,950 is closer to 1M than to 999.9K.
-            for (unit, name) in SHORT_UNITS { if x.abs() >= 0.9995 * unit { part = x.abs() / unit; letter = name.clone(); break } }
-        }
-        let digits = std.text.fmt_f64_fixed(part, (if f.kind is .Short { f.decimals ?? needed(part, exact) } else { decimals }).to_u64())
-        let zero = (std.num.parse_f64(digits) ?? 0.0) == 0.0
-        let sign = if zero { "" } else if x < 0.0 { "−" } else if f.plus { "+" } else { "" }
-        let number = "${if f.commas { with_commas(digits) } else { digits }}$letter${if f.kind is .Percent { "%" } else { "" }}"
-        // `−€20`, but `CHF −20`.
-        out.push(if has_letters(f.before) { "${f.before}$sign$number${f.after}" } else { "$sign${f.before}$number${f.after}" })
+    [if x.is_nan() { "" } else { f.text(x, if f.kind is .Short { f.decimals ?? needed(f.part(x).0) } else { decimals }, false) } for x in xs]
+}
+
+/// Writes one number. `bare` leaves out the `1×` before a power of ten.
+priv fn Format.text(f: Format, x: f64, decimals: u8, bare: bool) -> str {
+    let (part, unit) = f.part(x)
+    let digits = std.text.fmt_f64_fixed(part, decimals.to_u64())
+    let zero = (std.num.parse_f64(digits) ?? 0.0) == 0.0
+    if f.commas { digits = with_commas(digits) }
+    for (size, letter) in SHORT_UNITS { if size == unit { digits.push(letter) } }
+    if f.kind is .Percent { digits.push("%") }
+    if f.kind is .Power {
+        let (most, power) = in_powers(x.abs(), decimals)
+        zero = x == 0.0
+        digits = if zero { "0" } else if bare { power_label(power) } else { "$most×${power_label(power)}" }
+    }
+    let sign = if zero { "" } else if x < 0.0 { "−" } else if f.plus { "+" } else { "" }
+    // `−€20`, but `CHF −20`.
+    if has_letters(f.before) { "${f.before}$sign$digits${f.after}" } else { "$sign${f.before}$digits${f.after}" }
+}
+
+/// The number that is written for `x`, without its sign, and what it is multiplied by: 12.5 and 1,000 for `12.5K`.
+priv fn Format.part(f: Format, x: f64) -> (f64, f64) {
+    let size = x.abs()
+    if f.kind is .Percent { return (size * 100.0, 0.01) }
+    if f.kind is .Short {
+        // 999,950 is closer to 1M than to 999.9K.
+        for (unit, _) in SHORT_UNITS { if size >= 0.9995 * unit { return (size / unit, unit) } }
+    }
+    if f.kind is .Power && size > 0.0 { return (std.num.parse_f64(in_powers(size, 15).0) ?? size, 1.0) }
+    (size, 1.0)
+}
+
+/// The digits in front of a power of ten, and the power: `1.25` and 4 for 12,500. 9.996 is `1.00` and 1 with two
+/// decimals.
+priv fn in_powers(size: f64, decimals: u8) -> (str, i64) {
+    let text = std.text.fmt_f64_sci(size, decimals.to_u64())
+    let e = text.find("e") ?? return (text, 0)
+    let power = std.num.parse_u64(text[e + 2..text.len()]) ?? 0
+    (text[0..e].clone(), if text[e + 1..e + 2] == "-" { -power.to_i64() } else { power.to_i64() })
+}
+
+/// How far what is written for `x` is from it.
+priv fn Format.error(f: Format, x: f64, decimals: u8) -> f64 {
+    if f.kind is .Power { return ((std.num.parse_f64(std.text.fmt_f64_sci(x, decimals.to_u64())) ?? x) - x).abs() }
+    let (part, unit) = f.part(x)
+    ((std.num.parse_f64(std.text.fmt_f64_fixed(part, decimals.to_u64())) ?? part) - part).abs() * unit
+}
+
+/// How far the label of each tick may be from its place: a `share` of the way to the next tick, and of its number.
+priv fn slack(xs: Vec<f64>, share: f64) -> Vec<f64> {
+    // Nothing else shows that the label of a single tick is wrong.
+    let own = if share == TICK_SLACK { 1.0e-6 } else { share }
+    let out = [own * x.abs() for x in xs]
+    for i in 1..xs.len() {
+        let gap = share * (xs[i] - xs[i - 1]).abs()
+        out[i] = out[i].min(gap)
+        out[i - 1] = out[i - 1].min(gap)
     }
     out
 }
 
-/// The decimals that `x` needs: all of a tick's, and three digits in all of a value.
-priv fn needed(x: f64, exact: bool) -> u8 {
-    if exact { return std.num.min(step_decimals(x), 10) }
+/// The labels of ticks in order, when each says its own number. Without decimals in the format, they get the same few
+/// that the longest one needs, `most` at the most.
+fn Format.tick_texts(f: Format, xs: Vec<f64>, share: f64, most: u8) -> Option<Vec<str>> {
+    let free = slack(xs, share)
+    let own = [f.decimals ?? 0 for _ in xs]
+    for i in 0..xs.len() {
+        while f.error(xs[i], own[i]) > free[i] {
+            if f.decimals is .Some(_) || own[i] >= most { return .None }
+            own[i] += 1
+        }
+    }
+    let all: u8 = 0
+    for d in own { all = std.num.max(all, d) }
+    // `10³` instead of `1×10³` where every tick is a power of ten.
+    let bare = f.decimals is .None && all == 0 && !(for x in xs { if x != 0.0 && in_powers(x.abs(), 0).0 != "1" { break true } } else { false })
+    .Some([f.text(xs[i], if f.kind is .Short { own[i] } else { all }, bare) for i in 0..xs.len()])
+}
+
+/// Labels with the digits that ticks need, whatever the format says, or none when it takes too many.
+fn Format.longer_texts(f: Format, xs: Vec<f64>, share: f64, each: bool) -> Option<Vec<str>> {
+    let free = Format { decimals: .None, ..f.clone() }
+    if each {
+        // Places on a log axis differ too much in size for the same decimals.
+        let alone: Vec<str> = []
+        for x in xs { alone.push((free.tick_texts([x], share, 4) ?? break)[0].clone()) }
+        if alone.len() == xs.len() && !(f.kind is .Power) { return .Some(alone) }
+    } else if free.tick_texts(xs, share, if f.kind is .Short { 3 } else { 6 }) is .Some(found) { return .Some(found) }
+    if f.kind is .Percent { return (Format { kind: .Power, after: "%${f.after}", ..free }).tick_texts([100.0 * x for x in xs], share, 10) }
+    if f.kind is .Short && !each {
+        if (Format { kind: .Plain, commas: true, ..free.clone() }).tick_texts(xs, share, 6) is .Some(found) { return .Some(found) }
+    }
+    (Format { kind: .Power, ..free }).tick_texts(xs, share, 10)
+}
+
+/// The ticks that the format doesn't round, if they are evenly spaced.
+fn Format.true_ticks(f: Format, ticks: Vec<Tick>) -> Vec<Tick> {
+    let decimals = f.decimals ?? return []
+    let free = slack([t.value for t in ticks], TICK_SLACK)
+    let kept = [ticks[i].clone() for i in 0..ticks.len() if f.error(ticks[i].value, decimals) <= free[i]]
+    for i in 2..kept.len() {
+        let (a, b) = (kept[i - 1].value - kept[i - 2].value, kept[i].value - kept[i - 1].value)
+        if (a - b).abs() > 0.001 * a { return [] }
+    }
+    kept
+}
+
+/// The decimals that a value needs for three digits in all.
+priv fn needed(x: f64) -> u8 {
     if x == x.floor() || x.abs() >= 1000.0 { return 0 }
     let digits = (2.0 - x.abs().log10().floor()).max(1.0).min(10.0)
     step_decimals(std.num.parse_f64(std.text.fmt_f64_fixed(x, digits.to_u64())) ?? x)

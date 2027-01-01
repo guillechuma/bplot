@@ -41,7 +41,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
             .Range => {
                 let m = art.marks[i].clone()
                 let first = shapes.len()
-                cut = if m.curves.len() > 0 { draw_curves(art.palette, m, f, layer, constant, mut shapes) } else { draw_ranges(spec, art.palette, m, f, layer, b.layers[i].flat, constant, mut shapes) }
+                cut = if m.curves.len() > 0 { draw_curves(art.palette, m, f, layer, constant, mut shapes) } else { draw_ranges(spec, art.palette, m, f, layer, b.layers[i].flat, ends_at_points(spec, b, i), constant, mut shapes) }
                 // Beyond this many, no word finds a free place anyway.
                 if m.len() <= 500 {
                     for s in shapes[first..shapes.len()] { if s is .Line { x1, y1, x2, y2, .. } { bars.push(Panel { x: x1.min(x2), y: y1.min(y2), w: (x2 - x1).abs(), h: (y2 - y1).abs() }) } }

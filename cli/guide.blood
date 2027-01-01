@@ -201,6 +201,10 @@ priv const CHARTS: str = """
 | Studies with their intervals (a forest plot) | the same with `y` for the names, then `point` with `aes.x`, and a `rule` at no effect |
 | The same around a line, as a shaded area | `range` before `line` |
 | The area under a line | the same, with `low` from a column of zeros: `SELECT day, total, 0 AS zero FROM data` |
+| Errors of both x and y | two `range` layers and a `point`, each with its own `aes`. See the recipe `both-errors` |
+| A line from zero to each value (stems, lollipops) | `range` from a column of zeros, then `point`. See the recipe `stems` |
+| Changes against p-values (a volcano plot) | `point` with the p-values on a log `y` with `"reverse": true`. See the recipe `volcano` |
+| Whether two methods agree (a Bland–Altman plot) | their difference against their mean, with the limits as a `range`. See the recipe `agreement` |
 | A period or a stretch of an axis | `band` with `"set": {"x": ["2024-03-01", "2024-03-08"], "label": "Sale"}` |
 | A target, a limit or an event | `rule` with `"set": {"y": 100, "label": "Target"}`, or a date such as `"x": "2025-09-15"`. `"dashed": true` works too |
 | Groups of points that stay apart in gray print, or for color-blind readers | `point` with the same column as `color` and `shape`. There are 6 shapes |
@@ -302,7 +306,9 @@ priv const STYLE: str = """
 - **Units** use `unit` for input and `display_unit` for conversion. See `bplot guide units`.
 - **Number formats:** `{"euros": {"format": "€{,.0f}"}}` writes `€20,000` on axes, marks and legends. The number goes in
   the braces, as in Python: `{,}` adds commas, `{.2f}` keeps two decimals, `{.0%}` shows 0.15 as 15%, `{.1s}` shows
-  1500000 as 1.5M, and `{+.1f}` adds plus signs. Without one, numbers get the decimals they need.
+  1500000 as 1.5M, `{.1e}` as 1.5×10⁶, and `{+.1f}` adds plus signs. Without one, numbers get the decimals they need.
+  On an axis, `{e}` writes 10⁻³, 10⁻² and so on if all ticks are powers of ten. If the format would round
+  the ticks, an axis has fewer of them, or writes more digits.
 - **Print:** `"size": "85mm"` is a width on paper with a height that fits, and `["85mm", "60mm"]` sets both. `cm` and
   `in` work too. Axis text is then 7 points and titles are larger, so don't shrink the figure afterwards. The figure fills
   the page, so for a page with margins, subtract them. Write it as `.pdf`, or as `.png` with 300 pixels per inch.
@@ -469,7 +475,7 @@ Don't type numbers from the data into a title, subtitle or caption. Give each a 
 
 - The tables are the same as for `query`. `plotted` has the rows that `query` returns, so it needs a `query`.
 - One column is `{rows}`. With several, name them: `{best.product}`.
-- After a colon comes a number format, as in Python: `{x:,.0f}`, `{x:.1f}`, `{x:+.1f}`, `{x:.0%}` for 0.15 as 15%.
+- After a colon comes a number format, as in Python: `{x:,.0f}`, `{x:.1f}`, `{x:+.1f}`, `{x:.0%}` for 0.15 as 15%, `{x:.1e}` for 1.5×10⁶.
   Without one, whole numbers have no commas and others get about three digits. Text stays as it is.
 - The report has the finished `labels`, and the `facts` before rounding. Read both.
 - In a spec with `facts`, write `{{` and `}}` for braces.
@@ -518,7 +524,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 46] = [
+pub const RECIPES: [Recipe; 50] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -682,6 +688,70 @@ pub const RECIPES: [Recipe; 46] = [
   "aes": {"x": "species", "y": "body_mass_g"},
   "layers": [{"geom": "box"}, {"geom": "bracket"}],
   "labels": {"title": "Gentoos are heavier than both other species", "caption": "Welch's t-test, corrected for 3 comparisons with Holm's method."}
+}"## }
+    Recipe { name: "both-errors", about: "Error bars in both directions: each layer has its own columns, and a range with only `y` goes along x", spec: r##"{
+  "data": "binding.csv",
+  "query": "SELECT *, concentration_nm - concentration_sd AS low_nm, concentration_nm + concentration_sd AS high_nm, bound_percent - bound_sd AS low_bound, bound_percent + bound_sd AS high_bound FROM data",
+  "layers": [
+    {"geom": "range", "aes": {"x": "concentration_nm", "low": "low_bound", "high": "high_bound"}},
+    {"geom": "range", "aes": {"y": "bound_percent", "low": "low_nm", "high": "high_nm"}},
+    {"geom": "point", "aes": {"x": "concentration_nm", "y": "bound_percent"}}
+  ],
+  "labels": {"title": "Binding slows down above 30 nM", "x": "Concentration (nM)", "y": "Bound", "caption": "Bars reach one standard deviation to each side."}
+}"## }
+    Recipe { name: "volcano", about: "A volcano plot: how much each gene changes, and how sure that is. The log axis needs no `-log10` in SQL", spec: r##"{
+  "data": "genes.csv",
+  "query": "SELECT *, CASE WHEN adjusted_p >= 0.05 OR abs(log2_fold_change) < 1 THEN 'Neither' WHEN log2_fold_change > 0 THEN 'Up' ELSE 'Down' END AS change FROM data WHERE adjusted_p IS NOT NULL AND log2_fold_change IS NOT NULL",
+  "facts": {
+    "n": "SELECT sum(change = 'Up') AS up, sum(change = 'Down') AS down FROM plotted",
+    "least": "SELECT min(adjusted_p) FROM plotted"
+  },
+  "aes": {"x": "log2_fold_change", "y": "adjusted_p", "color": "change"},
+  "layers": [
+    {"geom": "rule", "set": {"x": -1, "dashed": true}},
+    {"geom": "rule", "set": {"x": 1, "dashed": true}},
+    {"geom": "rule", "set": {"y": 0.05, "dashed": true}},
+    {"geom": "point", "set": {"size": 6, "opacity": 0.5}}
+  ],
+  "scales": {
+    "y": {"type": "log", "reverse": true},
+    "color": {"values": {"Up": "#d55e00", "Down": "#0072b2", "Neither": "#9ca3af"}}
+  },
+  "labels": {
+    "title": "{n.up} genes go up and {n.down} go down",
+    "subtitle": "The smallest adjusted p is {least:.1e}",
+    "x": "Log2 fold change", "y": "Adjusted p", "color": "",
+    "caption": "Illustrative data · Dashed lines are at p = 0.05 and at half and twice the amount"
+  },
+  "legend": "top"
+}"## }
+    Recipe { name: "agreement", about: "A Bland–Altman plot: whether two methods agree, with the mean difference and its limits of agreement", spec: r##"{
+  "data": "glucose.csv",
+  "query": "WITH d AS (SELECT (lab_mg_dl + meter_mg_dl) / 2.0 AS mean_of_both, meter_mg_dl - lab_mg_dl AS difference FROM data WHERE lab_mg_dl IS NOT NULL AND meter_mg_dl IS NOT NULL), m AS (SELECT avg(difference) AS bias FROM d), s AS (SELECT bias, sqrt(sum((difference - bias) * (difference - bias)) / (count(*) - 1)) AS sd FROM d, m) SELECT mean_of_both, difference, bias, bias - 1.96 * sd AS low, bias + 1.96 * sd AS high FROM d, s",
+  "facts": {"limits": "SELECT bias, low, high FROM plotted LIMIT 1"},
+  "aes": {"x": "mean_of_both", "y": "difference"},
+  "layers": [
+    {"geom": "range", "aes": {"low": "low", "high": "high"}},
+    {"geom": "line", "aes": {"y": "bias"}},
+    {"geom": "point", "set": {"color": "ink"}}
+  ],
+  "labels": {
+    "title": "The meter differs from the lab by {limits.bias:+.1f} mg/dL on average",
+    "subtitle": "Most differences are between {limits.low:.1f} and {limits.high:.1f} mg/dL",
+    "x": "Mean of both (mg/dL)", "y": "Meter minus lab (mg/dL)",
+    "caption": "Illustrative data · The band is the mean difference ± 1.96 standard deviations"
+  }
+}"## }
+    Recipe { name: "stems", about: "A stem plot: a line from zero to each value. With names instead of numbers, it is a lollipop chart", spec: r##"{
+  "data": "echo.csv",
+  "query": "SELECT *, 0 AS zero FROM data",
+  "aes": {"x": "sample", "y": "amplitude"},
+  "layers": [
+    {"geom": "rule", "set": {"y": 0}},
+    {"geom": "range", "aes": {"low": "zero", "high": "amplitude"}},
+    {"geom": "point"}
+  ],
+  "labels": {"title": "The echo fades within 20 samples"}
 }"## }
     Recipe { name: "schedule", about: "A schedule or Gantt chart: from a start to an end for each name", spec: r##"{
   "data": "plan.csv",

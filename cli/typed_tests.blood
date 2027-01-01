@@ -144,7 +144,7 @@ test "only large Parquet files are read by groups of rows" {
             let short = whole[0..4].to_vec()
             short.push_bytes(whole[size - 100..size])
             for other in [start, short] {
-                std.sys.Fs.write("d", other.clone())?
+                std.sys.Fs.write("d", other)?
                 assert in_groups("d", "", bplot.Reducers.new([bplot.Reducer.new(spec) ?? fail bplot.Problems { list: [] }]), 1) is .None
             }
         }

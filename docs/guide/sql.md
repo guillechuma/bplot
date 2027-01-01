@@ -46,7 +46,7 @@ Don't type numbers from the data into a title, subtitle or caption. Give each a 
 
 - The tables are the same as for `query`. `plotted` has the rows that `query` returns, so it needs a `query`.
 - One column is `{rows}`. With several, name them: `{best.product}`.
-- After a colon comes a number format, as in Python: `{x:,.0f}`, `{x:.1f}`, `{x:+.1f}`, `{x:.0%}` for 0.15 as 15%.
+- After a colon comes a number format, as in Python: `{x:,.0f}`, `{x:.1f}`, `{x:+.1f}`, `{x:.0%}` for 0.15 as 15%, `{x:.1e}` for 1.5×10⁶.
   Without one, whole numbers have no commas and others get about three digits. Text stays as it is.
 - The report has the finished `labels`, and the `facts` before rounding. Read both.
 - In a spec with `facts`, write `{{` and `}}` for braces.

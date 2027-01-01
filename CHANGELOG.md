@@ -56,6 +56,24 @@ A trend on a log y axis no longer crashes when its 95% band is wider than the nu
 
 A mean, sum, median or range of a column whose name starts with a capital outside A to Z, such as `Águila` or `Økonomi`, stopped the program. Its axis title now says `Mean águila`.
 
+### Scientific notation
+
+A `format` with `e` writes powers of ten: `{.2e}` shows 1500000 as 1.50×10⁶, on axes, marks and legends, and in titles with `facts` as `{x:.2e}`. On an axis where every tick is a power of ten, `{e}` writes 10⁻³, 10⁻² and so on.
+
+### Recipes for science
+
+`bplot guide recipes` has four more charts: `volcano` for a volcano plot, `agreement` for a Bland–Altman plot, `both-errors` for error bars in both directions, and `stems` for a stem plot.
+
+- `aes` can be left out of the plot when its layers have their own.
+- A range that ends at the points of another layer, as in a stem plot, has no short strokes at its ends.
+- The errors of x were drawn on the y axis without a word when the range had both `x` and `y`. That is now an error, `wrong_axis`, which says how to write it. It comes when another layer shows `y`, every `x` is between the ends and most of `y` isn't.
+
+### Ticks that a format would round
+
+With a `format` such as `{.0f}`, an axis with ticks at 0, 2.5, 5, 7.5 and 10 said 0, 3, 5, 8 and 10. Now an axis has fewer ticks when the format would write some as another number: 0, 5 and 10. If fewer than two are left, as from 0.2 to 0.8, the ticks get the digits that they need. So do ticks on a log axis, such as 0.01, 0.1 and 1, and ticks that the spec chooses, unless they are only rounded a little.
+
+Ticks that the spec chooses also get enough decimals without a `format`. Before, 1000.01 and 1000.02 were both written as 1000.
+
 ### Color scales check their numbers
 
 - `"scales": {"color": {"type": "log"}}` with a 0 in the data, or a `domain` from 0, made bplot use all the memory it could get. Negative numbers drew colors that meant nothing. Both are now errors that say which column or `domain` it is.

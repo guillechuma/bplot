@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="'OpenMono Nerd', 'OpenMono', monospace">
+<title>Binding slows down above 30 nM</title>
+<rect width="720" height="480" fill="#ffffff"/>
+<text x="20" y="34.4" font-size="18" font-weight="700" fill="#1f2937">Binding slows down above 30 nM</text>
+<text x="20" y="460" font-size="11" fill="#5b6573">Bars reach one standard deviation to each side.</text>
+<line x1="74.6" y1="342.01" x2="700" y2="342.01" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="346.15" font-size="12" text-anchor="end" fill="#5b6573">20%</text>
+<line x1="74.6" y1="258.85" x2="700" y2="258.85" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="262.99" font-size="12" text-anchor="end" fill="#5b6573">40%</text>
+<line x1="74.6" y1="175.69" x2="700" y2="175.69" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="179.83" font-size="12" text-anchor="end" fill="#5b6573">60%</text>
+<line x1="74.6" y1="92.52" x2="700" y2="92.52" stroke="#e8eaee" stroke-width="1"/>
+<text x="66.6" y="96.66" font-size="12" text-anchor="end" fill="#5b6573">80%</text>
+<line x1="82.89" y1="54" x2="82.89" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="82.89" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">0</text>
+<line x1="175.84" y1="54" x2="175.84" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="175.84" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">10</text>
+<line x1="268.79" y1="54" x2="268.79" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="268.79" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">20</text>
+<line x1="361.74" y1="54" x2="361.74" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="361.74" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">30</text>
+<line x1="454.69" y1="54" x2="454.69" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="454.69" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">40</text>
+<line x1="547.64" y1="54" x2="547.64" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="547.64" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">50</text>
+<line x1="640.59" y1="54" x2="640.59" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="640.59" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">60</text>
+<line x1="74.6" y1="398" x2="700" y2="398" stroke="#9aa3af" stroke-width="1"/>
+<text x="387.3" y="437" font-size="13" text-anchor="middle" fill="#1f2937">Concentration (nM)</text>
+<text x="30.4" y="226" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 226)" fill="#1f2937">Bound</text>
+<line x1="101.48" y1="385.26" x2="101.48" y2="359.48" stroke="#0072b2" stroke-width="2"/>
+<line x1="96.48" y1="385.26" x2="106.48" y2="385.26" stroke="#0072b2" stroke-width="2"/>
+<line x1="96.48" y1="359.48" x2="106.48" y2="359.48" stroke="#0072b2" stroke-width="2"/>
+<line x1="129.37" y1="321.22" x2="129.37" y2="289.62" stroke="#0072b2" stroke-width="2"/>
+<line x1="124.37" y1="321.22" x2="134.37" y2="321.22" stroke="#0072b2" stroke-width="2"/>
+<line x1="124.37" y1="289.62" x2="134.37" y2="289.62" stroke="#0072b2" stroke-width="2"/>
+<line x1="175.84" y1="262.59" x2="175.84" y2="245.96" stroke="#0072b2" stroke-width="2"/>
+<line x1="170.84" y1="262.59" x2="180.84" y2="262.59" stroke="#0072b2" stroke-width="2"/>
+<line x1="170.84" y1="245.96" x2="180.84" y2="245.96" stroke="#0072b2" stroke-width="2"/>
+<line x1="268.79" y1="201.47" x2="268.79" y2="164.04" stroke="#0072b2" stroke-width="2"/>
+<line x1="263.79" y1="201.47" x2="273.79" y2="201.47" stroke="#0072b2" stroke-width="2"/>
+<line x1="263.79" y1="164.04" x2="273.79" y2="164.04" stroke="#0072b2" stroke-width="2"/>
+<line x1="361.74" y1="162.8" x2="361.74" y2="121.21" stroke="#0072b2" stroke-width="2"/>
+<line x1="356.74" y1="162.8" x2="366.74" y2="162.8" stroke="#0072b2" stroke-width="2"/>
+<line x1="356.74" y1="121.21" x2="366.74" y2="121.21" stroke="#0072b2" stroke-width="2"/>
+<line x1="501.16" y1="116.22" x2="501.16" y2="87.95" stroke="#0072b2" stroke-width="2"/>
+<line x1="496.16" y1="116.22" x2="506.16" y2="116.22" stroke="#0072b2" stroke-width="2"/>
+<line x1="496.16" y1="87.95" x2="506.16" y2="87.95" stroke="#0072b2" stroke-width="2"/>
+<line x1="640.59" y1="99.17" x2="640.59" y2="66.74" stroke="#0072b2" stroke-width="2"/>
+<line x1="635.59" y1="99.17" x2="645.59" y2="99.17" stroke="#0072b2" stroke-width="2"/>
+<line x1="635.59" y1="66.74" x2="645.59" y2="66.74" stroke="#0072b2" stroke-width="2"/>
+<line x1="97.76" y1="372.37" x2="105.2" y2="372.37" stroke="#0072b2" stroke-width="2"/>
+<line x1="97.76" y1="367.37" x2="97.76" y2="377.37" stroke="#0072b2" stroke-width="2"/>
+<line x1="105.2" y1="367.37" x2="105.2" y2="377.37" stroke="#0072b2" stroke-width="2"/>
+<line x1="123.79" y1="305.42" x2="134.94" y2="305.42" stroke="#0072b2" stroke-width="2"/>
+<line x1="123.79" y1="300.42" x2="123.79" y2="310.42" stroke="#0072b2" stroke-width="2"/>
+<line x1="134.94" y1="300.42" x2="134.94" y2="310.42" stroke="#0072b2" stroke-width="2"/>
+<line x1="167.47" y1="254.28" x2="184.21" y2="254.28" stroke="#0072b2" stroke-width="2"/>
+<line x1="167.47" y1="249.28" x2="167.47" y2="259.28" stroke="#0072b2" stroke-width="2"/>
+<line x1="184.21" y1="249.28" x2="184.21" y2="259.28" stroke="#0072b2" stroke-width="2"/>
+<line x1="254.85" y1="182.75" x2="282.73" y2="182.75" stroke="#0072b2" stroke-width="2"/>
+<line x1="254.85" y1="177.75" x2="254.85" y2="187.75" stroke="#0072b2" stroke-width="2"/>
+<line x1="282.73" y1="177.75" x2="282.73" y2="187.75" stroke="#0072b2" stroke-width="2"/>
+<line x1="342.22" y1="142" x2="381.26" y2="142" stroke="#0072b2" stroke-width="2"/>
+<line x1="342.22" y1="137" x2="342.22" y2="147" stroke="#0072b2" stroke-width="2"/>
+<line x1="381.26" y1="137" x2="381.26" y2="147" stroke="#0072b2" stroke-width="2"/>
+<line x1="473.28" y1="102.09" x2="529.05" y2="102.09" stroke="#0072b2" stroke-width="2"/>
+<line x1="473.28" y1="97.09" x2="473.28" y2="107.09" stroke="#0072b2" stroke-width="2"/>
+<line x1="529.05" y1="97.09" x2="529.05" y2="107.09" stroke="#0072b2" stroke-width="2"/>
+<line x1="604.34" y1="82.96" x2="676.84" y2="82.96" stroke="#0072b2" stroke-width="2"/>
+<line x1="604.34" y1="77.96" x2="604.34" y2="87.96" stroke="#0072b2" stroke-width="2"/>
+<line x1="676.84" y1="77.96" x2="676.84" y2="87.96" stroke="#0072b2" stroke-width="2"/>
+<circle cx="101.48" cy="372.37" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="129.37" cy="305.42" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="175.84" cy="254.28" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="268.79" cy="182.75" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="361.74" cy="142" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="501.16" cy="102.09" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="640.59" cy="82.96" r="4" fill="#0072b2" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+</svg>

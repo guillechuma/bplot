@@ -14,7 +14,9 @@
 - **Units** use `unit` for input and `display_unit` for conversion. See `bplot guide units`.
 - **Number formats:** `{"euros": {"format": "€{,.0f}"}}` writes `€20,000` on axes, marks and legends. The number goes in
   the braces, as in Python: `{,}` adds commas, `{.2f}` keeps two decimals, `{.0%}` shows 0.15 as 15%, `{.1s}` shows
-  1500000 as 1.5M, and `{+.1f}` adds plus signs. Without one, numbers get the decimals they need.
+  1500000 as 1.5M, `{.1e}` as 1.5×10⁶, and `{+.1f}` adds plus signs. Without one, numbers get the decimals they need.
+  On an axis, `{e}` writes 10⁻³, 10⁻² and so on if all ticks are powers of ten. If the format would round
+  the ticks, an axis has fewer of them, or writes more digits.
 - **Print:** `"size": "85mm"` is a width on paper with a height that fits, and `["85mm", "60mm"]` sets both. `cm` and
   `in` work too. Axis text is then 7 points and titles are larger, so don't shrink the figure afterwards. The figure fills
   the page, so for a page with margins, subtract them. Write it as `.pdf`, or as `.png` with 300 pixels per inch.

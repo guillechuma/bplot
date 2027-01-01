@@ -1,7 +1,7 @@
 /// How numbers are written with a format from the spec.
 namespace bplot
 
-priv fn written_as(format: str, xs: Vec<f64>) -> Vec<str> { if read_format(format) is .Some(f) { f.texts(xs, false) } else { ["bad"] } }
+priv fn written_as(format: str, xs: Vec<f64>) -> Vec<str> { if read_format(format) is .Some(f) { f.texts(xs) } else { ["bad"] } }
 
 test "a format puts words, commas, decimals and signs around numbers" {
     assert written_as("€{,.0f}", [20000.4, -1234.0, 0.2]) == ["€20,000", "−€1,234", "€0"]
@@ -17,17 +17,73 @@ test "short units follow the size of each number" {
     assert written_as("{.0s}", [999950.0, -40000.0, 0.0]) == ["1M", "−40K", "0"] && written_as("{s}", [12500.0, 3.0e6]) == ["12.5K", "3M"]
 }
 
+test "powers of ten follow the size of each number" {
+    assert written_as("{.2e}", [12345.0, -0.00001, 0.0, 999.6, 5.0e-324]) == ["1.23×10⁴", "−1.00×10⁻⁵", "0", "1.00×10³", "4.94×10⁻³²⁴"]
+    // Without decimals, three digits are enough for values, and numbers that are read together get the same.
+    assert written_as("{e}", [123456.0, 2000.0]) == ["1.23×10⁵", "2.00×10³"] && written_as("{e}", [1000.0]) == ["1×10³"]
+    // 115,000 is exactly between two numbers. Dividing it by 100,000 first would round it down.
+    assert written_as("{:+,.1e} Pa", [115000.0]) == ["+1.2×10⁵ Pa"] && written_as("{e}", [std.f64.NAN]) == [""]
+    assert axis_labels("{e}", 0.0, 2.0e5, 5) == ["0", "5.0×10⁴", "1.0×10⁵", "1.5×10⁵", "2.0×10⁵"]
+    assert axis_labels("{.0e}", 0.0, 110000.0, 5) == ["0", "5×10⁴", "1×10⁵"]
+    // Powers of ten alone need no `1×`, unless the format says how many digits there are.
+    assert axis_labels("{e}", 0.01, 1000.0, 6, .Log) == ["10⁻²", "10⁻¹", "10⁰", "10¹", "10²", "10³"]
+    assert axis_labels("{.0e}", 10.0, 1000.0, 3, .Log) == ["1×10¹", "1×10²", "1×10³"] && axis_labels("{e}", 1.0, 10.0, 6, .Log)[1] == "2×10⁰"
+}
+
 test "what isn't a format is refused with one that is" {
     for text in ["", "€", "{", "}{", "{}{}", "{.f}", "{.11f}", "{x}", "{.2f", "{,,}"] { assert read_format(text) is .None }
     let money = hint_for("$$,.2f")
     assert money == "$${,.2f}" && hint_for(".1%") == "{.1%}" && hint_for("euros") == "€{,.0f}"
+    assert hint_for(".2e") == "{.2e}" && hint_for("{.2E}") == "{.2e}"
 }
 
 priv fn hint_for(text: str) -> str { if format_problem(text, "at") is .Some(p) { p.suggest.clone() } else { "" } }
 
-test "ticks that a format would make look the same are left out" {
-    let ends = Range { lo: 0.0, hi: 2.0, fixed: true, format: read_format("{.0f}") }
-    assert tick_labels(ends.scale(8)) == ["0", "1", "2"]
-    let fine = Range { lo: 0.0, hi: 0.3, fixed: true, format: read_format("{}") }
-    assert tick_labels(fine.scale(3)) == ["0.0", "0.1", "0.2", "0.3"]
+/// The labels of an axis from `lo` to `hi`.
+priv fn axis_labels(format: str, lo: f64, hi: f64, most: u64, kind: ScaleKind = .Linear) -> Vec<str> {
+    tick_labels(Range { kind, lo, hi, fixed: true, format: read_format(format) }.scale(most))
+}
+
+test "no tick is written as another number" {
+    // The round steps here are 2.5 and 0.25.
+    assert axis_labels("{}", 0.0, 11.0, 5) == ["0.0", "2.5", "5.0", "7.5", "10.0"]
+    assert axis_labels("{.0f}", 0.0, 11.0, 5) == ["0", "5", "10"]
+    assert axis_labels("{.0f}", 0.0, 2.0, 8) == ["0", "1", "2"] && axis_labels("{}", 0.0, 0.3, 3) == ["0.0", "0.1", "0.2", "0.3"]
+    assert axis_labels("{.0s}", 0.0, 11000.0, 5) == ["0", "5K", "10K"] && axis_labels("{.0%}", 0.0, 0.11, 5) == ["0%", "5%", "10%"]
+    // Ends far from zero, where a step is small beside the numbers.
+    assert axis_labels("€{,.0f}", 20000.0, 20003.0, 7) == ["€20,000", "€20,001", "€20,002", "€20,003"]
+    assert axis_labels("{.0f} g", 999.8, 1000.2, 4) == ["999.8 g", "999.9 g", "1000.0 g", "1000.1 g", "1000.2 g"]
+    assert axis_labels("{,}", 35000.0, 35001.0, 4) == ["35,000.00", "35,000.25", "35,000.50", "35,000.75", "35,001.00"]
+}
+
+test "ticks with a format stay evenly spaced" {
+    // 500 is a round number with `.0s`, and 1,500 isn't.
+    assert axis_labels("£{.0s}", 0.0, 3000.0, 7) == ["£0", "£1K", "£2K", "£3K"]
+    assert axis_labels("{.0e}", 0.0, 200.0, 5) == ["0", "1×10²", "2×10²"]
+}
+
+test "ticks that a format can't tell apart get the digits that they need" {
+    assert axis_labels("€{.0f}", 0.1, 0.8, 4) == ["€0.2", "€0.4", "€0.6", "€0.8"]
+    assert axis_labels("{.2f} m", 0.0, 2.0e-20, 2) == ["0 m", "1×10⁻²⁰ m", "2×10⁻²⁰ m"]
+    assert axis_labels("£{.1%}", 1.0e-9, 1.0e-6, 4, .Log) == ["£10⁻⁷%", "£10⁻⁶%", "£10⁻⁵%", "£10⁻⁴%"]
+    assert axis_labels("{.1f}", 0.0, 100.0, 7, .Symlog) == ["0.0", "0.5", "1.0", "3.2", "10.0", "31.6", "100.0"]
+    // A single tick.
+    assert axis_labels("{s}", 9043487.5, 9043492.7, 1) == ["9.04349M"]
+    // Places on a log axis each get their own, or all of them a power of ten.
+    assert axis_labels("{.0f} g", 0.01, 100.0, 5, .Log) == ["0.01 g", "0.1 g", "1 g", "10 g", "100 g"]
+    assert axis_labels("{.3f}", 1.0e-6, 1.0, 7, .Log) == ["10⁻⁶", "10⁻⁵", "10⁻⁴", "10⁻³", "10⁻²", "10⁻¹", "10⁰"]
+}
+
+/// The labels of ticks that the spec chose.
+priv fn chosen_labels(format: str, places: Vec<f64>) -> Vec<str> { [t.label.clone() for t in chosen_ticks(places, .Number, false, read_format(format))] }
+
+test "chosen ticks are only rounded a little" {
+    assert chosen_labels("{.0f}", [0.0, 2.5, 5.0]) == ["0.0", "2.5", "5.0"] && chosen_labels("{,.0f}", [0.0, 3468.7, 6000.0]) == ["0", "3,469", "6,000"]
+    assert chosen_labels("{.0f}", [0.01, 1.0]) == ["0.01", "1.00"]
+    assert [t.label.clone() for t in chosen_ticks([1000.01, 1000.02], .Number, false, .None)] == ["1000.01", "1000.02"]
+}
+
+test "commas and capitals go with powers of ten" {
+    assert written_as("{,.0e}", [500.0, 1234567.0]) == ["5×10²", "1×10⁶"] && written_as("{,e}", [12000.0]) == ["1.2×10⁴"]
+    assert hint_for("{.1E} Mg") == "{.1e} Mg"
 }

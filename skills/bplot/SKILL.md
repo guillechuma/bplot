@@ -31,6 +31,8 @@ milliseconds to seconds. Set limits and reference marks in the display unit.
 
 - Use `ecdf` with x for cumulative probabilities, `qq` with y for normal quantiles,
   `ridgeline` for numeric x by category y and `step` for values held between observations.
+- For a volcano plot, a Bland–Altman plot, error bars in both directions or a stem plot, start from the
+  recipes `volcano`, `agreement`, `both-errors` and `stems`.
 - Use `hexbin` for dense point clouds. Use `contour` with x, y and numeric color
   for a sampled grid. Set `filled` to shade bands.
 - Use `paired_by` with a subject ID for repeated measurements. Check the returned

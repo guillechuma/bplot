@@ -138,7 +138,13 @@ priv fn bind(mut spec: Spec, table: Table, shared: Shared = Shared {}) -> Bound 
             continue
         }
         if spec.layers[i].geom is .Range && layers[i].low is .Some(_) && layers[i].high is .Some(_) {
-            layers[i] = k.settle_range(i, layers[i], mut spec)
+            let u = layers[i]
+            layers[i] = k.settle_range(i, u, mut spec)
+            // On its own, the range gives the axis its title. With marks of `y`, it would pass for their errors.
+            let beside = for j in 0..layers.len() { if j != i && !(spec.layers[j].geom is .Range) && layers[j].y is .Some(_) && layers[j].y == u.y { break true } } else { false }
+            // A line of x against itself, as between two methods, shows that the range belongs beside it.
+            let same = for l in layers { if l.x is .Some(_) && l.x == l.y { break true } } else { false }
+            if beside && !same && !layers[i].flat { k.check_range_axis(i, u) }
             k.join_bars(i, mut layers, mut spec)
             continue
         }
@@ -612,6 +618,27 @@ priv fn Binder.settle_range(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> U
     let with_values = for j in 0..spec.layers.len() { if spec.layers[j].geom is .Point | .Bar { break true } } else { false }
     if spec.layers[i].position is .None { spec.layers[i].position = .Some(if u.color is .Some(_) && with_values && k.has_names(out) { .Dodge } else { .Identity }) }
     out
+}
+
+/// Refuses a range up and down whose ends belong to `x`, such as the errors of a dose drawn as errors of the response.
+priv fn Binder.check_range_axis(mut k: Binder, i: u64, u: Uses) {
+    let (x, y, low, high) = (k.columns[u.x ?? return].clone(), k.columns[u.y ?? return].clone(), k.columns[u.low ?? return].clone(), k.columns[u.high ?? return].clone())
+    if x.meaning.is_names() { return }
+    let (found, strays): (u64, u64) = (0, 0)
+    for r in 0..k.rows {
+        if low.values[r].is_nan() || high.values[r].is_nan() || x.values[r].is_nan() || y.values[r].is_nan() { continue }
+        let (a, b) = (low.values[r].min(high.values[r]), low.values[r].max(high.values[r]))
+        if x.values[r] < a || x.values[r] > b { return }
+        found += 1
+        if y.values[r] < a || y.values[r] > b { strays += 1 }
+    }
+    // Limits of y can be around x by chance, but then most of y is between them.
+    if strays * 2 <= found { return }
+    k.add(Problem {
+        code: "wrong_axis", at: "layers[$i].aes"
+        message: "`${low.name}` and `${high.name}` are around `${x.name}`, not around `${y.name}`, and this range goes along `${y.name}`. To go along x, it needs `y` and no `x`, also not from the plot's `aes`"
+        suggest: "leave `x` and `y` out of the plot's `aes`, and give each layer its own: {\"y\": ${std.json.encode(y.name)}, \"low\": ${std.json.encode(low.name)}, \"high\": ${std.json.encode(high.name)}} for this one. If these are limits of `${y.name}` after all, leave only `y` out, and give it to the layers that show it"
+    })
 }
 
 /// Splits ranges like the bars below them, and refuses ranges on stacks.

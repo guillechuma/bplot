@@ -9,7 +9,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - **`data`**: Path to a CSV, TSV, JSON, Parquet or Arrow file, also compressed with gzip, relative to the spec. `-` is standard input. With `query`, it can name several: `{"visits": "visits.csv", "stores": "stores.csv"}`
 - `query`: One SQLite `SELECT` that makes the rows to plot. A single file is the table `data`
 - `facts`: Numbers and names for the titles, each from a `SELECT` that returns one row: `{"top": "SELECT max(revenue) FROM data"}`. Write `{top}` or `{top:,.1f}` in `labels.title`, `subtitle` or `caption`. The rows that `query` returns are the table `plotted`
-- **`aes`**: Which column each channel shows
+- `aes`: Which column each channel shows, for all layers. Not needed when each layer has its own
 - **`layers`**: What to draw, bottom first
 - `fields`: What columns mean, when the guess is wrong. A meaning, or an object
 - `scales`: Changes to the axes, colors and shapes
@@ -40,7 +40,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - `data`: Another file than the figure's
 - `query`: Another `SELECT` than the figure's
 - `facts`: Numbers and names for this plot's titles
-- **`aes`**: Which column each channel shows
+- `aes`: Which column each channel shows, for all layers. Not needed when each layer has its own
 - **`layers`**: What to draw, bottom first
 - `fields`: What columns mean, on top of the figure's
 - `scales`: Changes to the axes, colors and shapes
@@ -111,7 +111,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - `unit`: Source unit of numeric values, also used in titles
 - `display_unit`: Convert numbers or deltas to this unit, or auto
 - `levels`: All the names, in order, for `ordered` and `category`
-- `format`: How its numbers are written on axes, marks and legends: `€{,.0f}`, `{.1f} km`, `{.0%}` for 0.15 as 15%, or `{.1s}` for 1.5M
+- `format`: How its numbers are written on axes, marks and legends: `€{,.0f}`, `{.1f} km`, `{.0%}` for 0.15 as 15%, `{.1s}` for 1.5M, or `{.2e}` for 1.50×10⁶
 
 ## `scales`
 

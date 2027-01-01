@@ -1,0 +1,29 @@
+{
+  "data": "echo.csv",
+  "query": "SELECT *, 0 AS zero FROM data",
+  "aes": {
+    "x": "sample",
+    "y": "amplitude"
+  },
+  "layers": [
+    {
+      "geom": "rule",
+      "set": {
+        "y": 0
+      }
+    },
+    {
+      "geom": "range",
+      "aes": {
+        "low": "zero",
+        "high": "amplitude"
+      }
+    },
+    {
+      "geom": "point"
+    }
+  ],
+  "labels": {
+    "title": "The echo fades within 20 samples"
+  }
+}

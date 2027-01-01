@@ -191,3 +191,41 @@ test "bootstrap ranges reproduce under permutation and report the method" {
     let p = plot_of(r#"{"data":"d","aes":{"x":"g","y":"v"},"layers":[{"geom":"range","bootstrap":200,"confidence":0.9}]}"#, "g,v\nA,2\nA,3\nB,4\nB,5\n")?
     assert p.report.layers[0].ranges[0].method == .Some(.Bootstrap)
 }
+
+test "a range with the errors of x isn't drawn up and down" {
+    let data = "dose,response,dose_low,dose_high,low,high\n1,10,0.8,1.2,8,12\n2,20,1.9,2.1,17,23\n4,3,3.5,4.5,2,4\n"
+    let both = r#"{"data":"d","aes":{"x":"dose","y":"response"},"layers":[{"geom":"range","aes":{"low":"dose_low","high":"dose_high"}},{"geom":"point"}]}"#
+    try { let _ = plot_of(both, data)?; assert false } catch { e => assert e.list.len() == 1 && e.list[0].code == "wrong_axis" && e.list[0].at == "layers[0].aes" }
+    // Once each layer has its own columns, as the error says, each range goes along its own axis.
+    let p = plot_of(r#"{"data":"d","layers":[{"geom":"range","aes":{"x":"dose","low":"low","high":"high"}},{"geom":"range","aes":{"y":"response","low":"dose_low","high":"dose_high"}},{"geom":"point","aes":{"x":"dose","y":"response"}}]}"#, data)?
+    let titles = [s.title.clone() for s in p.report.scales]
+    assert titles[0] == "Dose" && titles[1] == "Response"
+    // Alone, its own columns name the axis. A range around y, and one that holds neither x nor y in every row, are drawn.
+    let _ = plot_of(both.replace("dose_low", "low").replace("dose_high", "high"), data)?
+    let _ = plot_of(both, "dose,response,dose_low,dose_high\n1,10,0.8,1.2\n2,20,28,33\n3,30,38,43\n")?
+    // Limits of y that are around x by chance, and a band beside the line where both are the same.
+    let _ = plot_of(both, "dose,response,dose_low,dose_high\n1,10,0,15\n2,16,0,15\n3,9,0,15\n")?
+    let _ = plot_of(both.replace("{\"geom\":\"point\"}", "{\"geom\":\"line\",\"aes\":{\"y\":\"dose\"}},{\"geom\":\"point\"}"), data)?
+    // The other way out that the error names.
+    let _ = plot_of(r#"{"data":"d","aes":{"x":"dose"},"layers":[{"geom":"range","aes":{"low":"dose_low","high":"dose_high"}},{"geom":"point","aes":{"y":"response"}}]}"#, data)?
+    let alone = plot_of(both.replace(",{\"geom\":\"point\"}", ""), data)?
+    assert alone.report.scales[1].title == "Dose low to dose high"
+}
+
+/// How many lines go across, for ranges that go up or, with `flat`, along x.
+priv fn caps(layers: str, flat: bool = false) -> u64 fails { Problems } {
+    let p = plot_of("{\"data\":\"d\",\"layers\":[$layers]}", "k,v,zero,low,high\na,10,0,8,12\nb,20,0,17,23\nc,5,0,4,6\n")?
+    let found: u64 = 0
+    for s in p.scene.shapes { if s is .Line { x1, y1, x2, y2, width, .. } { if width == 2.0 && (if flat { x1 == x2 } else { y1 == y2 }) { found += 1 } } }
+    found
+}
+
+test "a range that ends at the points of another layer has no caps" {
+    let errors = r#"{"geom":"range","aes":{"x":"k","low":"low","high":"high"}}"#
+    let stems = r#"{"geom":"range","aes":{"x":"k","low":"zero","high":"v"}}"#
+    let dots = r#"{"geom":"point","aes":{"x":"k","y":"v"}}"#
+    assert caps("$errors,$dots")? == 6 && caps(stems)? == 6
+    assert caps("$stems,$dots")? == 0 && caps("$errors,$stems,$dots")? == 6
+    let across = r#"{"geom":"range","aes":{"y":"k","low":"zero","high":"v"}}"#
+    assert caps(across, true)? == 6 && caps("$across,{\"geom\":\"point\",\"aes\":{\"x\":\"v\",\"y\":\"k\"}}", true)? == 0
+}

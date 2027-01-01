@@ -23,7 +23,7 @@ it runs offline as a single program.
 </tr>
 </table>
 
-Click a chart to see its spec, or [browse all 46](examples/README.md).
+Click a chart to see its spec, or [browse all 50](examples/README.md).
 
 ## Features
 

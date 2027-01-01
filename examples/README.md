@@ -1,6 +1,6 @@
 # Gallery
 
-46 plots, each with the spec that draws it. Click a picture to see it full size. From the repository root, run
+50 plots, each with the spec that draws it. Click a picture to see it full size. From the repository root, run
 `bplot draw examples/trend.json -o trend.png` to try one. Keep the CSV files and the theme files beside these specs:
 their paths are relative to the JSON file.
 
@@ -166,6 +166,28 @@ These tell a story, with titles that take their numbers from the data.
 <td width="33%" valign="top"><a href="binned.png"><img src="binned.png" alt="binned"></a><br>
 
 **binned** · [spec](binned.json)<br>Where most rows are, for two numbers (a 2D histogram). Best for thousands of rows
+
+</td>
+<td width="33%" valign="top"><a href="both-errors.png"><img src="both-errors.png" alt="both-errors"></a><br>
+
+**both-errors** · [spec](both-errors.json)<br>Error bars in both directions: each layer has its own columns, and a range with only `y` goes along x
+
+</td>
+<td width="33%" valign="top"><a href="agreement.png"><img src="agreement.png" alt="agreement"></a><br>
+
+**agreement** · [spec](agreement.json)<br>A Bland–Altman plot: whether two methods agree, with the mean difference and its limits of agreement
+
+</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><a href="volcano.png"><img src="volcano.png" alt="volcano"></a><br>
+
+**volcano** · [spec](volcano.json)<br>A volcano plot: how much each gene changes, and how sure that is. The log axis needs no `-log10` in SQL
+
+</td>
+<td width="33%" valign="top"><a href="stems.png"><img src="stems.png" alt="stems"></a><br>
+
+**stems** · [spec](stems.json)<br>A stem plot: a line from zero to each value. With names instead of numbers, it is a lollipop chart
 
 </td>
 </tr>

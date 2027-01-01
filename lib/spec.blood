@@ -659,12 +659,21 @@ priv fn Reader.data(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
 
 priv const DATA_EXAMPLE: str = "{\"visits\": \"visits.csv\", \"stores\": \"stores.csv\"}"
 
+priv fn has_own_aes(layers: std.json.DocNode) -> bool {
+    if !layers.is_array() { return false }
+    let items = layers.elems()
+    while items.next(layers) is .Some(layer) { if layer.is_object() && layer.get("aes") is .Some(_) { return true } }
+    false
+}
+
 /// Reads a plot on its own, or one of a figure when `part` is `plot`.
 priv fn Reader.spec(mut r: Reader, root: std.json.DocNode, part: str) -> Spec {
     let spec = Spec.new("")
     if !r.object(root, "", part) { return spec }
+    // Without `aes`, each layer says what it shows. When none does, one for all is the easiest.
+    let own_aes = if root.get("layers") is .Some(list) { has_own_aes(list) } else { false }
     for (key, example) in [("data", "\"data.csv\""), ("aes", "{\"x\": \"column\", \"y\": \"column\"}"), ("layers", LAYERS_EXAMPLE)] {
-        if root.get(key) is .None && (key != "data" || part == "spec") { r.problems.push(Problem { code: "missing_key", at: key.clone(), message: "`$key` is required", suggest: example.clone() }) }
+        if root.get(key) is .None && (key != "data" || part == "spec") && !(key == "aes" && own_aes) { r.problems.push(Problem { code: "missing_key", at: key.clone(), message: "`$key` is required", suggest: example.clone() }) }
     }
     r.source(root, mut spec, true)
     if root.get("fields") is .Some(node) { r.fields(node, mut spec) }

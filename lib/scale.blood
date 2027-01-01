@@ -89,7 +89,43 @@ pub struct Range {
 
 pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
     let (lo, hi) = if r.fixed { (r.lo, r.hi) } else { r.padded() }
-    let ticks = match r.kind {
+    let ticks = r.ticks(lo, hi, most_ticks)
+    if r.format is .Some(f) { ticks = r.written(f, move ticks, lo, hi, most_ticks) } else { share_commas(mut ticks) }
+    Scale { kind: r.kind, lo, hi, reversed: r.reversed, ticks: move ticks }
+}
+
+/// Ticks with the labels of a format. Each says its own number: with 2.5 as `3`, the places between ticks would be read
+/// wrong. So there are fewer ticks when the format rounds some, and more digits when that leaves too few.
+priv fn Range.written(r: Range, f: Format, move ticks: Vec<Tick>, lo: f64, hi: f64, most_ticks: u64) -> Vec<Tick> {
+    let places = [t.value for t in ticks]
+    let log = r.kind is .Log | .Symlog
+    // Ticks of a symlog axis aren't round: 31.6228 can be `31.6`.
+    let labels = f.tick_texts(places, if r.kind is .Symlog { 0.02 } else { TICK_SLACK }, 10)
+    if labels is .None && !log {
+        let best: Vec<Tick> = []
+        for most in 1..most_ticks + 1 {
+            let kept = f.true_ticks(r.ticks(lo, hi, most))
+            if kept.len() > best.len() { best = move kept }
+        }
+        if best.len() > 1 {
+            ticks = move best
+            labels = .Some(f.texts([t.value for t in ticks]))
+        }
+    }
+    if labels is .None { labels = f.longer_texts(places, TICK_SLACK, log) }
+    if labels is .Some(all) { for i in 0..ticks.len() { ticks[i].label = all[i].clone() } } else { share_commas(mut ticks) }
+    ticks
+}
+
+priv fn share_commas(mut ticks: Vec<Tick>) {
+    let labels = [t.label.clone() for t in ticks]
+    match_commas(mut labels)
+    for i in 0..ticks.len() { ticks[i].label = labels[i].clone() }
+}
+
+/// Round places between the ends of an axis, with labels for when there is no format.
+priv fn Range.ticks(r: Range, lo: f64, hi: f64, most_ticks: u64) -> Vec<Tick> {
+    match r.kind {
         .Symlog => {
             let even = linear_ticks(r.kind.even(lo), r.kind.even(hi), .Number, false, most_ticks)
             chosen_ticks([r.kind.uneven(t.value) for t in even], r.meaning, false, .None)
@@ -101,15 +137,6 @@ pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
             [Tick { value: x, label: precise_label(x, r.meaning) } for x in [r.lo, r.hi]]
         } else { linear_ticks(lo, hi, r.meaning, r.whole, most_ticks) }
     }
-    let labels = [t.label.clone() for t in ticks]
-    if r.format is .Some(f) {
-        labels = f.texts([t.value for t in ticks], true)
-        // Ticks that a format rounds to the same number would mislead.
-        let same = for i in 1..labels.len() { if labels[i] == labels[i - 1] { break true } } else { false }
-        if same && most_ticks > 1 { return r.scale(most_ticks - 1) }
-    } else { match_commas(mut labels) }
-    for i in 0..ticks.len() { ticks[i].label = labels[i].clone() }
-    Scale { kind: r.kind, lo, hi, reversed: r.reversed, ticks: move ticks }
 }
 
 /// Ticks at chosen places.
@@ -118,10 +145,19 @@ pub fn chosen_ticks(places: Vec<f64>, meaning: Meaning, times: bool, format: Opt
     std.slice.sort_f64(mut at)
     at.dedup()
     if times { return chosen_time_ticks(at) }
-    if format is .Some(f) { let labels = f.texts(at, true); return [Tick { value: at[i], label: labels[i].clone() } for i in 0..at.len()] }
+    if format is .Some(f) {
+        // Someone chose these, so a mean of 3,468.7 can be `3,469`, but 2.5 beside 5 isn't `3`.
+        let labels = f.tick_texts(at, 0.02, 10) ?? f.longer_texts(at, 0.02, false) ?? f.texts(at)
+        return [Tick { value: at[i], label: labels[i].clone() } for i in 0..at.len()]
+    }
     let shown = if meaning is .Fraction { 100.0 } else { 1.0 }
     let decimals: u8 = 0
     for x in at { decimals = std.num.max(decimals, std.num.min(step_decimals(x * shown), 10)) }
+    // A small gap between large numbers, such as 1000.01 and 1000.02, needs more.
+    let free = slack([x * shown for x in at], 0.02)
+    for i in 0..at.len() {
+        while decimals < 10 && ((std.num.parse_f64(std.text.fmt_f64_fixed(at[i] * shown, decimals.to_u64())) ?? 0.0) - at[i] * shown).abs() > free[i] { decimals += 1 }
+    }
     let labels = [number_label(x * shown, decimals, meaning) for x in at]
     match_commas(mut labels)
     [Tick { value: at[i], label: labels[i].clone() } for i in 0..at.len()]

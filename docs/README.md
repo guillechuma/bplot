@@ -23,7 +23,7 @@ The guide is part of the program, so `bplot guide` always matches the version yo
 - [Contributing and releasing](../CONTRIBUTING.md)
 - [Roadmap](roadmap.md): what comes next, and what doesn't
 
-- [Gallery](../examples/README.md): 46 plots, each with its spec
+- [Gallery](../examples/README.md): 50 plots, each with its spec
 - [The viewer](viewer.md): how to build the window of `bplot view`
 - [Skill for agents](../skills/bplot/SKILL.md)
 - [Design notes](design.md): how bplot works inside, and why

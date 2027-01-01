@@ -311,7 +311,7 @@ priv fn tidy(spec: str) -> str {
     std.json.encode_pretty(full)
 }
 
-/// `aes` is required beside `layers`, so it stays there.
+/// Beside `layers`, an empty `aes` stays, because bplot 0.4 requires one.
 priv fn without_empty(value: std.json.Value) -> str {
     match value {
         .Object { keys, values } => {

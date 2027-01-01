@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" role="img" font-family="'OpenMono Nerd', 'OpenMono', monospace">
+<title>The meter differs from the lab by +3.9 mg/dL on average</title>
+<rect width="720" height="480" fill="#ffffff"/>
+<text x="20" y="34.4" font-size="18" font-weight="700" fill="#1f2937">The meter differs from the lab by +3.9 mg/dL on average</text>
+<text x="20" y="55.05" font-size="13" fill="#5b6573">Most differences are between −7.3 and 15.1 mg/dL</text>
+<text x="20" y="460" font-size="11" fill="#5b6573">Illustrative data · The band is the mean difference ± 1.96 standard deviations</text>
+<line x1="67.4" y1="299.12" x2="700" y2="299.12" stroke="#e8eaee" stroke-width="1"/>
+<text x="59.4" y="303.26" font-size="12" text-anchor="end" fill="#5b6573">0</text>
+<line x1="67.4" y1="180.18" x2="700" y2="180.18" stroke="#e8eaee" stroke-width="1"/>
+<text x="59.4" y="184.32" font-size="12" text-anchor="end" fill="#5b6573">10</text>
+<line x1="72.71" y1="73" x2="72.71" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="72.71" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">60</text>
+<line x1="153.23" y1="73" x2="153.23" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="153.23" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">80</text>
+<line x1="233.74" y1="73" x2="233.74" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="233.74" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">100</text>
+<line x1="314.26" y1="73" x2="314.26" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="314.26" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">120</text>
+<line x1="394.77" y1="73" x2="394.77" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="394.77" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">140</text>
+<line x1="475.28" y1="73" x2="475.28" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="475.28" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">160</text>
+<line x1="555.8" y1="73" x2="555.8" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="555.8" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">180</text>
+<line x1="636.31" y1="73" x2="636.31" y2="398" stroke="#e8eaee" stroke-width="1"/>
+<text x="636.31" y="414.28" font-size="12" text-anchor="middle" fill="#5b6573">200</text>
+<line x1="67.4" y1="398" x2="700" y2="398" stroke="#9aa3af" stroke-width="1"/>
+<text x="383.7" y="437" font-size="13" text-anchor="middle" fill="#1f2937">Mean of both (mg/dL)</text>
+<text x="30.4" y="235.5" font-size="13" text-anchor="middle" transform="rotate(-90 30.4 235.5)" fill="#1f2937">Meter minus lab (mg/dL)</text>
+<polygon points="90.83,119.77 108.95,119.77 110.96,119.77 133.1,119.77 135.11,119.77 137.13,119.77 147.19,119.77 149.2,119.77 161.28,119.77 183.42,119.77 191.47,119.77 209.59,119.77 223.68,119.77 263.94,119.77 274,119.77 278.03,119.77 294.13,119.77 318.28,119.77 346.46,119.77 352.5,119.77 378.67,119.77 384.71,119.77 386.72,119.77 424.96,119.77 441.07,119.77 445.09,119.77 463.21,119.77 479.31,119.77 507.49,119.77 521.58,119.77 531.64,119.77 537.68,119.77 565.86,119.77 573.91,119.77 579.95,119.77 618.2,119.77 622.22,119.77 626.25,119.77 644.36,119.77 648.39,119.77 650.4,119.77 664.49,119.77 666.51,119.77 670.53,119.77 676.57,119.77 676.57,385.96 670.53,385.96 666.51,385.96 664.49,385.96 650.4,385.96 648.39,385.96 644.36,385.96 626.25,385.96 622.22,385.96 618.2,385.96 579.95,385.96 573.91,385.96 565.86,385.96 537.68,385.96 531.64,385.96 521.58,385.96 507.49,385.96 479.31,385.96 463.21,385.96 445.09,385.96 441.07,385.96 424.96,385.96 386.72,385.96 384.71,385.96 378.67,385.96 352.5,385.96 346.46,385.96 318.28,385.96 294.13,385.96 278.03,385.96 274,385.96 263.94,385.96 223.68,385.96 209.59,385.96 191.47,385.96 183.42,385.96 161.28,385.96 149.2,385.96 147.19,385.96 137.13,385.96 135.11,385.96 133.1,385.96 110.96,385.96 108.95,385.96 90.83,385.96" fill="#0072b2" fill-opacity="0.16"/>
+<polyline points="90.83,252.86 108.95,252.86 110.96,252.86 133.1,252.86 135.11,252.86 137.13,252.86 147.19,252.86 149.2,252.86 161.28,252.86 183.42,252.86 191.47,252.86 209.59,252.86 223.68,252.86 263.94,252.86 274,252.86 278.03,252.86 294.13,252.86 318.28,252.86 346.46,252.86 352.5,252.86 378.67,252.86 384.71,252.86 386.72,252.86 424.96,252.86 441.07,252.86 445.09,252.86 463.21,252.86 479.31,252.86 507.49,252.86 521.58,252.86 531.64,252.86 537.68,252.86 565.86,252.86 573.91,252.86 579.95,252.86 618.2,252.86 622.22,252.86 626.25,252.86 644.36,252.86 648.39,252.86 650.4,252.86 664.49,252.86 666.51,252.86 670.53,252.86 676.57,252.86" fill="none" stroke-linejoin="round" stroke-linecap="round" stroke="#0072b2" stroke-width="2"/>
+<circle cx="445.09" cy="358.58" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="626.25" cy="382.37" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="108.95" cy="132.61" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="479.31" cy="275.33" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="386.72" cy="180.18" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="441.07" cy="263.44" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="263.94" cy="358.58" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="191.47" cy="287.22" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="463.21" cy="251.54" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="618.2" cy="215.86" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="670.53" cy="311.01" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="650.4" cy="215.86" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="223.68" cy="334.8" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="664.49" cy="299.12" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="318.28" cy="227.76" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="149.2" cy="156.4" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="90.83" cy="287.22" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="274" cy="322.9" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="278.03" cy="180.18" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="135.11" cy="263.44" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="537.68" cy="263.44" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="565.86" cy="168.29" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="110.96" cy="263.44" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="676.57" cy="180.18" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="644.36" cy="299.12" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="294.13" cy="203.97" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="147.19" cy="358.58" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="622.22" cy="311.01" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="161.28" cy="156.4" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="648.39" cy="85.04" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="424.96" cy="192.08" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="209.59" cy="251.54" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="507.49" cy="275.33" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="137.13" cy="299.12" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="352.5" cy="168.29" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="579.95" cy="203.97" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="133.1" cy="275.33" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="384.71" cy="287.22" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="531.64" cy="322.9" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="573.91" cy="239.65" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="183.42" cy="311.01" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="378.67" cy="322.9" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="666.51" cy="192.08" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="521.58" cy="215.86" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+<circle cx="346.46" cy="227.76" r="4" fill="#1f2937" fill-opacity="0.9" stroke="#ffffff" stroke-width="0.8"/>
+</svg>

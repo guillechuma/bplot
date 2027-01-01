@@ -153,7 +153,7 @@ class Contract(unittest.TestCase):
 
     def test_gallery(self):
         recipes = json.loads(self.cli("guide", "recipes", "--json"))
-        self.assertGreaterEqual(len(recipes), 46)
+        self.assertGreaterEqual(len(recipes), 50)
         for recipe in recipes:
             name = recipe["name"]
             with self.subTest(name=name):

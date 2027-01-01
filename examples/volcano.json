@@ -1,0 +1,65 @@
+{
+  "data": "genes.csv",
+  "query": "SELECT *, CASE WHEN adjusted_p >= 0.05 OR abs(log2_fold_change) < 1 THEN 'Neither' WHEN log2_fold_change > 0 THEN 'Up' ELSE 'Down' END AS change FROM data WHERE adjusted_p IS NOT NULL AND log2_fold_change IS NOT NULL",
+  "facts": {
+    "n": "SELECT sum(change = 'Up') AS up, sum(change = 'Down') AS down FROM plotted",
+    "least": "SELECT min(adjusted_p) FROM plotted"
+  },
+  "aes": {
+    "x": "log2_fold_change",
+    "y": "adjusted_p",
+    "color": "change"
+  },
+  "layers": [
+    {
+      "geom": "rule",
+      "set": {
+        "x": -1,
+        "dashed": true
+      }
+    },
+    {
+      "geom": "rule",
+      "set": {
+        "x": 1,
+        "dashed": true
+      }
+    },
+    {
+      "geom": "rule",
+      "set": {
+        "y": 0.05,
+        "dashed": true
+      }
+    },
+    {
+      "geom": "point",
+      "set": {
+        "size": 6,
+        "opacity": 0.5
+      }
+    }
+  ],
+  "scales": {
+    "y": {
+      "type": "log",
+      "reverse": true
+    },
+    "color": {
+      "values": {
+        "Up": "#d55e00",
+        "Down": "#0072b2",
+        "Neither": "#9ca3af"
+      }
+    }
+  },
+  "labels": {
+    "title": "{n.up} genes go up and {n.down} go down",
+    "subtitle": "The smallest adjusted p is {least:.1e}",
+    "x": "Log2 fold change",
+    "y": "Adjusted p",
+    "color": "",
+    "caption": "Illustrative data · Dashed lines are at p = 0.05 and at half and twice the amount"
+  },
+  "legend": "top"
+}

@@ -113,7 +113,7 @@ priv fn title_or(own: Option<str>, usual: str) -> str { if own is .Some(t) { if 
 /// A value with all its digits, up to six decimals. On the page it is rounded, and pointing at it is how to see the rest.
 priv fn exact_label(c: Column, x: f64) -> str {
     if x.is_nan() || c.meaning.is_names() || c.meaning.is_time() || c.meaning is .Duration { return label_of(c, x) }
-    if c.format is .Some(f) { return f.texts([x], false)[0].clone() }
+    if c.format is .Some(f) { return f.texts([x])[0].clone() }
     let shown = if c.meaning is .Fraction { x * 100.0 } else { x }
     if shown != 0.0 && (shown.abs() >= 1.0e15 || shown.abs() < 0.001) { return label_of(c, x) }
     let near = std.num.parse_f64(std.text.fmt_f64_fixed(shown, 6)) ?? shown

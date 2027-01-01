@@ -1,0 +1,35 @@
+{
+  "data": "binding.csv",
+  "query": "SELECT *, concentration_nm - concentration_sd AS low_nm, concentration_nm + concentration_sd AS high_nm, bound_percent - bound_sd AS low_bound, bound_percent + bound_sd AS high_bound FROM data",
+  "layers": [
+    {
+      "geom": "range",
+      "aes": {
+        "x": "concentration_nm",
+        "low": "low_bound",
+        "high": "high_bound"
+      }
+    },
+    {
+      "geom": "range",
+      "aes": {
+        "y": "bound_percent",
+        "low": "low_nm",
+        "high": "high_nm"
+      }
+    },
+    {
+      "geom": "point",
+      "aes": {
+        "x": "concentration_nm",
+        "y": "bound_percent"
+      }
+    }
+  ],
+  "labels": {
+    "title": "Binding slows down above 30 nM",
+    "x": "Concentration (nM)",
+    "y": "Bound",
+    "caption": "Bars reach one standard deviation to each side."
+  }
+}

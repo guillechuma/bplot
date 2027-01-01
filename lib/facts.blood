@@ -86,14 +86,14 @@ priv fn fact_words(name: str, form: str, at: str, facts: Vec<Fact>, mut problems
     for f in facts {
         if f.name != name && (f.column == "" || "${f.name}.${f.column}" != name) { continue }
         let format = read_format("{:$form}") ?? {
-            problems.push(Problem { code: "bad_format", at: at.clone(), message: "`{$name:$form}` has a format that can't be read. After the colon goes what the number needs: `,` for commas, `.2f` for two decimals, `.0%` for 0.15 as 15%, `s` for 1.5M, and `+` for plus signs", suggest: "{$name:,.1f}" })
+            problems.push(Problem { code: "bad_format", at: at.clone(), message: "`{$name:$form}` has a format that can't be read. After the colon goes what the number needs: `,` for commas, `.2f` for two decimals, `.0%` for 0.15 as 15%, `s` for 1.5M, `.1e` for 1.5×10⁶, and `+` for plus signs", suggest: "{$name:,.1f}" })
             return ""
         }
         if f.value.as_str() is .Some(words) {
             if form != "" { problems.push(Problem { code: "bad_format", at: at.clone(), message: "`$name` is the text `$words`, so it can't have the number format `$form`", suggest: "{$name}" }) }
             return words
         }
-        return format.texts([f.value.as_f64() ?? 0.0], false)[0].clone()
+        return format.texts([f.value.as_f64() ?? 0.0])[0].clone()
     }
     let names: Vec<str> = [f.name.clone() for f in facts]
     let parts: Vec<str> = ["`{$n}`" for n in names if n.starts_with("$name.")]

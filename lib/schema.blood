@@ -62,7 +62,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             Key { required: true, ..key("data", .Data, "Path to a CSV, TSV, JSON, Parquet or Arrow file, also compressed with gzip, relative to the spec. `-` is standard input. With `query`, it can name several: `{\"visits\": \"visits.csv\", \"stores\": \"stores.csv\"}`") }
             key("query", .Text, "One SQLite `SELECT` that makes the rows to plot. A single file is the table `data`")
             key("facts", .Selects, "Numbers and names for the titles, each from a `SELECT` that returns one row: `{\"top\": \"SELECT max(revenue) FROM data\"}`. Write `{top}` or `{top:,.1f}` in `labels.title`, `subtitle` or `caption`. The rows that `query` returns are the table `plotted`")
-            Key { required: true, ..key("aes", part("aes"), "Which column each channel shows") }
+            key("aes", part("aes"), "Which column each channel shows, for all layers. Not needed when each layer has its own")
             Key { required: true, ..key("layers", .PartList { part: "layer" }, "What to draw, bottom first") }
             key("fields", .Fields, "What columns mean, when the guess is wrong. A meaning, or an object")
             key("scales", part("scales"), "Changes to the axes, colors and shapes")
@@ -91,7 +91,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("data", .Data, "Another file than the figure's")
             key("query", .Text, "Another `SELECT` than the figure's")
             key("facts", .Selects, "Numbers and names for this plot's titles")
-            Key { required: true, ..key("aes", part("aes"), "Which column each channel shows") }
+            key("aes", part("aes"), "Which column each channel shows, for all layers. Not needed when each layer has its own")
             Key { required: true, ..key("layers", .PartList { part: "layer" }, "What to draw, bottom first") }
             key("fields", .Fields, "What columns mean, on top of the figure's")
             key("scales", part("scales"), "Changes to the axes, colors and shapes")
@@ -153,7 +153,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("unit", .Text, "Source unit of numeric values, also used in titles")
             key("display_unit", .Text, "Convert numbers or deltas to this unit, or auto")
             key("levels", .TextList, "All the names, in order, for `ordered` and `category`")
-            key("format", .Text, "How its numbers are written on axes, marks and legends: `€{,.0f}`, `{.1f} km`, `{.0%}` for 0.15 as 15%, or `{.1s}` for 1.5M")
+            key("format", .Text, "How its numbers are written on axes, marks and legends: `€{,.0f}`, `{.1f} km`, `{.0%}` for 0.15 as 15%, `{.1s}` for 1.5M, or `{.2e}` for 1.50×10⁶")
         ]
         "scales" => [
             key("x", part("axis"), "The x axis")

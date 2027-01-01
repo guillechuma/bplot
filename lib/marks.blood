@@ -257,7 +257,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         let all: Vec<f64> = [if position is .Fill { m.to[k] - m.from[k] } else { m.value[k] } for k in 0..m.value.len()]
         let format: Option<Format> = if measure is .Some(c) { if position is .Fill || stat is .Count | .Bin { .None } else { b.columns[c].format.clone() } } else { .None }
         if format is .Some(_) { percent = false }
-        let numbers = if format is .Some(f) { f.texts(all, false) } else { value_labels([if percent { tenth(x) } else { x } for x in all], meaning) }
+        let numbers = if format is .Some(f) { f.texts(all) } else { value_labels([if percent { tenth(x) } else { x } for x in all], meaning) }
         for k in 0..m.value.len() {
             words.push(if u.label is .Some(c) && m.row.len() > 0 { label_words(b.columns[c], m.row[k]) } else if layer.set.label is .Some(text) { text.clone() } else {
                 let word = numbers[k].clone()
@@ -342,13 +342,13 @@ priv fn label_of(c: Column, x: f64) -> str {
 /// The words for values of one column that are read together.
 priv fn labels_of(c: Column, xs: Vec<f64>) -> Vec<str> {
     if c.meaning.is_names() || c.meaning.is_time() { return [label_of(c, x) for x in xs] }
-    if c.format is .Some(f) { return f.texts(xs, false) }
+    if c.format is .Some(f) { return f.texts(xs) }
     if c.unit == "%" && !(c.meaning is .Percent | .Fraction) { return [if l == "" { "" } else { "$l%" } for l in value_labels([tenth(x) for x in xs], c.meaning)] }
     value_labels(xs, c.meaning)
 }
 
 /// The words a label column has in a row.
-priv fn label_words(c: Column, row: u64) -> str { if c.format is .Some(f) { f.texts([c.values[row]], false)[0].clone() } else if c.written.len() > 0 { c.written[row].clone() } else { label_of(c, c.values[row]) } }
+priv fn label_words(c: Column, row: u64) -> str { if c.format is .Some(f) { f.texts([c.values[row]])[0].clone() } else if c.written.len() > 0 { c.written[row].clone() } else { label_of(c, c.values[row]) } }
 
 /// One mark per row.
 priv fn plain_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>) -> Marks {

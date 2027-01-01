@@ -1,0 +1,39 @@
+{
+  "data": "glucose.csv",
+  "query": "WITH d AS (SELECT (lab_mg_dl + meter_mg_dl) / 2.0 AS mean_of_both, meter_mg_dl - lab_mg_dl AS difference FROM data WHERE lab_mg_dl IS NOT NULL AND meter_mg_dl IS NOT NULL), m AS (SELECT avg(difference) AS bias FROM d), s AS (SELECT bias, sqrt(sum((difference - bias) * (difference - bias)) / (count(*) - 1)) AS sd FROM d, m) SELECT mean_of_both, difference, bias, bias - 1.96 * sd AS low, bias + 1.96 * sd AS high FROM d, s",
+  "facts": {
+    "limits": "SELECT bias, low, high FROM plotted LIMIT 1"
+  },
+  "aes": {
+    "x": "mean_of_both",
+    "y": "difference"
+  },
+  "layers": [
+    {
+      "geom": "range",
+      "aes": {
+        "low": "low",
+        "high": "high"
+      }
+    },
+    {
+      "geom": "line",
+      "aes": {
+        "y": "bias"
+      }
+    },
+    {
+      "geom": "point",
+      "set": {
+        "color": "ink"
+      }
+    }
+  ],
+  "labels": {
+    "title": "The meter differs from the lab by {limits.bias:+.1f} mg/dL on average",
+    "subtitle": "Most differences are between {limits.low:.1f} and {limits.high:.1f} mg/dL",
+    "x": "Mean of both (mg/dL)",
+    "y": "Meter minus lab (mg/dL)",
+    "caption": "Illustrative data · The band is the mean difference ± 1.96 standard deviations"
+  }
+}

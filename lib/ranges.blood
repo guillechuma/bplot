@@ -148,8 +148,20 @@ priv fn past_ranges(m: Marks, others: Vec<Marks>, spec: Spec) -> Vec<f64> {
     out
 }
 
-/// Draws lines with a short stroke at both ends. Returns how many leave the panel.
-priv fn draw_ranges(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool, constant: Option<u32>, mut shapes: Vec<Shape>) -> u64 {
+/// Whether a range ends at the points of another layer, as in a stem plot. It joins them instead of saying how sure
+/// they are, so it has no caps.
+priv fn ends_at_points(spec: Spec, b: Bound, i: u64) -> bool {
+    let u = b.layers[i]
+    if u.low is .None { return false }
+    for j in 0..spec.layers.len() {
+        let value = if u.flat { b.layers[j].x } else { b.layers[j].y }
+        if spec.layers[j].geom is .Point && value is .Some(_) && (value == u.low || value == u.high) { return true }
+    }
+    false
+}
+
+/// Draws lines, with a short stroke at both ends unless they are `bare`. Returns how many leave the panel.
+priv fn draw_ranges(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Layer, flat: bool, bare: bool, constant: Option<u32>, mut shapes: Vec<Shape>) -> u64 {
     let s = if flat { f.ys[0].clone() } else { f.xs[0].clone() }
     let values = f.values(flat)
     let room = if flat { f.panels[0].h } else { f.panels[0].w }
@@ -175,7 +187,7 @@ priv fn draw_ranges(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Lay
         let color = faded(constant ?? palette.of(m.color[i]), layer.set.opacity ?? 1.0)
         // An end outside the panel has no stroke, so that it doesn't look like the end.
         shapes.push(stroke_across(flat, middle, ends[0], middle, ends[1], width, color))
-        if cap < 1.5 || cap < width { continue }
+        if bare || cap < 1.5 || cap < width { continue }
         for (whole, at) in [(whole_low, ends[0]), (whole_high, ends[1])] {
             if whole { shapes.push(stroke_across(flat, middle - cap, at, middle + cap, at, width, color)) }
         }
