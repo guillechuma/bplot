@@ -287,6 +287,7 @@ priv fn trend_marks(b: Bound, level: f64, stat: Stat, u: Uses, rows: Vec<u64>, i
     let zero = Vec.filled<f64>(rows.len(), 0.0)
     let (across, up) = (gather(b, u, rows, zero, u.x, false), gather(b, u, rows, zero, u.y, false))
     let m = Marks.new()
+    let own = Trends { fits: [], bare: [] }
     for k in 0..across.len() {
         let c = across[k].clone()
         let curve = Curve { panel: c.panel, split: c.split, color: c.color, place: [], low: [], high: [], line: [] }
@@ -296,23 +297,24 @@ priv fn trend_marks(b: Bound, level: f64, stat: Stat, u: Uses, rows: Vec<u64>, i
         let ys: Vec<f64> = [b.y.kind.even(y) for y in up[k].values]
         if stat is .Smooth {
             if !smooth_curve(b, level, xs, ys, mut curve) { m.skipped.push(who); continue }
-            if curve.low.is_empty() { m.bare.push(who) }
+            if curve.low.is_empty() { own.bare.push(who) }
         } else {
             let points = if b.points.is_empty() { points_of(xs, ys) } else { b.points[c.row].clone() }
             let fit = points.line()
             // The xs can be so close together that the squares of their distances vanish.
             if fit.n < 3 || points.x.lo == points.x.hi || !(fit.spread > 1.0e-290 && (fit.slope * DAY).is_finite()) { m.skipped.push(who); continue }
-            m.fits.push(straight_curve(b, level, u, fit, points.x, mut curve))
-            let last = m.fits.len() - 1
-            m.fits[last].panel = panel_name(b.grid, c.panel)
-            m.fits[last].color = color
-            m.fits[last].group = group_name(b, u, c.split)
+            own.fits.push(straight_curve(b, level, u, fit, points.x, mut curve))
+            let last = own.fits.len() - 1
+            own.fits[last].panel = panel_name(b.grid, c.panel)
+            own.fits[last].color = color
+            own.fits[last].group = group_name(b, u, c.split)
         }
         m.curves.push(move curve)
     }
     if m.curves.len() == 0 {
         fail Problems { list: [Problem { code: "too_few_rows", at: "layers[$i]", message: "a trend needs at least ${if stat is .Smooth { "four different places" } else { "three rows and two different places" }} on x", suggest: "use `line` instead" }] }
     }
+    m.detail = .Trends(move own)
     m
 }
 

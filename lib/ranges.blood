@@ -47,6 +47,8 @@ priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Ma
     }
     let m = Marks.new()
     m.across = u.flat
+    let (lows, highs): (Vec<f64>, Vec<f64>) = ([], [])
+    let means: Vec<MeanRange> = []
     let at: Vec<f64> = []
     for c in cells {
         if !worked && c.values.len() > 1 {
@@ -71,17 +73,18 @@ priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Ma
         m.color.push(c.color)
         m.count.push(c.values.len())
         m.value.push(mean)
-        m.low.push(low)
-        m.high.push(high)
+        lows.push(low)
+        highs.push(high)
         m.row.push(c.row)
         if low.is_nan() { m.skipped.push(if color != "" && color != where { "$where ($color)" } else { where.clone() }) } else if worked {
-            m.means.push(MeanRange { method, bootstrap: layer.bootstrap, panel: panel_name(b.grid, c.panel), at: where.clone(), color: if color == where { "" } else { color }, rows: c.values.len(), mean, low, high })
+            means.push(MeanRange { method, bootstrap: layer.bootstrap, panel: panel_name(b.grid, c.panel), at: where.clone(), color: if color == where { "" } else { color }, rows: c.values.len(), mean, low, high })
         }
     }
     if m.skipped.len() == cells.len() {
         fail Problems { list: [Problem { code: "too_few_rows", at: "layers[$i]", message: "the range of a mean needs at least two rows for each mark", suggest: "give `low` and `high` columns, or leave out this layer" }] }
     }
-    if shaded { return shaded_ranges(m, at, along) }
+    m.detail = .Ranges(move means)
+    if shaded { return shaded_ranges(m, at, along, lows, highs) }
     place_bars(mut m, at, along, position, u.flat, color_repeats_axis(b), i)?
     // A range is a line in the middle of the place a bar would have.
     for k in 0..at.len() {
@@ -90,11 +93,9 @@ priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Ma
             m.lo[k] = along.uneven(middle)
             m.hi[k] = m.lo[k]
         }
-        m.from[k] = m.low[k]
-        m.to[k] = m.high[k]
     }
-    m.low = []
-    m.high = []
+    m.from = move lows
+    m.to = move highs
     m
 }
 
@@ -106,20 +107,20 @@ priv fn pulled(spec: Spec, at: f64, middle: f64) -> f64 {
 }
 
 /// One area for each panel and color, instead of a mark for each place.
-priv fn shaded_ranges(m: Marks, at: Vec<f64>, along: ScaleKind) -> Marks {
+priv fn shaded_ranges(m: Marks, at: Vec<f64>, along: ScaleKind, low: Vec<f64>, high: Vec<f64>) -> Marks {
     let out = Marks.new()
     out.across = m.across
     out.skipped = m.skipped.clone()
-    out.means = m.means.clone()
+    out.detail = m.detail.clone()
     for k in 0..at.len() {
-        if m.low[k].is_nan() { continue }
+        if low[k].is_nan() { continue }
         let n = out.curves.len()
         let same = n > 0 && out.curves[n - 1].panel == m.panel[k] && out.curves[n - 1].split == m.split[k]
         if !same { out.curves.push(Curve { panel: m.panel[k], split: m.split[k], color: m.color[k], place: [], low: [], high: [], line: [] }) }
         let last = out.curves.len() - 1
         out.curves[last].place.push(along.uneven(at[k]))
-        out.curves[last].low.push(m.low[k])
-        out.curves[last].high.push(m.high[k])
+        out.curves[last].low.push(low[k])
+        out.curves[last].high.push(high[k])
     }
     out
 }

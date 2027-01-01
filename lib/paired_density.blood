@@ -424,6 +424,7 @@ priv fn paired_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) ->
     let shares = if layer.shares.is_empty() { USUAL_SHARES.to_vec() } else { layer.shares.clone() }
     let (lx, ly) = (limits_of(b.columns[u.x ?? 0], b.x.kind, rows), limits_of(b.columns[u.y ?? 0], b.y.kind, rows))
     let m = Marks.new()
+    let regions: Vec<Region> = []
     for k in 0..across.len() {
         let c = across[k].clone()
         let (color, panel) = (color_name(b, u, c.color), panel_name(b.grid, c.panel))
@@ -441,10 +442,11 @@ priv fn paired_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) ->
                 m.curves.push(Curve { panel: c.panel, split: c.split, color: c.color, place: [b.x.kind.uneven(p.0) for p in line], low: [], high: [], line: [b.y.kind.uneven(p.1) for p in line] })
             }
         }
-        m.regions.push(Region { panel, color, group: group_name(b, u, c.split), rows: xs.len(), bandwidth: [s.wide * s.bump / (if b.x.kind is .Time { DAY } else { 1.0 }), s.tall * s.bump], tilt: s.tilt, lines: move found })
+        regions.push(Region { panel, color, group: group_name(b, u, c.split), rows: xs.len(), bandwidth: [s.wide * s.bump / (if b.x.kind is .Time { DAY } else { 1.0 }), s.tall * s.bump], tilt: s.tilt, lines: move found })
     }
-    if m.regions.is_empty() {
+    if regions.is_empty() {
         fail one(Problem { code: "too_few_rows", at: "layers[$i]", message: "the density of pairs needs at least $FEWEST_PAIRS rows, with different numbers on x and on y", suggest: "use `point` instead" })
     }
+    m.detail = .Regions(move regions)
     m
 }

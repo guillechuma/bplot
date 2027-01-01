@@ -57,8 +57,9 @@ priv fn check_arrows(spec: Spec, b: Bound, marks: [Marks]) fails { Problems } {
                 else { "set `display_unit` of both to the same unit, or convert one of them in `query`" }
             fail one(Problem { code: "different_units", at: "layers[$i].aes.$channel", message: "`${c.name}` is in ${measure_of(c)} and `${z.name}` in ${measure_of(z)}, but all arrows share one length scale", suggest })
         }
-        for k in 0..marks[i].u.len() {
-            let s = strength(marks[i].u[k], marks[i].v[k])
+        let .Arrows(a) = marks[i].detail else { continue }
+        for k in 0..a.u.len() {
+            let s = strength(a.u[k], a.v[k])
             if s > 0.0 && s < LEAST_STRENGTH { fail one(Problem { code: "out_of_range", at: "layers[$i]", message: "some arrows are too close to zero to have a length", suggest: "multiply `u` and `v` in `query`" }) }
         }
     }
@@ -71,8 +72,9 @@ priv fn arrow_scale(spec: Spec, b: Bound, marks: [Marks], w: f64, h: f64) -> Opt
     for i in 0..marks.len() {
         if !(spec.layers[i].geom is .Arrow) { continue }
         if column is .None { column = b.layers[i].u }
-        for k in 0..marks[i].u.len() {
-            let s = strength(marks[i].u[k], marks[i].v[k])
+        let .Arrows(a) = marks[i].detail else { continue }
+        for k in 0..a.u.len() {
+            let s = strength(a.u[k], a.v[k])
             if s > 0.0 { moving.push(s) }
         }
         most = std.num.max(most, most_in_panel(b, marks[i]))
@@ -93,7 +95,7 @@ priv fn room_of(count: u64, w: f64, h: f64) -> f64 { (w * h / count.to_f64()).sq
 
 priv fn most_in_panel(b: Bound, m: Marks) -> u64 {
     let here = Vec.filled<u64>(b.grid.count, 0)
-    for k in 0..m.u.len() { here[m.panel_of(k)] += 1 }
+    for k in 0..m.len() { here[m.panel_of(k)] += 1 }
     let most: u64 = 1
     for n in here { most = std.num.max(most, n) }
     most
@@ -152,11 +154,12 @@ priv fn AxisPlan.hold_tips(mut a: AxisPlan, m: Marks, each: f64, is_x: bool) {
     let (from, to) = (kind.even(lo), kind.even(hi))
     let (first, last) = (from, to)
     // A longer axis makes each pixel stand for more, so the room that tips need grows a little each time.
+    let .Arrows(arrows) = m.detail else { return }
     for _ in 0..40 {
         let long = way * each * (last - first)
         let (low, high) = (first, last)
-        for k in 0..m.u.len() {
-            let tip = kind.even(if is_x { m.x[k] } else { m.y[k] }) + (if is_x { m.u[k] } else { m.v[k] }) * long
+        for k in 0..m.len() {
+            let tip = kind.even(if is_x { m.x[k] } else { m.y[k] }) + (if is_x { arrows.u[k] } else { arrows.v[k] }) * long
             if tip.is_finite() { low = low.min(tip); high = high.max(tip) }
         }
         if high - low <= (last - first) * (1.0 + 1.0e-6) { break }
@@ -179,6 +182,7 @@ priv fn turned(s: Scale) -> f64 { if s.reversed && !(s.kind is .Category) { -1.0
 
 /// Draws an arrow from each place. Returns how many places are outside the panel.
 priv fn draw_arrows(palette: Palette, scale: Option<ArrowScale>, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut spots: Vec<Spot>, mut shapes: Vec<Shape>) -> u64 {
+    let .Arrows(a) = m.detail else { return 0 }
     let width = layer.set.size ?? 1.5
     let cut: u64 = 0
     for k in 0..m.len() {
@@ -188,7 +192,7 @@ priv fn draw_arrows(palette: Palette, scale: Option<ArrowScale>, m: Marks, f: Fr
         let from = f.at(p, m.x[k], m.y[k])
         let each = if scale is .Some(s) { s.each } else { 0.0 }
         // Down the page is positive in a picture.
-        let (dx, dy) = (m.u[k] * each * turned(f.xs[p]), 0.0 - m.v[k] * each * turned(f.ys[p]))
+        let (dx, dy) = (a.u[k] * each * turned(f.xs[p]), 0.0 - a.v[k] * each * turned(f.ys[p]))
         shapes.push(arrow_shape(from, dx, dy, width, color))
         if f.hover { spots.push(spot_at(k, (from.0 + dx / 2.0, from.1 + dy / 2.0), (strength(dx, dy) / 2.0).min(12.0).max(4.0))) }
     }
@@ -217,7 +221,7 @@ priv fn arrow_title(u: Column, v: Column) -> str {
 }
 
 /// The arrows of each color and panel in numbers.
-priv fn arrow_groups(b: Bound, u: Uses, m: Marks) -> Vec<ArrowGroup> {
+priv fn arrow_groups(b: Bound, u: Uses, m: Marks, a: Arrows) -> Vec<ArrowGroup> {
     let keys: Vec<(u64, u64)> = []
     let groups: Vec<Vec<u64>> = []
     let found: Map<(u64, u64), u64> = Map.new()
@@ -234,18 +238,18 @@ priv fn arrow_groups(b: Bound, u: Uses, m: Marks) -> Vec<ArrowGroup> {
     for i in order {
         let (su, sv, all, calm, top): (Tally, Tally, Tally, u64, u64) = (Tally {}, Tally {}, Tally {}, 0, groups[i][0])
         for k in groups[i] {
-            su.add(m.u[k])
-            sv.add(m.v[k])
-            let s = strength(m.u[k], m.v[k])
+            su.add(a.u[k])
+            sv.add(a.v[k])
+            let s = strength(a.u[k], a.v[k])
             all.add(s)
             if s == 0.0 { calm += 1 }
-            if s > strength(m.u[top], m.v[top]) { top = k }
+            if s > strength(a.u[top], a.v[top]) { top = k }
         }
         let n = groups[i].len().to_f64()
         out.push(ArrowGroup {
             panel: panel_name(b.grid, keys[i].0), color: if named { color_name(b, u, m.color[top]) } else { "" }, rows: groups[i].len(), zero: if calm > 0 { .Some(calm) } else { .None }
             u: su.total() / n, v: sv.total() / n, strength: all.total() / n
-            strongest: Strongest { x: place_value(b.columns[u.x ?? 0], m.x[top]), y: place_value(b.columns[u.y ?? 0], m.y[top]), u: m.u[top], v: m.v[top], strength: strength(m.u[top], m.v[top]) }
+            strongest: Strongest { x: place_value(b.columns[u.x ?? 0], m.x[top]), y: place_value(b.columns[u.y ?? 0], m.y[top]), u: a.u[top], v: a.v[top], strength: strength(a.u[top], a.v[top]) }
         })
     }
     out
@@ -271,11 +275,12 @@ priv fn about_arrows(spec: Spec, b: Bound, art: Art, arrows: Option<ArrowScale>,
             })
             said = true
         }
+        let .Arrows(a) = m.detail else { continue }
         let (moving, short, top): (u64, u64, u64) = (0, 0, 0)
-        for k in 0..m.u.len() {
-            let long = strength(m.u[k], m.v[k])
+        for k in 0..m.len() {
+            let long = strength(a.u[k], a.v[k])
             if long > 0.0 { moving += 1; if long * s.each < TOO_SHORT { short += 1 } }
-            if long > strength(m.u[top], m.v[top]) { top = k }
+            if long > strength(a.u[top], a.v[top]) { top = k }
         }
         let most = most_in_panel(b, m)
         if room_of(most, s.w, s.h) < CROWDED {
@@ -285,7 +290,7 @@ priv fn about_arrows(spec: Spec, b: Bound, art: Art, arrows: Option<ArrowScale>,
             let (x, y) = (b.columns[u.x ?? 0].clone(), b.columns[u.y ?? 0].clone())
             warnings.push(Problem {
                 code: "short_arrows", at
-                message: "$short of $moving arrows are too short to see, because the strongest in this layer is ${strength_words(c, rounded(strength(m.u[top], m.v[top]), 3))}, where `${x.name}` is ${label_of(x, m.x[top])} and `${y.name}` is ${label_of(y, m.y[top])}"
+                message: "$short of $moving arrows are too short to see, because the strongest in this layer is ${strength_words(c, rounded(strength(a.u[top], a.v[top]), 3))}, where `${x.name}` is ${label_of(x, m.x[top])} and `${y.name}` is ${label_of(y, m.y[top])}"
                 suggest: "if that row stands for a missing value, leave it out in `query`. Otherwise show weak and strong arrows in two plots"
             })
         }

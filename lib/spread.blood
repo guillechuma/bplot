@@ -51,6 +51,7 @@ priv fn box_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> Ma
     let positions: Vec<f64> = [along.even(b.columns[place].values[r]) for r in rows]
     let cells = gather(b, u, rows, positions, if u.flat { u.x } else { u.y }, false)
     let m = Marks.new()
+    let own = Boxes { low: [], high: [], outliers: [], spreads: [] }
     m.across = u.flat
     for k in 0..cells.len() {
         let sorted = cells[k].values.clone()
@@ -63,7 +64,7 @@ priv fn box_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> Ma
         for v in sorted {
             let x = values.even(v)
             // The last digits may differ on the edge itself.
-            if x < q1 - reach * 1.000000001 || x > q3 + reach * 1.000000001 { m.outliers.push((k, v)); outside += 1 } else { low = low.min(v); high = high.max(v) }
+            if x < q1 - reach * 1.000000001 || x > q3 + reach * 1.000000001 { own.outliers.push((k, v)); outside += 1 } else { low = low.min(v); high = high.max(v) }
         }
         m.panel.push(cells[k].panel)
         m.split.push(cells[k].split)
@@ -73,13 +74,14 @@ priv fn box_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> Ma
         // With few rows the last value within reach can lie inside the box.
         low = low.min(quantile(sorted, 0.25))
         high = high.max(quantile(sorted, 0.75))
-        m.low.push(low)
-        m.high.push(high)
-        m.spreads.push(spread_of(b, u, cells[k], label_of(b.columns[place], b.columns[place].values[cells[k].row]), sorted, low, high, .Some(outside)))
+        own.low.push(low)
+        own.high.push(high)
+        own.spreads.push(spread_of(b, u, cells[k], label_of(b.columns[place], b.columns[place].values[cells[k].row]), sorted, low, high, .Some(outside)))
     }
     place_bars(mut m, [c.at for c in cells], along, .Dodge, u.flat, color_repeats_axis(b), i)?
     m.from = [values.uneven(values.even(quantile_of(c, 0.25))) for c in cells]
     m.to = [values.uneven(values.even(quantile_of(c, 0.75))) for c in cells]
+    m.detail = .Boxes(move own)
     m
 }
 
@@ -167,6 +169,7 @@ priv fn density_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
         if named || !(l.stat is .Some(.Bin)) { continue }
         bins = .Some(choose_bins([kind.even(b.columns[number].values[r]) for r in rows], l, b.columns[number], kind, "layers[$i]", rows.len())?)
     }
+    let own = Densities { widths: [], spreads: [] }
     let tallest: f64 = 0.0
     for c in cells {
         let raw = c.values.clone()
@@ -186,11 +189,12 @@ priv fn density_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
         // Over a histogram, the curve is as high as bars with the same rows would be.
         if bins is .Some(w) { for h in mut heights { h *= raw.len().to_f64() * w.width } }
         for h in heights { tallest = tallest.max(h) }
-        m.widths.push(width)
+        own.widths.push(width)
         let where = if names is .Some(n) { label_of(b.columns[n], c.at) } else { "" }
-        m.spreads.push(spread_of(b, u, c, where, raw, raw[0], raw[raw.len() - 1], .None))
+        own.spreads.push(spread_of(b, u, c, where, raw, raw[0], raw[raw.len() - 1], .None))
         m.curves.push(Curve { panel: c.panel, split: c.split, color: c.color, place: [kind.uneven(x) for x in places], low: if bins is .Some(_) { [] } else { Vec.filled<f64>(heights.len(), c.at) }, high: heights.clone(), line: if named { [] } else { move heights } })
     }
+    m.detail = .Densities(move own)
     if named {
         for c in mut m.curves {
             let at = c.low[0]

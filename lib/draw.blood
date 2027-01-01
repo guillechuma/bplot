@@ -399,6 +399,7 @@ priv fn draw_boxes(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Laye
     let tight = squeeze_boxes(spec, m, f, flat)
     let values = f.values(flat)
     let opacity = layer.set.opacity ?? 1.0
+    let .Boxes(own) = m.detail else { return 0 }
     // Points that show every row already show the outliers.
     let every = m.raw_points
     let cut: u64 = 0
@@ -408,10 +409,10 @@ priv fn draw_boxes(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Laye
         let color = faded(constant ?? palette.of(m.color[i]), opacity)
         let (x0, y0, x1, y1) = bar_box(m, i, f, flat, tight)
         middles.push(if flat { (y0 + y1) / 2.0 } else { (x0 + x1) / 2.0 })
-        if !value.contains(m.low[i]) || !value.contains(m.high[i]) { cut += 1 }
+        if !value.contains(own.low[i]) || !value.contains(own.high[i]) { cut += 1 }
         // Places along the value axis, kept inside the panel.
         let p = f.panels[m.panel_of(i)]
-        let at = [if flat { p.x + p.w * value.share(v.max(value.lo).min(value.hi)) } else { p.y + p.h * value.depth(v.max(value.lo).min(value.hi)) } for v in [m.low[i], m.from[i], m.value[i], m.to[i], m.high[i]]]
+        let at = [if flat { p.x + p.w * value.share(v.max(value.lo).min(value.hi)) } else { p.y + p.h * value.depth(v.max(value.lo).min(value.hi)) } for v in [own.low[i], m.from[i], m.value[i], m.to[i], own.high[i]]]
         // Thin gaps keep neighbors apart.
         let (a, z) = if flat { (y0 + 1.0, y1 - 1.0) } else { (x0 + 1.0, x1 - 1.0) }
         let middle = (a + z) / 2.0
@@ -419,8 +420,8 @@ priv fn draw_boxes(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Laye
         shapes.push(stroke_across(flat, middle, at[0], middle, at[1], 1.5, color))
         shapes.push(stroke_across(flat, middle, at[3], middle, at[4], 1.5, color))
         // A whisker that leaves the panel has no end to show.
-        if value.contains(m.low[i]) { shapes.push(stroke_across(flat, middle - cap, at[0], middle + cap, at[0], 1.5, color)) }
-        if value.contains(m.high[i]) { shapes.push(stroke_across(flat, middle - cap, at[4], middle + cap, at[4], 1.5, color)) }
+        if value.contains(own.low[i]) { shapes.push(stroke_across(flat, middle - cap, at[0], middle + cap, at[0], 1.5, color)) }
+        if value.contains(own.high[i]) { shapes.push(stroke_across(flat, middle - cap, at[4], middle + cap, at[4], 1.5, color)) }
         let corners: Vec<(f64, f64)> = if flat { [(at[1], a), (at[3], a), (at[3], z), (at[1], z)] } else { [(a, at[1]), (a, at[3]), (z, at[3]), (z, at[1])] }
         shapes.push(.Area { points: corners.clone(), fill: faded(f.look.paper, opacity) })
         shapes.push(.Area { points: corners.clone(), fill: faded(color, PALE) })
@@ -429,7 +430,7 @@ priv fn draw_boxes(spec: Spec, palette: Palette, m: Marks, f: Frame, layer: Laye
         if value.contains(m.value[i]) { shapes.push(stroke_across(flat, a, at[2], z, at[2], 3.0, color)) }
     }
     if every { return cut }
-    for (i, v) in m.outliers {
+    for (i, v) in own.outliers {
         let value = values[m.panel_of(i)].clone()
         if !value.contains(v) { continue }
         let p = f.panels[m.panel_of(i)]

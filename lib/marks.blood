@@ -12,9 +12,6 @@ struct Marks {
     /// The value of the color and size columns.
     color: Vec<f64>
     size: Vec<f64>
-    /// How far arrows go along x and y.
-    u: Vec<f64>
-    v: Vec<f64>
     /// The value of the shape column.
     shape: Vec<f64>
     /// Bars only: the sides, and where they start and end.
@@ -34,38 +31,50 @@ struct Marks {
     split_bars: bool
     /// How many bars fit side by side at one place.
     slots: u64
-    /// Boxes only: the ends of the whiskers, and values beyond them with the box they belong to.
-    low: Vec<f64>
-    high: Vec<f64>
-    outliers: Vec<(u64, f64)>
     /// A matching point layer already displays every observation.
     raw_points: bool = false
     /// Densities and trends.
     curves: Vec<Curve>
     /// Whether the filled part of curves, or the whiskers of boxes, run along x.
     across: bool
-    /// The bandwidth of each density.
-    widths: Vec<f64>
-    /// For the report.
-    spreads: Vec<Spread>
-    fits: Vec<Fit>
-    regions: Vec<Region>
-    ellipses: Vec<Ellipse>
-    /// The groups that don't look like one normal cloud.
-    odd: Vec<str>
-    means: Vec<MeanRange>
-    /// Brackets only: where they go, and what they compare.
-    versus: Vec<Versus>
-    compared: Vec<Comparison>
-    /// Brackets only: groups whose rows go in pairs, and the column that says so.
-    paired: Vec<str>
     /// Text at bars only: where the bar and a range on it end.
     past: Vec<f64>
     /// Groups with too few rows for a trend or a range.
     skipped: Vec<str>
-    /// Groups with too few rows for a band around their smooth trend.
-    bare: Vec<str>
+    detail: Detail
 }
+
+/// What only one kind of chart has, next to the places that it shares with others.
+enum Detail {
+    Nothing
+    Arrows(Arrows)
+    Boxes(Boxes)
+    Densities(Densities)
+    Trends(Trends)
+    Regions(Vec<Region>)
+    Ellipses(Ellipses)
+    /// The ranges that were worked out, and none for those of the data.
+    Ranges(Vec<MeanRange>)
+    Brackets(Brackets)
+}
+
+/// How far each arrow goes along x and y.
+struct Arrows { u: Vec<f64>, v: Vec<f64> }
+
+/// The ends of the whiskers, and values beyond them with the box they belong to.
+struct Boxes { low: Vec<f64>, high: Vec<f64>, outliers: Vec<(u64, f64)>, spreads: Vec<Spread> }
+
+/// The bandwidth of each density, and its values in numbers.
+struct Densities { widths: Vec<f64>, spreads: Vec<Spread> }
+
+/// Straight trends in numbers, and the groups with too few rows for a band around their smooth trend.
+struct Trends { fits: Vec<Fit>, bare: Vec<str> }
+
+/// Ellipses in numbers, and the groups that don't look like one normal cloud.
+struct Ellipses { list: Vec<Ellipse>, odd: Vec<str> }
+
+/// Where brackets go, what they compare, and the groups whose rows go in pairs with the column that says so.
+struct Brackets { versus: Vec<Versus>, compared: Vec<Comparison>, paired: Vec<str> }
 
 priv fn picked(list: Vec<f64>, keep: Vec<u64>, n: u64) -> Vec<f64> { if list.len() == n && n > 0 { [list[k] for k in keep] } else { list.clone() } }
 
@@ -79,30 +88,31 @@ fn Marks.only(m: Marks, panel: u64) -> Marks {
     let keep: Vec<u64> = [k for k in 0..n if m.panel[k] == panel]
     out.x = picked(m.x, keep, n)
     out.y = picked(m.y, keep, n)
-    out.u = picked(m.u, keep, n)
-    out.v = picked(m.v, keep, n)
     out.lo = picked(m.lo, keep, n)
     out.hi = picked(m.hi, keep, n)
     out.from = picked(m.from, keep, n)
     out.to = picked(m.to, keep, n)
-    out.low = picked(m.low, keep, n)
-    out.high = picked(m.high, keep, n)
     out.past = picked(m.past, keep, n)
     out.words = if m.words.len() == n && n > 0 { [m.words[k].clone() for k in keep] } else { m.words.clone() }
-    out.outliers = [o for o in m.outliers if m.panel_of(o.0) == panel]
-    out.versus = [v.clone() for v in m.versus if v.panel == panel]
+    out.detail = match m.detail {
+        .Arrows(a) => .Arrows(Arrows { u: picked(a.u, keep, n), v: picked(a.v, keep, n) })
+        .Boxes(o) => .Boxes(Boxes { low: picked(o.low, keep, n), high: picked(o.high, keep, n), outliers: [v for v in o.outliers if m.panel_of(v.0) == panel], spreads: [] })
+        .Brackets(k) => .Brackets(Brackets { versus: [v.clone() for v in k.versus if v.panel == panel], compared: [], paired: [] })
+        // These only have numbers for the report.
+        .Nothing | .Densities(_) | .Trends(_) | .Regions(_) | .Ellipses(_) | .Ranges(_) => .Nothing
+    }
     out
 }
 
 fn Marks.new() -> Marks {
     Marks {
-        x: [], y: [], panel: [], split: [], color: [], size: [], u: [], v: [], shape: [], lo: [], hi: [], from: [], to: []
+        x: [], y: [], panel: [], split: [], color: [], size: [], shape: [], lo: [], hi: [], from: [], to: []
         value: [], count: [], words: [], row: [], bins: .None, split_bars: false, slots: 1
-        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], regions: [], ellipses: [], odd: [], means: [], versus: [], compared: [], paired: [], past: [], skipped: [], bare: []
+        curves: [], across: false, past: [], skipped: [], detail: .Nothing
     }
 }
 
-fn Marks.len(m: Marks) -> u64 { std.num.max(std.num.max(m.x.len(), m.to.len()), std.num.max(m.curves.len(), m.versus.len())) }
+fn Marks.len(m: Marks) -> u64 { std.num.max(std.num.max(m.x.len(), m.to.len()), std.num.max(m.curves.len(), if m.detail is .Brackets(k) { k.versus.len() } else { 0 })) }
 
 /// Equal steps along an axis. On a log scale the steps are equal on the page.
 @derive(Copy, Eq)
@@ -391,8 +401,7 @@ priv fn plain_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>) -> Marks {
     // Words next to a sized point have to know how big it is.
     let size = if layer.geom is .Text { b.size() } else { u.size }
     if size is .Some(c) { m.size = [b.columns[c].values[r] for r in order] }
-    if u.u is .Some(c) { m.u = [b.columns[c].values[r] for r in order] }
-    if u.v is .Some(c) { m.v = [b.columns[c].values[r] for r in order] }
+    if layer.geom is .Arrow { m.detail = .Arrows(Arrows { u: [b.columns[u.u ?? 0].values[r] for r in order], v: [b.columns[u.v ?? 0].values[r] for r in order] }) }
     if layer.geom is .Text {
         m.words = if u.label is .Some(c) { [label_words(b.columns[c], r) for r in order] } else if layer.set.label is .Some(text) {
             Vec.filled<str>(order.len(), text.clone())

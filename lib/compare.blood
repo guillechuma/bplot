@@ -259,6 +259,7 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
     let split_by = Uses { group: if inside { u.group } else { .None }, ..u }
     let cells = gather(b, split_by, rows, positions, measure, false)
     let m = Marks.new()
+    let own = Brackets { versus: [], compared: [], paired: [] }
     for c in cells {
         m.panel.push(c.panel)
         m.split.push(c.split)
@@ -300,33 +301,26 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
                 if u.subject is .None && !(layer.stat is .Some(.Identity)) {
                     let (one, other) = (rows_in(cells[p], b, split_by, rows, positions), rows_in(cells[q], b, split_by, rows, positions))
                     if pairing(b.subjects, one, other) is .Some(name) {
-                        m.paired.push("`$name` in ${found.groups()}")
+                        own.paired.push("`$name` in ${found.groups()}")
                     }
                 }
-                m.versus.push(Versus { panel, a: spots[p], b: spots[q], words: layer.set.label.clone() ?? "" })
-                m.compared.push(move found)
+                own.versus.push(Versus { panel, a: spots[p], b: spots[q], words: layer.set.label.clone() ?? "" })
+                own.compared.push(move found)
             }
         }
     }
-    if m.versus.len() == 0 {
+    if own.versus.len() == 0 {
         fail one(Problem { code: "too_few_rows", at: "layers[$i]", message: if layer.stat is .Some(.PairedT) { "a paired test needs at least two subjects that don't all change by the same amount" } else { "a test needs at least two rows in each group, and some difference between them" }, suggest: "use the rows behind the means, or write a result you have with `set.label`" })
     }
     if !(layer.stat is .Some(.Identity)) {
-        let ps = holm([c.alone ?? 1.0 for c in m.compared])
+        let ps = holm([c.alone ?? 1.0 for c in own.compared])
         for k in 0..ps.len() {
-            m.versus[k].words = if layer.set.stars ?? false { stars(ps[k]) } else { p_words(ps[k]) }
-            m.compared[k].p = .Some(ps[k])
-            if ps.len() == 1 { m.compared[k].alone = .None }
+            own.versus[k].words = if layer.set.stars ?? false { stars(ps[k]) } else { p_words(ps[k]) }
+            own.compared[k].p = .Some(ps[k])
+            if ps.len() == 1 { own.compared[k].alone = .None }
         }
     }
-    m.panel = []
-    m.split = []
-    m.value = []
-    m.lo = []
-    m.hi = []
-    m.from = []
-    m.to = []
-    m
+    Marks { slots: m.slots, skipped: m.skipped.clone(), detail: .Brackets(move own), ..Marks.new() }
 }
 
 /// The two groups, and where they are when that isn't clear.
@@ -378,8 +372,8 @@ priv fn pairs_of(b: Bound, spec: Spec, u: Uses, i: u64, names: u64) -> (Vec<(u64
 }
 
 /// Finds the highest marks of the other layers below each bracket.
-priv fn rest_on(mut m: Marks, all: Vec<Marks>, spec: Spec, b: Bound, i: u64) {
-    for v in mut m.versus {
+priv fn rest_on(mut own: Brackets, all: Vec<Marks>, spec: Spec, b: Bound, i: u64) {
+    for v in mut own.versus {
         for j in 0..all.len() {
             if j == i { continue }
             if spec.layers[j].geom is .Text { v.clear_words(all[j], spec.layers[j].set.size ?? TICK, b.layers[i].flat) } else { v.clear_marks(all[j], b.layers[i].flat) }
@@ -398,9 +392,11 @@ priv fn Versus.clear_marks(mut v: Versus, o: Marks, flat: bool) {
     for k in 0..o.to.len() {
         if !v.spans(o.panel_of(k), (o.lo[k] + o.hi[k]) / 2.0) { continue }
         v.top = v.top.max(o.from[k]).max(o.to[k])
-        if k < o.high.len() { v.top = v.top.max(o.high[k]) }
     }
-    for (k, value) in o.outliers { if v.spans(o.panel_of(k), (o.lo[k] + o.hi[k]) / 2.0) { v.top = v.top.max(value) } }
+    if o.detail is .Boxes(w) {
+        for k in 0..w.high.len() { if v.spans(o.panel_of(k), (o.lo[k] + o.hi[k]) / 2.0) { v.top = v.top.max(w.high[k]) } }
+        for (k, value) in w.outliers { if v.spans(o.panel_of(k), (o.lo[k] + o.hi[k]) / 2.0) { v.top = v.top.max(value) } }
+    }
     for k in 0..o.x.len() {
         let (at, value) = if flat { (o.y[k], o.x[k]) } else { (o.x[k], o.y[k]) }
         if !value.is_nan() && v.spans(o.panel_of(k), at) { v.top = v.top.max(value) }
@@ -433,16 +429,20 @@ priv struct Perch {
     past: Vec<(f64, f64)>
 }
 
+/// Where the brackets of a layer go.
+priv fn Marks.versus(m: Marks) -> Vec<Versus> { if m.detail is .Brackets(k) { k.versus.clone() } else { [] } }
+
 /// How far the words of brackets reach away from the marks.
-priv fn words_depth(m: Marks, size: f64, flat: bool) -> f64 { if flat { widest([v.words.clone() for v in m.versus], size) } else { size * font.CAP_HEIGHT } }
+priv fn words_depth(m: Marks, size: f64, flat: bool) -> f64 { if flat { widest([v.words.clone() for v in m.versus()], size) } else { size * font.CAP_HEIGHT } }
 
 /// The brackets of one panel from all layers, each over those that it would touch.
 priv fn perches(spec: Spec, all: Vec<Marks>, f: Frame, flat: bool, panel: u64) -> Vec<Perch> {
     let order: Vec<(u64, u64)> = []
-    for i in 0..all.len() { for k in 0..all[i].versus.len() { if all[i].versus[k].panel == panel { order.push((i, k)) } } }
+    let versus: Vec<Vec<Versus>> = [m.versus() for m in all]
+    for i in 0..all.len() { for k in 0..versus[i].len() { if versus[i][k].panel == panel { order.push((i, k)) } } }
     // Short ones go below long ones, which often go over them.
     order.sort_by({ (p: (u64, u64), q: (u64, u64)) -> std.Ordering =>
-        let (v, w) = (all[p.0].versus[p.1].clone(), all[q.0].versus[q.1].clone())
+        let (v, w) = (versus[p.0][p.1].clone(), versus[q.0][q.1].clone())
         let lengths = (v.a - v.b).abs().cmp((w.a - w.b).abs())
         if lengths != .Equal { return lengths }
         let places = v.a.min(v.b).cmp(w.a.min(w.b))
@@ -452,7 +452,7 @@ priv fn perches(spec: Spec, all: Vec<Marks>, f: Frame, flat: bool, panel: u64) -
     let out: Vec<Perch> = []
     let reach: Vec<(f64, f64)> = []
     for (i, k) in order {
-        let v = all[i].versus[k].clone()
+        let v = versus[i][k].clone()
         let size = spec.layers[i].set.size ?? TICK
         let tight = if all[i].slots > 1 { squeeze_beside(spec, all[i], f, flat) } else { 1.0 }
         let deep = words_depth(all[i], size, flat) + UNDER_WORDS + BRACKET_ENDS
@@ -505,6 +505,7 @@ priv fn with_brackets(spec: Spec, b: Bound, art: Art, is_x: bool, w: f64, h: f64
 priv fn draw_brackets(spec: Spec, all: Vec<Marks>, i: u64, f: Frame, flat: bool, color: u32, mut shapes: Vec<Shape>) -> u64 {
     let size = spec.layers[i].set.size ?? TICK
     let (cut, tall): (u64, f64) = (0, size * font.CAP_HEIGHT)
+    let versus = all[i].versus()
     let deep = words_depth(all[i], size, flat)
     for panel in 0..f.panels.len() {
         let p = f.panels[panel]
@@ -524,7 +525,7 @@ priv fn draw_brackets(spec: Spec, all: Vec<Marks>, i: u64, f: Frame, flat: bool,
             let tip = line - away * BRACKET_ENDS
             let inset = if q.to - q.from > 12.0 { 3.0 } else { 0.0 }
             let (from, to, middle) = (q.from + inset, q.to - inset, (q.from + q.to) / 2.0)
-            let words = all[i].versus[q.versus].words.clone()
+            let words = versus[q.versus].words.clone()
             if flat {
                 shapes.push(.Path { points: [(tip, from), (line, from), (line, to), (tip, to)], width: 1.2, color })
                 shapes.push(.Text { x: line + away * UNDER_WORDS, y: middle + tall / 2.0, text: words, size, weight: .Regular, align: if away > 0.0 { .Start } else { .End }, angle: 0.0, color })

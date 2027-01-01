@@ -135,9 +135,11 @@ priv fn ready_from(asked: Spec, move columns: ReadColumns, facts: Vec<Fact>) -> 
         if spec.layers[i].geom is .Text && marks[i].to.len() > 0 && !names_medians(spec, i) { marks[i].past = past_ranges(marks[i], marks, spec) }
         if spec.layers[i].geom is .Bracket {
             if fills(spec) { fail one(Problem { code: "not_for_geom", at: "layers[$i].geom", message: "a bracket compares the numbers in the rows, and these bars show shares", suggest: "remove the bracket, or the `fill` position" }) }
-            let own = marks[i].clone()
-            rest_on(mut own, marks, spec, b, i)
-            marks[i] = move own
+            if marks[i].detail is .Brackets(k) {
+                let own = k.clone()
+                rest_on(mut own, marks, spec, b, i)
+                marks[i].detail = .Brackets(move own)
+            }
         }
         if !(spec.layers[i].geom is .Range) { continue }
         for j in 0..i {
@@ -377,10 +379,10 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
             // The height of a density stands on zero, like a bar.
             if spec.layers[i].mark() is .Density && marks[i].across == is_x && c.line.len() > 0 { bars = true }
         }
-        if marks[i].across == is_x {
-            for v in marks[i].low { lo = lo.min(v) }
-            for v in marks[i].high { hi = hi.max(v) }
-            for (_, v) in marks[i].outliers { lo = lo.min(v); hi = hi.max(v) }
+        if marks[i].detail is .Boxes(w) && marks[i].across == is_x {
+            for v in w.low { lo = lo.min(v) }
+            for v in w.high { hi = hi.max(v) }
+            for (_, v) in w.outliers { lo = lo.min(v); hi = hi.max(v) }
         }
         // Rules are in every panel. A text is only in its own, where its place is already among the marks.
         let v = constant_place(if is_x { spec.layers[i].set.x.clone() } else { spec.layers[i].set.y.clone() }, side, b.columns)
@@ -784,7 +786,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
                 let preferred = (other == spec.layers[i].mark() && j < i) || (other is .Density && spec.layers[i].geom is .Box)
                 if preferred && same_sample(b, usable, i, j) && same_sample(b, usable, j, i) { break true }
             } else { false }
-            if !prior { small_groups(art.marks[i], spec.layers[i].geom, i, mut warnings, mut notes) }
+            if !prior { small_groups(art.marks[i], i, mut warnings, mut notes) }
         }
     }
     for i in 0..layers.len() {
@@ -873,8 +875,9 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         }
     }
     for i in 0..spec.layers.len() {
+        let .Densities(own) = art.marks[i].detail else { continue }
         if !(spec.layers[i].mark() is .Density) || asked.layers[i].bandwidth is .Some(_) { continue }
-        let (lo, hi) = extent(art.marks[i].widths)
+        let (lo, hi) = extent(own.widths)
         let u = b.layers[i]
         let kind = if art.marks[i].across { b.y.kind } else { b.x.kind }
         // On a log axis the bandwidth is a ratio, which `bandwidth` would take as log10.
@@ -886,12 +889,12 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         })
     }
     for i in 0..spec.layers.len() {
-        if art.marks[i].regions.is_empty() { continue }
-        let shares: Vec<str> = [percent_of(l.share) for l in art.marks[i].regions[0].lines]
+        let .Regions(regions) = art.marks[i].detail else { continue }
+        let shares: Vec<str> = [percent_of(l.share) for l in regions[0].lines]
         // Points at the same place are all inside a line, or none of them.
         let worst: Option<(Region, SharedLine)> = .None
         let most = 0.05
-        for g in art.marks[i].regions {
+        for g in regions {
             for l in g.lines {
                 // One point can't be divided.
                 let off = (l.inside.to_f64() - 1.0) / g.rows.to_f64() - l.share
@@ -912,8 +915,8 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     }
     about_arrows(spec, b, art, placed.arrows, mut warnings, mut notes)
     for i in 0..spec.layers.len() {
-        let (m, u) = (art.marks[i].clone(), b.layers[i])
-        if m.ellipses.is_empty() { continue }
+        let .Ellipses(own) = art.marks[i].detail else { continue }
+        let u = b.layers[i]
         let each = "${if u.color is .Some(_) { " of each color" } else if u.group is .Some(_) { " of each group" } else { "" }}${if b.grid.count > 1 { " in each panel" } else { "" }}"
         let caption = std.text.ascii_lower_str(spec.labels.caption)
         if spec.layers[i].stat is .Some(.Mean) {
@@ -930,17 +933,17 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
                 suggest: if said { "" } else { "say in the caption that the ellipses are for ${std.text.join(shares, ", ")} of the points" }
             })
         }
-        if m.odd.len() > 0 {
+        if own.odd.len() > 0 {
             warnings.push(Problem {
-                code: "not_normal", at: "layers[$i]", message: "${if m.odd.len() == 1 && m.odd[0] == "" { "the points aren't" } else { "the points of ${std.text.join(m.odd[0..std.num.min(m.odd.len(), 5)].to_vec(), "; ")} aren't" }} like one normal cloud, so an ellipse doesn't describe them well"
-                suggest: if (for e in m.ellipses { if e.rows >= FEWEST_PAIRS { break true } } else { false }) { "use `contour` with the `density` stat, which follows any shape" } else { "remove the ellipse, and show the points" }
+                code: "not_normal", at: "layers[$i]", message: "${if own.odd.len() == 1 && own.odd[0] == "" { "the points aren't" } else { "the points of ${std.text.join(own.odd[0..std.num.min(own.odd.len(), 5)].to_vec(), "; ")} aren't" }} like one normal cloud, so an ellipse doesn't describe them well"
+                suggest: if (for e in own.list { if e.rows >= FEWEST_PAIRS { break true } } else { false }) { "use `contour` with the `density` stat, which follows any shape" } else { "remove the ellipse, and show the points" }
             })
         }
     }
     for i in 0..spec.layers.len() {
-        if !(spec.layers[i].geom is .Range) || !(spec.layers[i].stat is .Some(.Mean)) { continue }
+        let .Ranges(ranges) = art.marks[i].detail else { continue }
+        if !(spec.layers[i].stat is .Some(.Mean)) { continue }
         let u = b.layers[i]
-        let ranges = art.marks[i].means
         let percent = short((spec.layers[i].confidence ?? 0.95) * 100.0)
         let shares = for r in ranges { if r.method is .Some(.Wilson) { break true } } else { false }
         let means = for r in ranges { if r.method is .Some(.StudentT) { break true } } else { false }
@@ -952,8 +955,8 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         })
     }
     for i in 0..spec.layers.len() {
-        if !(spec.layers[i].geom is .Bracket) { continue }
-        let count = art.marks[i].compared.len()
+        let .Brackets(own) = art.marks[i].detail else { continue }
+        let count = own.compared.len()
         let at = "layers[$i]"
         if spec.layers[i].stat is .Some(.Identity) { notes.push(Problem { code: "given_result", at, message: "the bracket shows `${spec.layers[i].set.label ?? ""}` as the spec has it. Nothing was tested" }); continue }
         let paired = spec.layers[i].stat is .Some(.PairedT)
@@ -965,7 +968,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         let fixed = if count > 1 { ", corrected for $count comparisons with Holm's method" } else { "" }
         notes.push(Problem {
             code: "tested_groups", at, message: if paired { "the p-values are from $method$fixed, matched by subject" } else { "the p-values are from $method$fixed. It takes every row for a separate subject, so it isn't for repeated measurements of the same ones" }
-            suggest: if !art.marks[i].paired.is_empty() || explained { "" } else { "say in a caption: ${if stars { "* p < 0.05, ** p < 0.01, *** p < 0.001, " } else { "" }}$method$fixed" }
+            suggest: if !own.paired.is_empty() || explained { "" } else { "say in a caption: ${if stars { "* p < 0.05, ** p < 0.01, *** p < 0.001, " } else { "" }}$method$fixed" }
         })
     }
     for n in read_as {
@@ -1095,65 +1098,63 @@ priv fn twin(spec: Spec, b: Bound, art: Art, i: u64) -> Option<u64> {
 /// Places reported for each smooth trend.
 priv const SMOOTH_VALUES: u64 = 5
 
+/// A few places on each smooth trend, which are enough to tell its shape.
+priv fn list_smooth(b: Bound, u: Uses, m: Marks, mut out: LayerReport) {
+    for c in m.curves[0..std.num.min(m.curves.len(), MOST_VALUES / SMOOTH_VALUES)] {
+        for k in 0..SMOOTH_VALUES {
+            let at = k * (c.place.len() - 1) / (SMOOTH_VALUES - 1)
+            out.values.push(Worked { panel: panel_name(b.grid, c.panel), at: label_of(b.columns[u.x ?? 0], c.place[at]), color: color_name(b, u, c.color), group: group_name(b, u, c.split), value: c.line[at] })
+        }
+    }
+}
+
 priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> LayerReport {
     let layer = spec.layers[i].clone()
     let u = b.layers[i]
     let stat = layer.stat ?? .Identity
     let out = LayerReport { weight: layer.weight.clone(), confidence: if (layer.geom is .Trend | .Ellipse && !(stat is .Normal)) || (layer.geom is .Range && stat is .Mean) { .Some(layer.confidence ?? 0.95) } else { .None }, geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.mark() is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [], comparisons: [] }
-    if layer.geom is .Bracket {
-        out.comparisons = m.compared[0..std.num.min(m.compared.len(), MOST_VALUES)].to_vec()
-        if m.compared.len() > MOST_VALUES { out.more = .Some(m.compared.len() - MOST_VALUES) }
-        return out
-    }
     if layer.geom is .Text | .Rule | .Band || (layer.geom is .Range && stat is .Identity) { return out }
-    if layer.geom is .Arrow {
-        out.arrows = arrow_groups(b, u, m)
-        if out.arrows.len() > MOST_VALUES { out.more = .Some(out.arrows.len() - MOST_VALUES); out.arrows.truncate(MOST_VALUES) }
-        return out
-    }
     if layer.mark() is .Point && stat is .Identity { list_points(spec, b, i, rows, mut out); return out }
     let along_names = m.bins is .Some(_) || (if u.flat { b.y.kind } else { b.x.kind }) is .Category
-    if layer.geom is .Range {
-        let keys: Vec<str> = []
-        let lines: Vec<u64> = []
-        for r in m.means {
-            let key = "${r.panel}\n${r.color}"
-            let n = for k in 0..keys.len() { if keys[k] == key { break k } } else { keys.len() }
-            if n == keys.len() { keys.push(key) }
-            lines.push(n)
+    let count = match m.detail {
+        .Nothing => 0
+        .Arrows(a) => { out.arrows = arrow_groups(b, u, m, a); out.arrows.len() }
+        .Brackets(k) => { out.comparisons = k.compared.clone(); out.comparisons.len() }
+        .Ellipses(e) => { out.ellipses = e.list.clone(); out.ellipses.len() }
+        .Regions(list) => { out.regions = list.clone(); out.regions.len() }
+        .Boxes(o) => { out.spreads = o.spreads.clone(); out.spreads.len() }
+        .Densities(d) => { out.spreads = d.spreads.clone(); out.spreads.len() }
+        .Trends(t) => {
+            out.fits = t.fits.clone()
+            if stat is .Smooth { list_smooth(b, u, m, mut out) }
+            out.fits.len()
         }
-        let (some, listed) = chosen([k for k in 0..m.means.len()], lines, [r.mean for r in m.means], along_names)
-        out.ranges = [m.means[k].clone() for k in some]
-        out.listed = listed
-        if m.means.len() > some.len() { out.more = .Some(m.means.len() - some.len()) }
-        return out
-    }
-    if m.ellipses.len() > 0 {
-        out.ellipses = m.ellipses[0..std.num.min(m.ellipses.len(), MOST_VALUES)].to_vec()
-        if m.ellipses.len() > MOST_VALUES { out.more = .Some(m.ellipses.len() - MOST_VALUES) }
-        return out
-    }
-    if m.regions.len() > 0 {
-        out.regions = m.regions[0..std.num.min(m.regions.len(), MOST_VALUES)].to_vec()
-        if m.regions.len() > MOST_VALUES { out.more = .Some(m.regions.len() - MOST_VALUES) }
-        return out
-    }
-    if m.spreads.len() + m.fits.len() > 0 || m.curves.len() > 0 {
-        out.spreads = [s.clone() for s in m.spreads[0..std.num.min(m.spreads.len(), MOST_VALUES)]]
-        out.fits = [f.clone() for f in m.fits[0..std.num.min(m.fits.len(), MOST_VALUES)]]
-        if stat is .Smooth {
-            // A few places are enough to tell the shape.
-            for c in m.curves[0..std.num.min(m.curves.len(), MOST_VALUES / SMOOTH_VALUES)] {
-                for k in 0..SMOOTH_VALUES {
-                    let at = k * (c.place.len() - 1) / (SMOOTH_VALUES - 1)
-                    out.values.push(Worked { panel: panel_name(b.grid, c.panel), at: label_of(b.columns[u.x ?? 0], c.place[at]), color: color_name(b, u, c.color), group: group_name(b, u, c.split), value: c.line[at] })
-                }
+        .Ranges(means) => {
+            let keys: Vec<str> = []
+            let lines: Vec<u64> = []
+            for r in means {
+                let key = "${r.panel}\n${r.color}"
+                let n = for k in 0..keys.len() { if keys[k] == key { break k } } else { keys.len() }
+                if n == keys.len() { keys.push(key) }
+                lines.push(n)
             }
+            let (some, listed) = chosen([k for k in 0..means.len()], lines, [r.mean for r in means], along_names)
+            out.ranges = [means[k].clone() for k in some]
+            out.listed = listed
+            if means.len() > some.len() { out.more = .Some(means.len() - some.len()) }
+            0
         }
-        let all = std.num.max(m.spreads.len(), m.fits.len())
-        if all > MOST_VALUES { out.more = .Some(all - MOST_VALUES) }
-        return out
     }
+    if count > MOST_VALUES {
+        out.more = .Some(count - MOST_VALUES)
+        out.arrows.truncate(MOST_VALUES)
+        out.comparisons.truncate(MOST_VALUES)
+        out.ellipses.truncate(MOST_VALUES)
+        out.regions.truncate(MOST_VALUES)
+        out.spreads.truncate(MOST_VALUES)
+        out.fits.truncate(MOST_VALUES)
+    }
+    if !(m.detail is .Nothing) { return out }
     if u.tile {
         list_tiles(b, u, m, mut out)
         return out
@@ -1266,16 +1267,16 @@ priv fn overlap_advice(spec: Spec, b: Bound, m: Marks, i: u64) -> str {
     "set `opacity` to 0.3 or `size` to 3 in the layer's `set`"
 }
 
-priv fn small_groups(m: Marks, geom: Geom, i: u64, mut warnings: Vec<Problem>, mut notes: Vec<Problem>) {
-    let limit: u64 = if geom is .Box { 5 } else { 10 }
-    let counts = [s.rows for s in m.spreads if s.rows < limit]
+priv fn small_groups(m: Marks, i: u64, mut warnings: Vec<Problem>, mut notes: Vec<Problem>) {
+    let (spreads, limit): (Vec<Spread>, u64) = match m.detail { .Boxes(o) => (o.spreads.clone(), 5), .Densities(d) => (d.spreads.clone(), 10), _ => return }
+    let counts = [s.rows for s in spreads if s.rows < limit]
     if counts.is_empty() { return }
     let fewest = counts[0]
     let most = counts[0]
     for n in counts { fewest = std.num.min(fewest, n); most = std.num.max(most, n) }
     let count = if fewest == most { "$most" } else { "$fewest–$most" }
     let who = if counts.len() == 1 { "1 group has" } else { "${counts.len()} groups have" }
-    let detail = if counts.len() == m.spreads.len() { "" } else { " (see `spreads` for counts by group)" }
+    let detail = if counts.len() == spreads.len() { "" } else { " (see `spreads` for counts by group)" }
     let message = "$who $count ${if most == 1 { "observation" } else { "observations" }}${if counts.len() > 1 { " each" } else { "" }}$detail"
     let problem = Problem { code: "few_rows", at: "layers[$i]", message }
     if m.raw_points {
@@ -1315,19 +1316,19 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
     if layer.geom is .Bracket && m.skipped.len() > 0 {
         warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "pair has" } else { "pairs have" }} no test because ${if layer.stat is .Some(.PairedT) { "there is a single subject or all change by the same amount" } else { "a group has a single row or no value differs" }}: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
     }
-    if layer.geom is .Bracket && m.paired.len() > 0 {
+    if m.detail is .Brackets(k) && k.paired.len() > 0 {
         warnings.push(Problem {
             code: "paired_rows", at: at.clone()
-            message: "values recur across groups for ${std.text.join(m.paired[0..std.num.min(m.paired.len(), 5)].to_vec(), ", ")}. The test assumes independent observations."
+            message: "values recur across groups for ${std.text.join(k.paired[0..std.num.min(k.paired.len(), 5)].to_vec(), ", ")}. The test assumes independent observations."
             suggest: "check for repeated measurements. If present, use an analysis that accounts for them and supply its result with `set.label` and `pairs`"
         })
     }
-    if layer.geom is .Bracket && placed.cut[i] > 0 {
-        warnings.push(Problem { code: "hidden_brackets", at: at.clone(), message: "${placed.cut[i]} of ${m.versus.len()} brackets have no room over the marks, so they aren't drawn", suggest: if (if b.layers[i].flat { b.x } else { b.y }).domain is .Some(_) { "widen or remove `domain`" } else { "choose fewer `pairs`, or use a larger `size`" } })
+    if m.detail is .Brackets(k) && placed.cut[i] > 0 {
+        warnings.push(Problem { code: "hidden_brackets", at: at.clone(), message: "${placed.cut[i]} of ${k.versus.len()} brackets have no room over the marks, so they aren't drawn", suggest: if (if b.layers[i].flat { b.x } else { b.y }).domain is .Some(_) { "widen or remove `domain`" } else { "choose fewer `pairs`, or use a larger `size`" } })
         return
     }
-    if layer.mark() is .Trend && m.bare.len() > 0 {
-        let who = [name.clone() for name in m.bare if name != ""]
+    if m.detail is .Trends(t) && t.bare.len() > 0 {
+        let who = [name.clone() for name in t.bare if name != ""]
         warnings.push(Problem { code: "no_band", at: at.clone(), message: "there are too few points to tell how sure the smooth trend${if who.len() > 0 { " of ${listed(who)}" } else { "" }} is, so it has no band", suggest: "leave out `stat` for a straight trend" })
     }
     if layer.geom is .Bar && layer.stat is .Some(.Count) {

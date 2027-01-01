@@ -113,6 +113,7 @@ priv fn ellipse_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -
     let levels: Vec<f64> = if of_mean { [layer.confidence ?? USUAL_ELLIPSE] } else if layer.shares.is_empty() { [USUAL_ELLIPSE] } else { layer.shares.clone() }
     let (kx, ky) = (b.x.kind, b.y.kind)
     let m = Marks.new()
+    let own = Ellipses { list: [], odd: [] }
     for k in 0..across.len() {
         let c = across[k].clone()
         let xs: Vec<f64> = [kx.even(x) for x in c.values]
@@ -120,13 +121,13 @@ priv fn ellipse_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -
         let s = NormalCloud.of(xs, ys) ?? { m.skipped.push(who(b, u, c)); continue }
         if !of_mean {
             let most = (1.5 / s.n.sqrt()).max(0.1)
-            if s.gap(xs, ys) > most && spread_gap(xs, ys) > most { m.odd.push(who(b, u, c)) }
+            if s.gap(xs, ys) > most && spread_gap(xs, ys) > most { own.odd.push(who(b, u, c)) }
         }
         for level in levels {
             let reach = if of_mean { s.reach_of_mean(level) } else { s.reach_of_points(level) }
             let line = s.line(reach)
             m.curves.push(Curve { panel: c.panel, split: c.split, color: c.color, place: [kx.uneven(p.0) for p in line], low: [], high: [], line: [ky.uneven(p.1) for p in line] })
-            m.ellipses.push(Ellipse {
+            own.list.push(Ellipse {
                 panel: panel_name(b.grid, c.panel), color: color_name(b, u, c.color), group: group_name(b, u, c.split), rows: xs.len()
                 of: if of_mean { .Mean } else { .Points }, share: if of_mean { .None } else { .Some(level) }, confidence: if of_mean { .Some(level) } else { .None }
                 x: along(b.columns[u.x ?? 0], kx, s.x, reach * s.wide), y: along(b.columns[u.y ?? 0], ky, s.y, reach * s.tall), r: s.r
@@ -134,9 +135,10 @@ priv fn ellipse_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -
             })
         }
     }
-    if m.ellipses.is_empty() {
+    if own.list.is_empty() {
         fail one(Problem { code: "too_few_rows", at: "layers[$i]", message: "an ellipse needs at least $FEWEST_FOR_ELLIPSE rows that aren't all on one line", suggest: "use `point` instead" })
     }
+    m.detail = .Ellipses(move own)
     m
 }
 
