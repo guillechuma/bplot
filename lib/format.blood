@@ -157,20 +157,31 @@ fn Format.tick_texts(f: Format, xs: Vec<f64>, share: f64, most: u8) -> Option<Ve
     .Some([f.text(xs[i], if f.kind is .Short { own[i] } else { all }, bare) for i in 0..xs.len()])
 }
 
-/// Labels with the digits that ticks need, whatever the format says, or none when it takes too many.
-fn Format.longer_texts(f: Format, xs: Vec<f64>, share: f64, each: bool) -> Option<Vec<str>> {
+/// Labels with the digits that ticks need, whatever the format says, or none when it takes too many. When `alone` isn't 0,
+/// each has its own number of decimals, up to that.
+fn Format.longer_texts(f: Format, xs: Vec<f64>, share: f64, alone: u8) -> Option<Vec<str>> {
     let free = Format { decimals: .None, ..f.clone() }
-    if each {
+    if alone > 0 {
         // Places on a log axis differ too much in size for the same decimals.
-        let alone: Vec<str> = []
-        for x in xs { alone.push((free.tick_texts([x], share, 4) ?? break)[0].clone()) }
-        if alone.len() == xs.len() && !(f.kind is .Power) { return .Some(alone) }
+        let apart: Vec<str> = []
+        for x in xs { apart.push((free.tick_texts([x], share, alone) ?? break)[0].clone()) }
+        if apart.len() == xs.len() && !(f.kind is .Power) { return .Some(apart) }
     } else if free.tick_texts(xs, share, if f.kind is .Short { 3 } else { 6 }) is .Some(found) { return .Some(found) }
     if f.kind is .Percent { return (Format { kind: .Power, after: "%${f.after}", ..free }).tick_texts([100.0 * x for x in xs], share, 10) }
-    if f.kind is .Short && !each {
+    if f.kind is .Short && alone == 0 {
         if (Format { kind: .Plain, commas: true, ..free.clone() }).tick_texts(xs, share, 6) is .Some(found) { return .Some(found) }
     }
     (Format { kind: .Power, ..free }).tick_texts(xs, share, 10)
+}
+
+/// Shares that each say their own place. How far one is from 1 matters as much as how far it is from 0.
+fn Format.share_texts(f: Format, xs: Vec<f64>, share: f64) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    for x in xs {
+        let free = share * ((1.0 - x) / x).min(1.0)
+        out.push((f.tick_texts([x], free, 10) ?? f.longer_texts([x], free, 10)?)[0].clone())
+    }
+    .Some(out)
 }
 
 /// The ticks that the format doesn't round, if they are evenly spaced.

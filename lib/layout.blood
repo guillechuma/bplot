@@ -48,7 +48,7 @@ fn AxisPlan.scale(a: AxisPlan, most_ticks: u64) -> Scale {
     if a.is_names { let s = category_scale(a.names, a.range.reversed); s.lo -= a.before; s.hi += a.after; return s }
     let s = a.range.scale(most_ticks)
     if a.blank { s.ticks = []; return s }
-    if a.ticks.len() > 0 { s.ticks = chosen_ticks(a.ticks, a.range.meaning, a.range.kind is .Time, a.range.format) }
+    if a.ticks.len() > 0 { s.ticks = chosen_ticks(a.ticks, a.range.meaning, a.range.kind, a.range.format) }
     if !a.signs { for t in mut s.ticks { t.label = unsigned(t.label) } }
     s
 }

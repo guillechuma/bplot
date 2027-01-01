@@ -104,6 +104,8 @@ pub struct Column {
     pub first: Vec<u64>
     /// How the spec wants its numbers written.
     pub format: Option<Format>
+    /// Whether it is on a logit axis, where 0.999 and 0.9999 are far apart.
+    pub on_logit: bool = false
 }
 
 /// The smallest and largest values in `rows`.

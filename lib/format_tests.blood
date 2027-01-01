@@ -75,12 +75,12 @@ test "ticks that a format can't tell apart get the digits that they need" {
 }
 
 /// The labels of ticks that the spec chose.
-priv fn chosen_labels(format: str, places: Vec<f64>) -> Vec<str> { [t.label.clone() for t in chosen_ticks(places, .Number, false, read_format(format))] }
+priv fn chosen_labels(format: str, places: Vec<f64>) -> Vec<str> { [t.label.clone() for t in chosen_ticks(places, .Number, .Linear, read_format(format))] }
 
 test "chosen ticks are only rounded a little" {
     assert chosen_labels("{.0f}", [0.0, 2.5, 5.0]) == ["0.0", "2.5", "5.0"] && chosen_labels("{,.0f}", [0.0, 3468.7, 6000.0]) == ["0", "3,469", "6,000"]
     assert chosen_labels("{.0f}", [0.01, 1.0]) == ["0.01", "1.00"]
-    assert [t.label.clone() for t in chosen_ticks([1000.01, 1000.02], .Number, false, .None)] == ["1000.01", "1000.02"]
+    assert [t.label.clone() for t in chosen_ticks([1000.01, 1000.02], .Number, .Linear, .None)] == ["1000.01", "1000.02"]
 }
 
 test "commas and capitals go with powers of ten" {

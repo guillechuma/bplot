@@ -187,6 +187,7 @@ priv fn ready_from(asked: Spec, move columns: ReadColumns, facts: Vec<Fact>) -> 
     let palette = palette_for(b, spec, usable[fullest].drawn)
     if palette.log && spec.scales.color.domain is .None { above_zero(b, usable)? }
     check_arrows(spec, b, marks)?
+    check_stacks(spec, b, marks)?
     let art = Art { x: axis_plans(spec, b, marks, true)?, y: axis_plans(spec, b, marks, false)?, palette: move palette, sizes: sizes_for(b, usable[fullest].drawn), marks: move marks }
     Ready { asked: asked.clone(), spec: move spec, b: move b, art: move art, usable: move usable, fullest, read, read_as, facts: facts.clone(), about_facts }
 }
@@ -274,7 +275,9 @@ priv fn check_constants(spec: Spec, b: Bound) fails { Problems } {
         for (channel, value, side) in [("x", spec.layers[i].set.x.clone(), b.x), ("y", spec.layers[i].set.y.clone(), b.y)] {
             let v = value ?? continue
             if spec.layers[i].geom is .Band && band_ends(.Some(v.clone()), side, b.columns) is .Some(_) { continue }
-            if !constant_place(.Some(v.clone()), side, b.columns).is_nan() { continue }
+            let place = constant_place(.Some(v.clone()), side, b.columns)
+            if side.kind.lacks(place) { problems.push(Problem { code: "out_of_range", at: "layers[$i].set.$channel", message: side.kind.limits() }); continue }
+            if !place.is_nan() { continue }
             let levels: Vec<str> = if side.names is .Some(c) { b.columns[c].levels.clone() } else { [] }
             let want = match side.holds {
                 .Names => "one of ${listed(levels)}"
@@ -347,7 +350,7 @@ priv fn reasons(dropped: Vec<Dropped>) -> str {
 priv fn reject(c: Column, side: Side, row: u64, any_place: bool) -> str {
     let x = c.values[row]
     if x.is_nan() { return if c.unreadable == 0 { "missing" } else if c.meaning.is_numeric() { "missing or not a number" } else { "missing or not a ${c.meaning.name()}" } }
-    if side.kind is .Log && x <= 0.0 { return "not above zero on a log scale" }
+    if side.kind.lacks(x) { return if side.kind is .Logit { "not between 0 and 1 on a logit scale" } else { "not above zero on a log scale" } }
     if any_place { return "" }
     if side.domain is .Some(ends) { if x < ends.0 || x > ends.1 { return "outside the domain" } }
     ""
@@ -362,6 +365,15 @@ priv fn is_free(spec: Spec, b: Bound, is_x: bool) -> bool {
     let side = if is_x { b.x } else { b.y }
     let shares = fills(spec) && (for u in b.layers { if u.flat == is_x { break true } } else { false })
     asked && b.grid.count > 1 && !(side.holds is .Names) && side.domain is .None && !shares
+}
+
+/// The same part of a bar would be longer at the bottom of a stack than higher up.
+priv fn check_stacks(spec: Spec, b: Bound, marks: Vec<Marks>) fails { Problems } {
+    for i in 0..marks.len() {
+        let (kind, channel) = if b.layers[i].flat { (b.x.kind, "x") } else { (b.y.kind, "y") }
+        if !(kind is .Sqrt) || !(spec.layers[i].geom is .Bar) || !(for v in marks[i].from { if v != 0.0 { break true } } else { false }) { continue }
+        fail one(Problem { code: "wrong_scale", at: "scales.$channel.type", message: "on a square root scale, the length of a part depends on what it is stacked on", suggest: "set `position` to `dodge` in `layers[$i]`, or leave out `type`" })
+    }
 }
 
 /// The plan of an axis for each panel, or one when they share it.
@@ -388,7 +400,7 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
         let lists: Vec<Vec<f64>> = if marks[i].to.len() > 0 {
             if along { [marks[i].from.clone(), marks[i].to.clone()] } else { [marks[i].lo.clone(), marks[i].hi.clone()] }
         } else if is_x { [marks[i].x.clone()] } else { [marks[i].y.clone()] }
-        for list in lists { for v in list { if !v.is_nan() && !(side.kind is .Log && v <= 0.0) { lo = lo.min(v); hi = hi.max(v) } } }
+        for list in lists { for v in list { if !v.is_nan() && !side.kind.lacks(v) { lo = lo.min(v); hi = hi.max(v) } } }
         if marks[i].to.len() > 0 && along && !(spec.layers[i].geom is .Dash | .Box | .Range) && !names_medians(spec, i) {
             bars = true
             if spec.layers[i].geom is .Text && !(spec.layers[i].position is .Some(.Fill)) { words_past_bars = true }
@@ -396,7 +408,7 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
         for c in marks[i].curves {
             let lists: Vec<Vec<f64>> = if marks[i].across == is_x { [c.low.clone(), c.high.clone(), c.line.clone()] } else { [c.place.clone()] }
             let origin = if marks[i].across == is_x { c.height_origin } else { c.place_origin }
-            for list in lists { for v in list { if v.is_finite() && !(side.kind is .Log && v <= 0.0) { lo = lo.min(origin + v); hi = hi.max(origin + v) } } }
+            for list in lists { for v in list { if v.is_finite() && !side.kind.lacks(v) { lo = lo.min(origin + v); hi = hi.max(origin + v) } } }
             // The height of a density stands on zero, like a bar.
             if spec.layers[i].geom is .Density && marks[i].across == is_x && c.line.len() > 0 { bars = true }
         }
@@ -408,14 +420,17 @@ priv fn axis_plan(spec: Spec, b: Bound, marks: Vec<Marks>, is_x: bool) -> AxisPl
         // Rules are in every panel. A text is only in its own, where its place is already among the marks.
         let v = constant_place(if is_x { spec.layers[i].set.x.clone() } else { spec.layers[i].set.y.clone() }, side, b.columns)
         if !v.is_nan() && !(spec.layers[i].geom is .Text) { lo = lo.min(v); hi = hi.max(v) }
-        if spec.layers[i].geom is .Band && band_ends(if is_x { spec.layers[i].set.x.clone() } else { spec.layers[i].set.y.clone() }, side, b.columns) is .Some(ends) { lo = lo.min(ends.0); hi = hi.max(ends.1) }
+        if spec.layers[i].geom is .Band && band_ends(if is_x { spec.layers[i].set.x.clone() } else { spec.layers[i].set.y.clone() }, side, b.columns) is .Some(ends) {
+            // One that starts at a place that the scale lacks, such as zero, reaches the edge.
+            for v in [ends.0, ends.1] { if !side.kind.lacks(v) { lo = lo.min(v); hi = hi.max(v) } }
+        }
     }
     let axis = if is_x { spec.scales.x.clone() } else { spec.scales.y.clone() }
     let ticks: Vec<f64> = [place_of(t, side.holds is .Times, side.clock) for t in axis.ticks ?? []]
     for t in ticks { lo = lo.min(t); hi = hi.max(t) }
     // A panel of its own scale may have nothing in it.
     let empty = lo > hi
-    if empty { hi = 1.0; lo = if side.kind is .Log { 1.0 } else { 0.0 } }
+    if empty { hi = if side.kind is .Logit { 0.9 } else { 1.0 }; lo = if side.kind is .Log { 1.0 } else if side.kind is .Logit { 0.1 } else { 0.0 } }
     // Tiles fill their panel up to its edges.
     let (first, last) = (std.f64.INFINITY, std.f64.NEG_INFINITY)
     let cut = if is_x { b.cut_x.clone() } else { b.cut_y.clone() }
@@ -646,7 +661,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
 priv fn bin_label(w: Bins, kind: ScaleKind, c: Column) -> str {
     match kind {
         .Time => if w.width < DAY { "${duration_label(w.width)} wide" } else { "${value_label(w.width / DAY, .Number)} days wide" }
-        .Symlog => "${value_label(w.width, .Number)} wide in symlog coordinates"
+        .Symlog | .Sqrt | .Logit => "${value_label(w.width, .Number)} wide in ${kind.coordinates()} coordinates"
         .Log => "ending at ${value_label(std.f64.pow(10.0, w.width), .Number)} times its start"
         .Linear | .Category => if c.meaning is .Duration { "${duration_label(w.width)} wide" } else { "${value_label(w.width, .Number)} wide" }
     }
@@ -884,8 +899,9 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
             })
         }
         if art.marks[i].bins is .Some(w) && spec.layers[i].geom is .Bar && asked.layers[i].bins is .None && asked.layers[i].bin_width is .None {
-            let width = bin_label(w, if b.layers[i].flat { b.y.kind } else { b.x.kind }, b.columns[b.layers[i].x ?? b.layers[i].y ?? 0])
-            notes.push(Problem { code: "chose_bins", at: "layers[$i].bins", message: "${w.count} bins, each $width", suggest: "set `bins` or `bin_width` to change them" })
+            let kind = if b.layers[i].flat { b.y.kind } else { b.x.kind }
+            let width = bin_label(w, kind, b.columns[b.layers[i].x ?? b.layers[i].y ?? 0])
+            notes.push(Problem { code: "chose_bins", at: "layers[$i].bins", message: "${w.count} bins, each $width", suggest: if kind is .Log | .Sqrt | .Logit { "set `bins` to change them" } else { "set `bins` or `bin_width` to change them" } })
         }
         if spec.layers[i].geom is .Tile && asked.layers[i].bins is .None {
             let said: Vec<str> = []
@@ -904,7 +920,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         let unit = if kind is .Time { DAY } else { 1.0 }
         let (a, z) = (value_label(lo / unit, .Number), value_label(hi / unit, .Number))
         notes.push(Problem {
-            code: "chose_bandwidth", at: "layers[$i].bandwidth", message: "each value is spread by ${if a == z { a } else { "$a to $z" }}${if kind is .Time { " days" } else if kind is .Log { " on the log10 scale" } else if b.columns[u.x ?? u.y ?? 0].meaning is .Duration { " seconds" } else { "" }}"
+            code: "chose_bandwidth", at: "layers[$i].bandwidth", message: "each value is spread by ${if a == z { a } else { "$a to $z" }}${if kind is .Time { " days" } else if kind.coordinates() != "" { " on the ${kind.coordinates()} scale" } else if b.columns[u.x ?? u.y ?? 0].meaning is .Duration { " seconds" } else { "" }}"
             suggest: "set a smaller `bandwidth` for more detail, or a larger one for a smoother curve"
         })
     }
@@ -1014,7 +1030,7 @@ priv fn axis_report(channel: str, spec: Spec, b: Bound, panels: Vec<Scale>, is_x
     let free = is_free(spec, b, is_x)
     let column = axis_column(b, spec, is_x)
     let meaning = axis_meaning(spec, b, is_x)
-    let (lo, hi) = rounded_ends(s.lo, s.hi)
+    let (lo, hi) = rounded_ends(s.lo, s.hi, s.kind)
     let i = axis_layer(b, spec, is_x)
     let derived = b.layers[i].flat == is_x && !b.layers[i].tile && (fills(spec) || spec.layers[i].stat is .Some(.Count) | .Some(.Bin) | .Some(.Density))
     ScaleReport {
@@ -1024,7 +1040,7 @@ priv fn axis_report(channel: str, spec: Spec, b: Bound, panels: Vec<Scale>, is_x
         channel: channel.clone(), column: if column is .Some(c) { b.columns[c].name.clone() } else { "" }
         title: (if is_x { spec.labels.x.clone() } else { spec.labels.y.clone() }) ?? "", meaning, kind: s.kind
         domain: if s.kind is .Category || free { .None } else { .Some(ends_of(meaning, lo, hi)) }
-        domains: if !free { [] } else { [{ let (a, z) = rounded_ends(panels[i].lo, panels[i].hi); PanelEnds { panel: panel_name(b.grid, i), domain: ends_of(meaning, a, z) } } for i in 0..panels.len()] }
+        domains: if !free { [] } else { [{ let (a, z) = rounded_ends(panels[i].lo, panels[i].hi, panels[i].kind); PanelEnds { panel: panel_name(b.grid, i), domain: ends_of(meaning, a, z) } } for i in 0..panels.len()] }
         levels: if s.kind is .Category { tick_labels(s) } else { [] }
     }
 }
@@ -1364,7 +1380,7 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
     }
     if placed.cut[i] > 0 {
         let what = match layer.geom { .Tile => if placed.cut[i] == 1 { "1 tile is" } else { "${placed.cut[i]} tiles are" }, .Rule | .Band => "the ${name_of(layer.geom)} is", .Point => if placed.cut[i] == 1 { "1 point is" } else { "${placed.cut[i]} points are" }, .Dash => if placed.cut[i] == 1 { "1 dash is" } else { "${placed.cut[i]} dashes are" }, .Box => if placed.cut[i] == 1 { "parts of 1 box are" } else { "parts of ${placed.cut[i]} boxes are" }, .Range => if placed.cut[i] == 1 { "parts of 1 range are" } else { "parts of ${placed.cut[i]} ranges are" }, .Bar | .Histogram => if placed.cut[i] == 1 { "1 bar reaches" } else { "${placed.cut[i]} bars reach" }, _ => if placed.cut[i] == 1 { "1 place on the line is" } else { "${placed.cut[i]} places on the line are" } }
-        warnings.push(Problem { code: "outside_domain", at: at.clone(), message: "$what outside the axes, so ${if layer.geom is .Line | .Trend { "the line is cut there" } else if layer.geom is .Box | .Range { "they are cut there" } else { "not drawn" }}", suggest: "widen or remove `domain`" })
+        warnings.push(Problem { code: "outside_domain", at: at.clone(), message: "$what outside the axes, so ${if layer.geom is .Line | .Trend { "the line is cut there" } else if layer.geom is .Box | .Range { "they are cut there" } else { "not drawn" }}", suggest: if b.x.domain is .None && b.y.domain is .None { "leave out the axis' `type`, which has no place for some of these values" } else { "widen or remove `domain`" } })
     }
     for c in placed.covering {
         if c.layer != i { continue }

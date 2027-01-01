@@ -364,8 +364,8 @@ priv fn straight_curve(b: Bound, level: f64, u: Uses, fit: Straight, ends: Ends,
     let time = kx is .Time
     let x = b.columns[u.x ?? 0]
     let y = b.columns[u.y ?? 0]
-    let xu = if kx is .Symlog { "symlog of x" } else if kx is .Log { "log10 of x" } else if time { "day" } else if x.meaning is .Duration { "seconds" } else { x.unit.clone() }
-    let yu = if ky is .Symlog { "symlog of y" } else if ky is .Log { "log10 of y" } else if y.meaning is .Duration { "seconds" } else { y.unit.clone() }
+    let xu = if kx.coordinates() != "" { "${kx.coordinates()} of x" } else if time { "day" } else if x.meaning is .Duration { "seconds" } else { x.unit.clone() }
+    let yu = if ky.coordinates() != "" { "${ky.coordinates()} of y" } else if y.meaning is .Duration { "seconds" } else { y.unit.clone() }
     let unit = if xu == "" && yu == "" { "" }
         else if time && yu == "" { "per day" }
         else { "${if yu == "" { "y" } else { yu.clone() }} per ${if xu == "" { "1 of x" } else { xu.clone() }}" }

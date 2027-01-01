@@ -414,8 +414,8 @@ priv fn limits_of(c: Column, kind: ScaleKind, rows: Vec<u64>) -> Limits {
     if kind is .Time || c.meaning is .Delta { return Limits {} }
     let (lo, hi) = c.extent(rows)
     let end = if c.meaning is .Fraction { 1.0 } else if c.meaning is .Percent { 100.0 } else { std.f64.INFINITY }
-    // Zero is infinitely far away on a log axis.
-    Limits { lo: if lo >= 0.0 && !(kind is .Log) { 0.0 } else { std.f64.NEG_INFINITY }, hi: if hi <= end && end.is_finite() { kind.even(end) } else { std.f64.INFINITY } }
+    // Zero is infinitely far away on a log axis, and so are both ends on a logit axis.
+    Limits { lo: if lo >= 0.0 { kind.even(0.0) } else { std.f64.NEG_INFINITY }, hi: if hi <= end && end.is_finite() { kind.even(end) } else { std.f64.INFINITY } }
 }
 
 priv fn paired_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {

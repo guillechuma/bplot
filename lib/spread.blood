@@ -178,10 +178,10 @@ priv fn density_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
         if width < narrowest {
             fail Problems { list: [Problem { code: "out_of_range", at: "layers[$i].bandwidth", message: "this is too small for numbers as large as these", suggest: "leave out `bandwidth`" }] }
         }
-        let bounded = !(kind is .Log | .Time) && !(meaning is .Delta)
+        let bounded = !(kind is .Time) && !(meaning is .Delta)
         // On a log scale these are powers of ten, and numbers end soon after them.
-        let least = if kind is .Log { -300.0f64.min(sorted[0]) } else if bounded && raw[0] >= 0.0 { 0.0 } else { std.f64.NEG_INFINITY }
-        let end = if kind is .Log { 300.0 } else if meaning is .Fraction { 1.0 } else if meaning is .Percent { 100.0 } else { std.f64.INFINITY }
+        let least = if kind is .Log { -300.0f64.min(sorted[0]) } else if bounded && raw[0] >= 0.0 { kind.even(0.0) } else { std.f64.NEG_INFINITY }
+        let end = if kind is .Log { 300.0 } else if meaning is .Fraction { kind.even(1.0) } else if meaning is .Percent { kind.even(100.0) } else { std.f64.INFINITY }
         let (places, heights) = density_curve(sorted, width, least, if sorted[sorted.len() - 1] <= end { end } else { std.f64.INFINITY })
         // Over a histogram, the curve is as high as bars with the same rows would be.
         if bins is .Some(w) { for h in mut heights { h *= raw.len().to_f64() * w.width } }

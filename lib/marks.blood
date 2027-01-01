@@ -347,6 +347,7 @@ priv fn measured_meaning(b: Bound, u: Uses, stat: Stat, position: Position) -> M
 /// A value as words: a name, a date or a number.
 priv fn label_of(c: Column, x: f64) -> str {
     if x.is_nan() { return "" }
+    if c.on_logit { return share_words(x, 3, c.meaning) }
     if c.meaning.is_names() { c.levels[x.to_u64()].clone() } else if c.meaning.is_time() { iso(x) } else if c.unit == "%" && !(c.meaning is .Percent | .Fraction) { "${value_label(tenth(x), c.meaning)}%" } else { value_label(x, c.meaning) }
 }
 
@@ -354,6 +355,7 @@ priv fn label_of(c: Column, x: f64) -> str {
 priv fn labels_of(c: Column, xs: Vec<f64>) -> Vec<str> {
     if c.meaning.is_names() || c.meaning.is_time() { return [label_of(c, x) for x in xs] }
     if c.format is .Some(f) { return f.texts(xs) }
+    if c.on_logit { return [label_of(c, x) for x in xs] }
     if c.unit == "%" && !(c.meaning is .Percent | .Fraction) { return [if l == "" { "" } else { "$l%" } for l in value_labels([tenth(x) for x in xs], c.meaning)] }
     value_labels(xs, c.meaning)
 }
@@ -590,19 +592,32 @@ const ALWAYS_MOST_BINS: u64 = 520_000
 priv fn choose_bins(values: Vec<f64>, layer: Layer, c: Column, kind: ScaleKind, at: str, rows: u64) -> Bins fails { Problems } {
     let (lo, hi) = extent(values)
     let span = if kind.is_same_place(lo, hi) || hi - lo < 1.0e-300 { 0.0 } else { hi - lo }
-    let whole = c.meaning.is_whole() || (for x in values { if x != x.floor() { break false } } else { true })
+    let whole = holds_only_whole(c, values, kind)
     if layer.bins is .Some(n) {
         return if span > 0.0 { Bins { start: lo, width: span / n.to_f64(), count: n } } else { one_bin(lo) }
     }
     let width: f64 = 1.0
     if layer.bin_width is .Some(w) {
-        if kind is .Log { fail Problems { list: [Problem { code: "not_for_scale", at: "$at.bin_width", message: "bins on a log scale have no fixed width", suggest: "use `bins`" }] } }
+        if kind is .Log | .Sqrt | .Logit { fail Problems { list: [Problem { code: "not_for_scale", at: "$at.bin_width", message: "bins on a ${if kind is .Log { "log" } else { kind.coordinates() }} scale have no fixed width", suggest: "use `bins`" }] } }
         width = if kind is .Time { w * DAY } else { w }
     } else if span > 0.0 {
         let most = if rows >= ALWAYS_MOST_BINS { MOST_BINS } else { bin_count(values, span) }
-        width = if kind is .Time { time_width(span, most) } else { if c.meaning is .Duration && !(kind is .Log) { duration_step(span, most) } else { tick_step(span, most, whole && !(kind is .Log)) } }
+        width = if kind is .Time { time_width(span, most) } else { if c.meaning is .Duration && !(kind is .Log | .Sqrt | .Logit) { duration_step(span, most) } else { tick_step(span, most, whole && !(kind is .Log | .Logit)) } }
     } else if kind is .Time { width = DAY } else if lo.abs() > 1.0e12 { return one_bin(lo) }
     bins_of(lo, hi, width, whole, kind, "$at.bin_width", layer.bin_width is .Some(_))?
+}
+
+/// Whether numbers are whole, which decides what bins suit them. `evens` are their places on the axis. Between two whole
+/// numbers that are squares, such as 4 and 9, there are more than between the two before. Narrower bins would hold one, two
+/// or none by turns.
+priv fn holds_only_whole(c: Column, evens: Vec<f64>, kind: ScaleKind) -> bool {
+    if c.meaning.is_whole() { return true }
+    for x in evens {
+        let n = if kind is .Sqrt { kind.uneven(x) } else { x }
+        let off = if kind is .Sqrt { 1.0e-12 * n.abs() } else { 0.0 }
+        if (n - n.round()).abs() > off { return false }
+    }
+    true
 }
 
 /// The bin that `x` falls in.
@@ -612,7 +627,7 @@ priv fn bin_at(w: Bins, x: f64) -> u64 { ((x - w.start) / w.width + 0.000000001)
 priv fn round_bins(lo: f64, hi: f64, most: u64, whole: bool, c: Column, kind: ScaleKind, at: str) -> Bins fails { Problems } {
     let span = if kind.is_same_place(lo, hi) || hi - lo < 1.0e-300 { 0.0 } else { hi - lo }
     if span == 0.0 { return if kind is .Time { bins_of(lo, hi, DAY, whole, kind, at)? } else { one_bin(lo) } }
-    let width = if kind is .Time { time_width(span, most) } else if c.meaning is .Duration && !(kind is .Log) { duration_step(span, most) } else { tick_step(span, most, whole && !(kind is .Log)) }
+    let width = if kind is .Time { time_width(span, most) } else if c.meaning is .Duration && !(kind is .Log | .Sqrt | .Logit) { duration_step(span, most) } else { tick_step(span, most, whole && !(kind is .Log | .Logit)) }
     bins_of(lo, hi, width, whole, kind, at)?
 }
 

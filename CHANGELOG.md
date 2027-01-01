@@ -98,6 +98,20 @@ A `contour` with `"stat": "density"` draws lines around the places where the poi
 - A warning comes when there are too many arrows to tell apart, or when many are too short to see beside one strong one, such as a code for a missing value.
 - The report has the mean `u` and `v`, the mean strength and the strongest arrow of each color and panel.
 
+### Square root and logit axes
+
+Two new choices for the `type` of an axis.
+
+- `sqrt` is for numbers such as counts, where a few are much larger than the rest. Most of its ticks are squares, such as 0, 25, 100 and 225, which are as far apart on the page. Negative numbers mirror the others. Stacked bars are an error, because the length of a part would depend on what is under it. Bins of whole numbers end at squares.
+- `logit` is for shares between 0 and 1, such as a dose and its response. 1% and 99% are as far from 50%. Rows with exactly 0 or 1 have no place there, and the report counts them. Percent has to be divided by 100.0 in `query`. Numbers near 1 keep the digits that tell them apart, such as 99.987%.
+- Trends, bins, densities, boxes and ellipses use the steps of the axis, and `slope_unit` says so.
+
+### Zero on a log axis
+
+A rule or band at 0 on a log axis made it go from 10⁻³²⁰ to 10³⁰⁰, with all points on one spot. Now a band from 0 reaches to the edge of the plot, and a rule, point or text at 0 is an error, because a log axis has no such place.
+
+Ticks that the spec chooses for a log axis are written as 0.01, 1 and 100, and no longer as 0.01, 1.00 and 100.00. A density of percent on a symlog axis ends at 100%, and the note about its `bandwidth` says that it is on the symlog scale. On a log axis, the note about bins no longer suggests `bin_width`, which is an error there.
+
 ### Ticks that a format would round
 
 With a `format` such as `{.0f}`, an axis with ticks at 0, 2.5, 5, 7.5 and 10 said 0, 3, 5, 8 and 10. Now an axis has fewer ticks when the format would write some as another number: 0, 5 and 10. If fewer than two are left, as from 0.2 to 0.8, the ticks get the digits that they need. So do ticks on a log axis, such as 0.01, 0.1 and 1, and ticks that the spec chooses, unless they are only rounded a little.

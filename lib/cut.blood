@@ -101,7 +101,7 @@ priv fn cut_axis(c: Column, kind: ScaleKind, rows: Vec<u64>, count: u64, layer: 
             })
         }
     }
-    let whole = c.meaning.is_whole() || (for x in steps { if x != x.floor() { break false } } else { true })
+    let whole = holds_only_whole(c, steps, kind)
     let most: u64 = if layer.bins is .Some(n) { n } else { tile_bins(count) }
     let bins = round_bins(lo, hi, most, whole, c, kind, "layers[$i].bins")?
     let slot = Vec.filled<u64>(c.values.len(), 0)

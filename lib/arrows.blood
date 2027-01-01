@@ -121,7 +121,7 @@ priv fn round_strength(least: f64, longest: f64) -> f64 {
 priv fn strength_words(c: Column, x: f64) -> str {
     let words = value_label(x, if c.meaning is .Fraction | .Percent { c.meaning } else { .Number })
     if c.format is .Some(f) {
-        if f.tick_texts([x], 1.0e-9, 6) is .Some(found) { words = found[0].clone() } else if f.longer_texts([x], 1.0e-9, true) is .Some(found) { words = found[0].clone() }
+        if f.tick_texts([x], 1.0e-9, 6) is .Some(found) { words = found[0].clone() } else if f.longer_texts([x], 1.0e-9, 4) is .Some(found) { words = found[0].clone() }
     }
     if c.unit == "" || words.contains(c.unit) { words } else if c.unit is "%" | "°" { "$words${c.unit}" } else { "$words ${c.unit}" }
 }

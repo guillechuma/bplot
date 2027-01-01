@@ -500,7 +500,7 @@ priv fn wide_rows(signs: bool) -> str {
 
 test "log axes and ends of an axis are reduced, and say why rows are dropped" {
     let xy = "\"x\":\"x\",\"y\":\"y\""
-    let axes = ["\"type\":\"log\"", "\"type\":\"symlog\"", "\"type\":\"linear\"", "\"domain\":[0,500]", "\"domain\":[-3,2000.5]", "\"type\":\"log\",\"domain\":[2,3000]", "\"type\":\"symlog\",\"domain\":[-2,900]"]
+    let axes = ["\"type\":\"log\"", "\"type\":\"sqrt\"", "\"type\":\"sqrt\",\"domain\":[-2,900]", "\"type\":\"symlog\"", "\"type\":\"linear\"", "\"domain\":[0,500]", "\"domain\":[-3,2000.5]", "\"type\":\"log\",\"domain\":[2,3000]", "\"type\":\"symlog\",\"domain\":[-2,900]"]
     for signs in [false, true] {
         let data = std.bytes.of_str(wide_rows(signs))
         for axis in axes {
@@ -528,11 +528,11 @@ test "bins on a log axis are those of a column of whole numbers" {
     // Their logs aren't whole, but the column is, which decides if the last number has a bin of its own.
     for (name, cells) in [("n", "1 10 100 1000 3"), ("n", "1 10 100 1000"), ("v", "1 10 1000"), ("v", "1 10 1000 2.5"), ("year", "1990 1995 2000 2020"), ("count", "0 1 10 -4 100"), ("v", "0.5 100 1000 -2.5"), ("v", "5 5"), ("v", "0.001 1000 1")] {
         let data = std.bytes.of_str("$name,z\n${std.text.join(["$c,1" for c in cells.split(" ")], "\n")}\n")
-        for (kind, more) in [("log", "\"bins\":3"), ("symlog", "\"bins\":4"), ("symlog", "\"bin_width\":1"), ("symlog", "\"bin_width\":0.5"), ("linear", "\"bin_width\":1000")] {
+        for (kind, more) in [("log", "\"bins\":3"), ("sqrt", "\"bins\":3"), ("logit", "\"bins\":3"), ("symlog", "\"bins\":4"), ("symlog", "\"bin_width\":1"), ("symlog", "\"bin_width\":0.5"), ("linear", "\"bin_width\":1000")] {
             let spec = scale_of(histogram(more, "\"x\":\"$name\""), ",\"scales\":{\"x\":{\"type\":\"$kind\"}}")
             assert is_reduced(spec, data, 9)? == is_drawn(spec, data)?
         }
-        for few in [1u64, 3, MOST_WRITTEN] { for kind in ["log", "symlog"] {
+        for few in [1u64, 3, MOST_WRITTEN] { for kind in ["log", "symlog", "sqrt"] {
             let _ = is_reduced(tiles("tile", "\"x\":\"$name\",\"y\":\"z\"", "", ",\"scales\":{\"x\":{\"type\":\"$kind\"}}"), data, 9, few)?
         } }
     }
@@ -578,7 +578,7 @@ test "charts with names on y have the scales of their own axes" {
     let text = "v,k,c\n"
     for i in 0..90 { text.push("${i % 30},${["a", "b", "c"][i % 3]},${[5i64, -3, 8, 40][i % 4]}\n") }
     let data = std.bytes.of_str(text)
-    for axis in ["\"domain\":[0,25]", "\"type\":\"log\"", "\"type\":\"symlog\",\"domain\":[-2,20]"] {
+    for axis in ["\"domain\":[0,25]", "\"type\":\"log\"", "\"type\":\"sqrt\"", "\"type\":\"symlog\",\"domain\":[-2,20]"] {
         assert is_reduced(scale_of(histogram("\"bins\":4", "\"y\":\"v\""), ",\"scales\":{\"y\":{$axis}}"), data, 99)?
         for stat in ["sum", "mean"] { assert is_reduced(one_each("point", stat, "\"x\":\"c\",\"y\":\"k\"", ",\"scales\":{\"x\":{$axis}}"), data, 99)? }
     }
@@ -1046,12 +1046,25 @@ test "random files draw the same reduced and whole" (seed: u64, mut random: std.
     spec = "${spec[0..spec.len() - 1]},\"scales\":{\"${if which > 2 { if at == "x" { "x" } else { "y" } } else { at.clone() }}\":{\"reverse\":${random.bool()}$order}}}"
     if random.pick(3) == 0 && !spec.contains("\"sort\"") {
         // The number columns can have a scale or a domain of their own.
-        let axis = ["\"type\":\"log\"", "\"type\":\"symlog\"", "\"domain\":[0,20]", "\"domain\":[-1,1000000]", "\"type\":\"log\",\"domain\":[0.5,3000]"][random.pick(5)].clone()
+        let axis = ["\"type\":\"log\"", "\"type\":\"symlog\"", "\"domain\":[0,20]", "\"domain\":[-1,1000000]", "\"type\":\"log\",\"domain\":[0.5,3000]", "\"type\":\"sqrt\""][random.pick(6)].clone()
         spec = spec.replace(",\"scales\":{\"$at\":{", ",\"scales\":{\"$at\":{$axis,")
     }
     let split = random.pick(4)
     if split > 0 { spec = paneled(spec, ["\"wrap\":\"s\"", "\"rows\":\"s\",\"cols\":\"k\"", "\"wrap\":\"k\",\"scales\":\"free\""][split - 1].clone()) }
     let done = is_reduced(spec, std.bytes.of_str(text), random.pick(90) + 1, [MOST_WRITTEN, 3][random.pick(2)])?
-    // Only bins without a number are left to the usual way. For sums that depends on more.
-    assert which > 2 || split > 1 || filled == 0 || homeless > 0 || done == is_drawn(spec, std.bytes.of_str(text))?
+    // Only bins without a number are left to the usual way. For sums that depends on more. A plot that can't be drawn may be
+    // reduced too, as it then has the same mistakes.
+    assert which > 2 || split > 1 || filled == 0 || homeless > 0 || done || !is_drawn(spec, std.bytes.of_str(text))?
+}
+
+test "shares on a logit axis are reduced, and rows at 0 and 1 are counted" {
+    let text = "x,y,k\n"
+    for i in 0..120 { text.push("${(i % 31).to_f64() / 30.0},${0.02 + (i % 47).to_f64() / 50.0},${["a", "b", "c"][i % 3]}\n") }
+    let data = std.bytes.of_str(text)
+    for axis in ["\"type\":\"logit\"", "\"type\":\"logit\",\"domain\":[0.1,0.8]"] {
+        let more = ",\"scales\":{\"x\":{$axis}}"
+        for spec in [scale_of(histogram("\"bins\":4", "\"x\":\"x\""), more), scale_of(trend("\"x\":\"x\",\"y\":\"y\""), more), tiles("tile", "\"x\":\"x\",\"y\":\"y\"", "", more), tiles("hexbin", "\"x\":\"x\",\"y\":\"y\"", ",\"bins\":5", more)] {
+            for few in [3u64, MOST_WRITTEN] { assert is_reduced(spec, data, 99, few)? }
+        }
+    }
 }

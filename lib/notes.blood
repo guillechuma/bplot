@@ -200,6 +200,7 @@ priv fn written_place(s: Scale, side: Side, share: f64, long: f64) -> str {
         return "\"${iso((x / step).round() * step)}\""
     }
     if s.kind is .Log { return shortest(rounded(x, 3)) }
+    if s.kind is .Logit { return shortest(rounded_share(x, 3)) }
     if side.clock { return "\"${duration_label(x.round())}\"" }
     let digits = std.f64.max(0.0, 0.0 - ((s.hi - s.lo) / long * 2.0).log10().floor()).min(15.0).to_u64()
     shortest(std.num.parse_f64(std.text.fmt_f64_fixed(x, digits)) ?? x)

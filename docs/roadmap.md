@@ -30,7 +30,7 @@ A figure that takes too long moves to the next version.
   points inside it, never for a density, and the report counts them.
 - [x] **6. Ellipses,** for the data or for the mean. The report always says which.
 - [x] **7. Quiver,** as `arrow`. A reference arrow says how long a unit is. Arrows point the right way on reversed axes.
-- [ ] **8. Square root and logit axes.**
+- [x] **8. Square root and logit axes,** as `"type": "sqrt"` and `"type": "logit"`.
 
 ### How streaming works
 

@@ -82,7 +82,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - `stat`: What to work out before drawing. One of `identity`, `count`, `sum`, `mean`, `median`, `bin`, `quartiles`, `density`, `normal`, `linear`, `smooth`, `welch`, `mann_whitney`, `paired_t`
 - `position`: What to do with marks in the same place. One of `identity`, `jitter`, `stack`, `dodge`, `fill`
 - `bins`: How many equal bins, for a histogram. A value on an edge is in the bin that starts there. For a `tile`, the most bins along each axis of numbers or dates
-- `bin_width`: Width of each bin instead, in the column's units: days for dates, seconds for durations
+- `bin_width`: Width of each bin instead, in the column's units: days for dates, seconds for durations. Not on `log`, `sqrt` and `logit` axes
 - `confidence`: Two-sided confidence level for mean ranges and trends, default 0.95
 - `paired_by`: Subject identifier for a paired t-test on a bracket
 - `bootstrap`: Number of deterministic percentile bootstrap resamples for a mean range (at least 100)
@@ -91,7 +91,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - `shares`: For a `contour` with the `density` stat: how much of the points each line holds, such as `[0.5, 0.95]`. Left out, 0.25, 0.5 and 0.75. For an `ellipse`: the share of the points of a normal cloud that each holds, 0.95 if left out
 - `bands`: Number of color bands divided by contour lines, from 2 to 100
 - `filled`: Fill the bands between contour levels
-- `bandwidth`: How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail
+- `bandwidth`: How smooth a `density` is, in the column's units: days for dates, seconds for durations. On `log`, `symlog`, `sqrt` and `logit` axes, in steps of the axis, such as 0.3 of a power of ten. Smaller shows more detail
 - `pairs`: Which groups each `bracket` compares: `[["Control", "Drug A"], ["Control", "Drug B"]]`. All pairs if left out, for up to 4 groups
 
 ## `set`, in a layer
@@ -125,7 +125,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 
 ## `scales.x` and `scales.y`
 
-- `type`: Follows from the column if left out. The usual reason to set it is `log`. One of `linear`, `symlog`, `log`, `time`, `category`
+- `type`: Follows from the column if left out. The usual reason to set it is `log`. `sqrt` suits counts, `logit` shares between 0 and 1, and `symlog` numbers on both sides of zero. One of `linear`, `log`, `symlog`, `sqrt`, `logit`, `time`, `category`
 - `domain`: The two ends, smaller first. Dates are text: `["2024-01-01", "2024-12-31"]`
 - `reverse`: Swap the two ends
 - `sort`: Order names by their value on the other axis: what a layer shows for each, such as the total of a bar or the median of a `box`. One of `ascending`, `descending`

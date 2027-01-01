@@ -43,5 +43,5 @@ milliseconds to seconds. Set limits and reference marks in the display unit.
   differences, degrees of freedom and adjusted p-values. State the method in the caption.
 - A mean range accepts `confidence` and either `bootstrap` or `weight`. Use
   `missing: "error"` on a layer when missing values must stop the analysis.
-- For signed orders of magnitude choose `symlog`. Use `secondary_unit` on a scale
+- For signed orders of magnitude choose `symlog`, for counts with a few large ones `sqrt`, and for shares near 0 or 1 `logit`. Use `secondary_unit` on a scale
   for an equivalent measurement. Plot-level `aspect` is panel width divided by height.

@@ -3,7 +3,7 @@ namespace bplot
 
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
-pub enum ScaleKind { Linear, Symlog, Log, Time, Category }
+pub enum ScaleKind { Linear, Log, Symlog, Sqrt, Logit, Time, Category }
 
 pub struct Tick {
     pub value: f64
@@ -20,11 +20,28 @@ pub struct Scale {
     pub ticks: Vec<Tick>
 }
 
-/// Spreads values evenly along an axis: logs on a log scale, and the values themselves otherwise.
-pub fn ScaleKind.even(k: ScaleKind, x: f64) -> f64 { if k is .Log { x.log10() } else if k is .Symlog && x.abs() > 1.0 {
-    let v = 1.0 + x.abs().log10()
-    if x < 0.0 { -v } else { v }
-} else { x } }
+/// Spreads values evenly along an axis: logs on a log scale, and the values themselves on a linear one.
+pub fn ScaleKind.even(k: ScaleKind, x: f64) -> f64 {
+    match k {
+        .Log => x.log10()
+        .Symlog => if x.abs() > 1.0 { let v = 1.0 + x.abs().log10(); if x < 0.0 { -v } else { v } } else { x }
+        // Numbers below zero mirror those above, so that none is left out.
+        .Sqrt => if x < 0.0 { -((-x).sqrt()) } else { x.sqrt() }
+        .Logit => std.f64.ln(x / (1.0 - x))
+        .Linear | .Time | .Category => x
+    }
+}
+
+/// Whether the scale has no place for `x`.
+fn ScaleKind.lacks(k: ScaleKind, x: f64) -> bool { (k is .Log && x <= 0.0) || (k is .Logit && (x <= 0.0 || x >= 1.0)) }
+
+/// Which numbers a scale has, when it lacks some.
+fn ScaleKind.limits(k: ScaleKind) -> str { if k is .Logit { "a logit scale only has shares between 0 and 1, without the two ends" } else { "a log scale only has numbers above zero" } }
+
+/// What the even steps of a scale are called, when they aren't the numbers themselves.
+fn ScaleKind.coordinates(k: ScaleKind) -> str {
+    match k { .Log => "log10", .Symlog => "symlog", .Sqrt => "square root", .Logit => "logit", .Linear | .Time | .Category => "" }
+}
 
 /// Undoes [[ScaleKind.even]]. The result always has a place: on a log scale it is never zero or infinite,
 /// and times stay within the years that have four digits.
@@ -35,6 +52,8 @@ pub fn ScaleKind.uneven(k: ScaleKind, x: f64) -> f64 {
             if x < 0.0 { -v } else { v }
         }
         .Log => std.f64.pow(10.0, x).max(SMALLEST).min(LAST_PLACE)
+        .Sqrt => if x < 0.0 { -(x * x) } else { x * x }
+        .Logit => (1.0 / (1.0 + std.f64.exp(-x))).max(SMALLEST).min(1.0 - std.f64.EPSILON / 2.0)
         .Time => x.max(FIRST_DAY * DAY).min((LAST_DAY + 1.0) * DAY)
         .Linear | .Category => x
     }
@@ -98,7 +117,7 @@ pub fn Range.scale(r: Range, most_ticks: u64) -> Scale {
 /// wrong. So there are fewer ticks when the format rounds some, and more digits when that leaves too few.
 priv fn Range.written(r: Range, f: Format, move ticks: Vec<Tick>, lo: f64, hi: f64, most_ticks: u64) -> Vec<Tick> {
     let places = [t.value for t in ticks]
-    let log = r.kind is .Log | .Symlog
+    let log = r.kind is .Log | .Symlog | .Logit
     // Ticks of a symlog axis aren't round: 31.6228 can be `31.6`.
     let labels = f.tick_texts(places, if r.kind is .Symlog { 0.02 } else { TICK_SLACK }, 10)
     if labels is .None && !log {
@@ -112,7 +131,9 @@ priv fn Range.written(r: Range, f: Format, move ticks: Vec<Tick>, lo: f64, hi: f
             labels = .Some(f.texts([t.value for t in ticks]))
         }
     }
-    if labels is .None { labels = f.longer_texts(places, TICK_SLACK, log) }
+    if labels is .None && r.kind is .Logit {
+        labels = f.share_texts(places, 1.0e-6)
+    } else if labels is .None { labels = f.longer_texts(places, TICK_SLACK, if log { 4 } else { 0 }) }
     if labels is .Some(all) { for i in 0..ticks.len() { ticks[i].label = all[i].clone() } } else { share_commas(mut ticks) }
     ticks
 }
@@ -128,8 +149,10 @@ priv fn Range.ticks(r: Range, lo: f64, hi: f64, most_ticks: u64) -> Vec<Tick> {
     match r.kind {
         .Symlog => {
             let even = linear_ticks(r.kind.even(lo), r.kind.even(hi), .Number, false, most_ticks)
-            chosen_ticks([r.kind.uneven(t.value) for t in even], r.meaning, false, .None)
+            chosen_ticks([r.kind.uneven(t.value) for t in even], r.meaning, .Symlog, .None)
         }
+        .Sqrt => sqrt_ticks(lo, hi, r.meaning, r.whole, most_ticks)
+        .Logit => logit_ticks(lo, hi, r.meaning, most_ticks)
         .Log => log_ticks(lo, hi, r.meaning, most_ticks)
         .Time => time_ticks(lo, hi, most_ticks)
         .Linear | .Category => if r.lo < r.hi && r.kind.is_same_place(r.lo, r.hi) && (r.fixed || !r.is_one_value()) {
@@ -140,15 +163,23 @@ priv fn Range.ticks(r: Range, lo: f64, hi: f64, most_ticks: u64) -> Vec<Tick> {
 }
 
 /// Ticks at chosen places.
-pub fn chosen_ticks(places: Vec<f64>, meaning: Meaning, times: bool, format: Option<Format>) -> Vec<Tick> {
+pub fn chosen_ticks(places: Vec<f64>, meaning: Meaning, kind: ScaleKind, format: Option<Format>) -> Vec<Tick> {
     let at = places.clone()
     std.slice.sort_f64(mut at)
     at.dedup()
-    if times { return chosen_time_ticks(at) }
+    if kind is .Time { return chosen_time_ticks(at) }
     if format is .Some(f) {
         // Someone chose these, so a mean of 3,468.7 can be `3,469`, but 2.5 beside 5 isn't `3`.
-        let labels = f.tick_texts(at, 0.02, 10) ?? f.longer_texts(at, 0.02, false) ?? f.texts(at)
+        if kind is .Logit { if f.share_texts(at, 0.02) is .Some(all) { return [Tick { value: at[i], label: all[i].clone() } for i in 0..at.len()] } }
+        let labels = f.tick_texts(at, 0.02, 10) ?? f.longer_texts(at, 0.02, if kind is .Log { 4 } else { 0 }) ?? f.texts(at)
         return [Tick { value: at[i], label: labels[i].clone() } for i in 0..at.len()]
+    }
+    // Numbers of very different size don't share their decimals: `0.01`, `1` and `100`.
+    if kind is .Logit { return [Tick { value: x, label: share_words(x, 6, meaning) } for x in at] }
+    if kind is .Log && at.len() > 1 {
+        let ticks = [chosen_ticks([x], meaning, kind, .None)[0].clone() for x in at]
+        share_commas(mut ticks)
+        return ticks
     }
     let shown = if meaning is .Fraction { 100.0 } else { 1.0 }
     let decimals: u8 = 0
@@ -213,7 +244,7 @@ fn Range.is_one_value(r: Range) -> bool {
 fn Range.padded(r: Range) -> (f64, f64) {
     let (lo, hi) = (r.lo, r.hi)
     if r.is_one_value() { hi = lo }
-    if r.kind is .Symlog {
+    if r.kind is .Symlog | .Sqrt | .Logit {
         let a = r.kind.even(lo)
         let z = r.kind.even(hi)
         let pad = if a == z { 0.5 } else { PADDING * (z - a) }
@@ -305,6 +336,88 @@ priv fn scientific(x: f64, decimals: u8, power: f64, meaning: Meaning) -> str {
 
 priv fn short_label(x: f64, decimals: u8, letter: str, meaning: Meaning) -> str {
     if x == 0.0 { "0" } else { "${number_label(x, decimals, meaning)}$letter" }
+}
+
+/// The squares of even steps, such as 0, 25, 100 and 225. They are round and as far apart on the page.
+priv fn sqrt_ticks(lo: f64, hi: f64, meaning: Meaning, whole: bool, most: u64) -> Vec<Tick> {
+    let (k, size): (ScaleKind, f64) = (.Sqrt, lo.abs().max(hi.abs()))
+    let (a, z) = (k.even(lo), k.even(hi))
+    // Far from zero the axis is almost linear, and the others have labels of their own.
+    let far = lo * hi > 0.0 && size < 4.0 * lo.abs().min(hi.abs())
+    if far || meaning is .Duration | .Year || size < 0.001 || size >= 1.0e15 { return linear_ticks(lo, hi, meaning, whole, most) }
+    let rough = (z - a) / std.num.max(most, 1).to_f64()
+    let power = std.f64.pow(10.0, rough.log10().floor())
+    let step = for times in [1.0f64, 2.0, 5.0] { if times * power >= rough * 0.999999 { break times * power } } else { 10.0 * power }
+    if whole || meaning.is_whole() { step = step.max(1.0) }
+    let places: Vec<f64> = []
+    for i in (a / step - 0.000001).ceil().to_i64()..(z / step + 0.000001).floor().to_i64() + 1 { places.push(rounded(k.uneven(i.to_f64() * step), 15)) }
+    if places.len() < 3 { return linear_ticks(lo, hi, meaning, whole, most) }
+    // `25M` up to `1,225M` is easier to read than billions with all their zeros.
+    let all_short = short_unit(size, step * step, meaning).1 != ""
+    let (unit, letter) = short_unit(if all_short || size < 1.0e9 { size } else { size / 1000.0 }, step * step, meaning)
+    if letter == "" { return chosen_ticks(places, meaning, .Sqrt, .None) }
+    [Tick { value: x, label: short_label(x / unit, step_decimals(step * step / unit), letter, meaning) } for x in places]
+}
+
+/// Shares that are as far from 0 as others from 1, such as 0.01, 0.1, 0.5, 0.9 and 0.99.
+priv fn logit_ticks(lo: f64, hi: f64, meaning: Meaning, most: u64) -> Vec<Tick> {
+    let deepest = (0.0 - lo.min((1.0 - hi).max(1.0e-16)).log10()).ceil().max(1.0).min(300.0).to_u64()
+    let ticks: Vec<Tick> = []
+    // First with 2 and 5 times the powers of ten, then only the powers, and then some of them.
+    for thinner in 0..deepest + 1 {
+        let found: Vec<Tick> = []
+        let every = std.num.max(thinner, 1)
+        for k in 1..deepest + 1 {
+            // Far out, 0.1 and 0.9 are too close to 0.5.
+            if every <= 2 && (k - 1) % every != 0 || every > 2 && k % every != 0 && k > 1 { continue }
+            let multiples: Vec<f64> = if thinner == 0 { [1.0, 2.0, 5.0] } else if k == 1 { if every > 2 { [5.0] } else { [1.0, 5.0] } } else { [1.0] }
+            for times in multiples {
+                let x = times * std.f64.pow(10.0, 0.0 - k.to_f64())
+                for upper in [false, true] {
+                    // No number is closer to 1 than about 10⁻¹⁶.
+                    if upper && (k == 1 && times == 5.0 || k > 15) { continue }
+                    let value = if upper { rounded(1.0 - x, 16) } else { rounded(x, 3) }
+                    if value < lo || value > hi { continue }
+                    found.push(Tick { value, label: share_label(value, k, times, upper, meaning) })
+                }
+            }
+        }
+        // One alone doesn't show a scale.
+        if thinner > 0 && found.len() < 2 { break }
+        ticks = move found
+        if ticks.len() <= most { break }
+    }
+    // A short stretch is almost linear, and may hold too few of these.
+    let k: ScaleKind = .Logit
+    let span = k.even(hi) - k.even(lo)
+    if ticks.len() < 2 || ticks.len() < 3 && span < 2.5 {
+        let steps = [t.clone() for t in linear_ticks(lo, hi, meaning, false, most) if !k.lacks(t.value) && (k.even(t.value) - k.even(lo) - span / 2.0).abs() < 0.501 * span]
+        if steps.len() > ticks.len() { return steps }
+    }
+    let order = [t.value for t in ticks]
+    std.slice.sort_f64(mut order)
+    // Between two powers of ten there can still be more than fit.
+    let apart = (order.len() + most - 1) / most
+    [ticks[ticks.find_index({ t => t.value == order[i] }) ?? 0].clone() for i in 0..order.len() if i % apart == 0]
+}
+
+/// `0.001`, `99.9%`, or `1−10⁻⁸` when that would have too many digits.
+priv fn share_label(x: f64, decimals: u64, times: f64, upper: bool, meaning: Meaning) -> str {
+    if meaning is .Fraction { return if !upper && decimals > 7 { value_label(x, meaning) } else { number_label(100.0 * x, std.num.max(decimals, 2).to_u8() - 2, meaning) } }
+    if decimals <= 5 || times != 1.0 { return number_label(x, decimals.to_u8(), meaning) }
+    let small = power_label(0 - decimals.to_i64())
+    if upper { "1−$small" } else { small }
+}
+
+/// A share with `digits` for how far it is from the nearer end, as 0.99987 isn't 1.
+fn rounded_share(x: f64, digits: u64) -> f64 { if x <= 0.5 { rounded(x, digits) } else { rounded(1.0 - rounded(1.0 - x, digits), 16) } }
+
+/// The same in words: `99.987%`.
+fn share_words(x: f64, digits: u64, meaning: Meaning) -> str {
+    let near = rounded(x.min(1.0 - x), digits)
+    if x <= 0.0 || x >= 1.0 || (x < 0.5 && near < 1.0e-6) { return value_label(x, meaning) }
+    let decimals = step_decimals(near)
+    if meaning is .Fraction { number_label(100.0 * x, std.num.max(decimals, 2) - 2, meaning) } else { number_label(x, decimals, meaning) }
 }
 
 priv fn log_ticks(lo: f64, hi: f64, meaning: Meaning, most: u64) -> Vec<Tick> {

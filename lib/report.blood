@@ -397,7 +397,8 @@ priv fn ends_of(meaning: Meaning, lo: f64, hi: f64) -> Vec<std.json.Value> {
 }
 
 /// Two ends rounded to a ten-thousandth of their distance, which is finer than a plot shows.
-priv fn rounded_ends(lo: f64, hi: f64) -> (f64, f64) {
+priv fn rounded_ends(lo: f64, hi: f64, kind: ScaleKind = .Linear) -> (f64, f64) {
+    if kind is .Logit { return (rounded_share(lo, 5), rounded_share(hi, 5)) }
     if hi <= lo { return (lo, hi) }
     // On a log scale, the small end matters as much as the large one.
     if lo > 0.0 && hi / lo > 1000.0 { return (rounded(lo, 5), rounded(hi, 5)) }
