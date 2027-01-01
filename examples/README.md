@@ -207,6 +207,11 @@ These tell a story, with titles that take their numbers from the data.
 **winds** · [spec](winds.json)<br>An arrow for the direction and strength at each place, with a reference arrow for the length
 
 </td>
+<td width="33%" valign="top"><a href="dose-response.png"><img src="dose-response.png" alt="dose-response"></a><br>
+
+**dose-response** · [spec](dose-response.json)<br>A dose and its response, where shares from 0 to 1 become straight lines on a logit axis
+
+</td>
 </tr>
 </table>
 

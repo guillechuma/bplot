@@ -3,7 +3,7 @@
 | Version | Focus | Status |
 | --- | --- | --- |
 | 0.4.1 | Correct units, medians and paired tests, `corr` in SQL | Released |
-| 0.5.0 | Files larger than memory, then scientific figures | In progress |
+| 0.5.0 | Files larger than memory, then scientific figures | Finished |
 
 The [principles](../.claude/skills/design-principles/SKILL.md) and [goals](../.claude/skills/project-goals/SKILL.md)
 decide what is in it. The [guide](README.md) describes what works today.

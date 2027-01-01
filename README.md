@@ -23,18 +23,18 @@ it runs offline as a single program.
 </tr>
 </table>
 
-Click a chart to see its spec, or [browse all 50](examples/README.md).
+Click a chart to see its spec, or [browse all 54](examples/README.md).
 
 ## Features
 
-- **Many kinds of charts.** Scatter plots, lines, bars, histograms, boxes, violins, heatmaps, forest plots, step lines, hexagonal bins and contours, alone
-  or as [one figure with several panels](docs/guide/figures.md).
+- **Many kinds of charts.** Scatter plots, lines, bars, histograms, boxes, violins, heatmaps, forest plots, step lines, hexagonal bins, contours,
+  ellipses and arrows, alone or as [one figure with several panels](docs/guide/figures.md).
 - **[Chart suggestions](#chart-suggestions).** `bplot suggest` examines your data, explains its recommendation and
   gives you editable specs for the chart and its alternatives.
 - **[Statistics built in](docs/guide/stats.md).** Fit trends, choose a confidence level, bootstrap means,
   weight observations, and compare paired or independent groups with effect sizes.
 - **[Measurements](docs/guide/units.md).** Convert compatible units, label a second axis, plot signed values
-  on symlog scales and set panel aspect ratios.
+  on symlog scales, counts on square root scales and shares on logit scales, and set panel aspect ratios.
 - **Distribution diagnostics.** Compare an ECDF, normal QQ plot, ridgelines and hexagonal bins with
   `bplot draw cli/fixtures/distributions.json -o coffee.png` from the repository root.
 - **SQL on your files.** [Filter, join and summarize](docs/guide/sql.md) in the same command that draws the chart.

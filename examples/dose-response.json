@@ -1,0 +1,32 @@
+{
+  "data": "doses.csv",
+  "aes": {
+    "x": "dose_uM",
+    "y": "response",
+    "color": "drug"
+  },
+  "layers": [
+    {
+      "geom": "point"
+    },
+    {
+      "geom": "trend"
+    }
+  ],
+  "fields": {
+    "response": "fraction"
+  },
+  "scales": {
+    "x": {
+      "type": "log"
+    },
+    "y": {
+      "type": "logit"
+    }
+  },
+  "labels": {
+    "title": "Drug A works at a tenth of the dose",
+    "x": "Dose (µM)",
+    "caption": "Illustrative data · Straight fits on the logit axis, with 95% bands"
+  }
+}
