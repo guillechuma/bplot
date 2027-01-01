@@ -17,6 +17,7 @@
 | The trend in points | `trend` after `point`. It is straight, or bends with `"stat": "smooth"`. Both default to a 95% band |
 | Change over time or in order | `line` |
 | The name of each line at its end, instead of a legend | `text` after `line`, with nothing else. With a `stat`, it writes values instead |
+| The name of each `ellipse`, or of each group in a density `contour` | `text` after it, with nothing else. Each name goes beside its outline |
 | An amount for each name | `bar`, with long names on `y` |
 | How many rows each name has | `bar` with only `x` or only `y` |
 | Parts of a whole | `bar` with `color` and `"position": "fill"` |

@@ -178,14 +178,15 @@ priv fn summary(stat: Stat, move values: Vec<f64>, tally: Tally) -> f64 {
 
 priv fn sum_of(values: [f64]) -> f64 { tally_of(values).total() }
 
-/// The marks of layer `i`, from the rows that can be drawn.
-priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails { Problems } {
+/// The marks of layer `i`, from the rows that can be drawn and the marks of the layers before it.
+priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>, below: Vec<Marks>) -> Marks fails { Problems } {
     let layer = spec.layers[i].clone()
     let u = b.layers[i]
     let stat = layer.stat ?? .Identity
     let position = layer.position ?? .Identity
     if u.tile { return tile_marks(b, layer, u, rows, i)? }
-    if u.ends {
+    if u.names is .Some(j) {
+        if spec.layers[j].is_closed() { return outline_marks(b, u, below[j], rows) }
         // Worked out like the line, and then only its last point is kept.
         let line = spec.clone()
         line.layers[i].geom = .Line
@@ -199,7 +200,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     if stat is .Density { return density_marks(b, spec, u, rows, i)? }
     if stat is .Linear | .Smooth {
         let m = trend_marks(b, layer.confidence ?? 0.95, stat, u, rows, i)?
-        if !u.ends { return m }
+        if u.names is .None { return m }
         for c in m.curves {
             m.x.push(c.place_origin + c.place[c.place.len() - 1])
             m.y.push(c.height_origin + c.line[c.line.len() - 1])
@@ -209,7 +210,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         }
         return last_points(b, u, m, rows)
     }
-    if stat is .Identity && u.ends { return last_points(b, u, plain_marks(b, layer, u, rows), rows) }
+    if stat is .Identity && u.names is .Some(_) { return last_points(b, u, plain_marks(b, layer, u, rows), rows) }
     if stat is .Identity && !(layer.geom is .Bar | .Dash) && !(position is .Stack | .Dodge | .Fill) { return plain_marks(b, layer, u, rows) }
 
     let along = if u.flat { b.y.kind } else { b.x.kind }
@@ -261,7 +262,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         m.y = if u.flat { [along.uneven(x) for x in at] } else { m.value.clone() }
     }
     if layer.geom is .Dash || names_medians(spec, i) { m.from = m.to.clone() }
-    if u.ends { return last_points(b, u, m, rows) }
+    if u.names is .Some(_) { return last_points(b, u, m, rows) }
     if m.to.len() > 0 && (layer.mark() is .Point || beside_points(spec, i)) {
         // Side by side like bars, but each in the middle of its place.
         let middles: Vec<f64> = [along.uneven(pulled(spec, at[k], (along.even(m.lo[k]) + along.even(m.hi[k])) / 2.0)) for k in 0..m.lo.len()]

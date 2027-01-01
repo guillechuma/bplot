@@ -101,6 +101,10 @@ priv fn ready_from(asked: Spec, move columns: ReadColumns, facts: Vec<Fact>) -> 
     check_constants(spec, b)?
     let usable: Vec<UsableRows> = [usable_rows(b, i, spec.layers[i], count) for i in 0..spec.layers.len()]
     for i in 0..usable.len() {
+        // Names of closed lines are about the same rows as the lines.
+        if b.layers[i].names is .Some(j) && spec.layers[j].is_closed() { usable[i] = usable[j].clone() }
+    }
+    for i in 0..usable.len() {
         if spec.layers[i].missing is .Some(.Gap) && !(spec.layers[i].mark() is .Line && spec.layers[i].stat is .Some(.Identity)) {
             fail one(Problem { code: "not_for_geom", at: "layers[$i].missing", message: "gap requires an identity line" })
         }
@@ -130,7 +134,10 @@ priv fn ready_from(asked: Spec, move columns: ReadColumns, facts: Vec<Fact>) -> 
     cut_tiles(mut b, spec, usable)?
     work_out_tiles(mut b, spec, usable)?
     let marks: Vec<Marks> = []
-    for i in 0..spec.layers.len() { marks.push(build_marks(b, spec, i, usable[i].drawn)?) }
+    for i in 0..spec.layers.len() {
+        let own = build_marks(b, spec, i, usable[i].drawn, marks)?
+        marks.push(move own)
+    }
     for i in 0..marks.len() {
         if spec.layers[i].geom is .Text && marks[i].to.len() > 0 && !names_medians(spec, i) { marks[i].past = past_ranges(marks[i], marks, spec) }
         if spec.layers[i].geom is .Bracket {
@@ -196,7 +203,7 @@ priv fn finished(move r: Ready, placed: Placed) -> (Report, Spec) {
     // A line-end label inherits the line's stat for drawing. Explicit stat or position
     // would instead request one label per observation when the spec is read again.
     for i in 0..r.b.layers.len() {
-        if r.b.layers[i].ends {
+        if r.b.layers[i].names is .Some(_) {
             spec.layers[i].stat = .None
             spec.layers[i].position = .None
         }
@@ -274,7 +281,7 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
     // Lines around points say how many are inside, and only points that are shown can be counted.
     let computed = if layer.geom is .Contour { false } else { layer.geom is .Bar | .Range | .Bracket || !(layer.stat is .Some(.Identity)) || layer.position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill) }
     // A domain is a window on the plot. The ellipse is for all points, and would be too small without those outside.
-    let line = layer.mark() is .Line || u.ends || layer.geom is .Ellipse
+    let line = layer.mark() is .Line || u.names is .Some(_) || layer.geom is .Ellipse
     for row in 0..rows {
         let (why, column) = ("", "")
         if u.weight is .Some(w) {

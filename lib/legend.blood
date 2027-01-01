@@ -211,7 +211,7 @@ priv fn color_swatch(spec: Spec, b: Bound, palette: Palette) -> Swatch {
     for i in 0..b.layers.len() {
         if b.layers[i].color is .None { continue }
         if spec.layers[i].mark() is .Bar | .Tile | .Box | .Density { out = .Box }
-        if !(spec.layers[i].mark() is .Line | .Dash | .Trend | .Range) && !b.layers[i].ends { dashes = false }
+        if !(spec.layers[i].mark() is .Line | .Dash | .Trend | .Range) && b.layers[i].names is .None { dashes = false }
     }
     // A dot can't show which lines are dashed.
     if dashes || (out is .Dot && palette.dashed.contains(true)) { .Dash } else { out }

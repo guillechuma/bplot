@@ -1,0 +1,63 @@
+namespace bplot
+
+/// Three clouds that don't touch, each with 40 points.
+priv fn clouds_csv() -> str {
+    let rows: Vec<str> = []
+    for (name, x, y) in [("low", 0.0f64, 0.0f64), ("mid", 30.0, 30.0), ("top", 60.0, 5.0)] {
+        for i in 0..40 { rows.push("${x + (i * 7 % 11).to_f64()},${y + (i * 5 % 13).to_f64()},$name") }
+    }
+    "a,b,c\n${std.text.join(rows, "\n")}\n"
+}
+
+priv fn named_outlines(layer: str, text: str = "", rest: str = "") -> Plot fails { Problems } {
+    plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"a\",\"y\":\"b\",\"color\":\"c\"},\"layers\":[$layer,{\"geom\":\"text\"$text}]$rest}", clouds_csv())?
+}
+
+/// The boxes of the names in the picture, with their color.
+priv fn name_boxes(p: Plot) -> Vec<(Panel, u32)> {
+    let out: Vec<(Panel, u32)> = []
+    for s in p.scene.shapes { if s is .Text { x, y, text, size, color, .. } && (text == "low" || text == "mid" || text == "top") { out.push((Panel { x, y: y - size * font.CAP_HEIGHT, w: font.text_width(text, size, .Regular), h: size * font.CAP_HEIGHT }, color)) } }
+    out
+}
+
+test "the name of an ellipse or a density is beside its own lines, and covers none" {
+    for layer in ["{\"geom\":\"contour\",\"stat\":\"density\"}", "{\"geom\":\"ellipse\"}"] {
+        for (text, rest) in [("", ""), (",\"aes\":{\"label\":\"c\"}", ""), ("", ",\"scales\":{\"x\":{\"reverse\":true}}")] {
+            let p = named_outlines(layer, text, rest)?
+            let names = name_boxes(p)
+            assert names.len() == 3 && p.report.layers[1].marks == 3
+            for (box, color) in names {
+                let (nearest, own) = (std.f64.INFINITY, 0u32)
+                for s in p.scene.shapes {
+                    if s is .Path { points, color: line, width, .. } && width >= 1.5 {
+                        for (x, y) in points {
+                            let (dx, dy) = ((box.x - x).max(x - box.x - box.w).max(0.0), (box.y - y).max(y - box.y - box.h).max(0.0))
+                            let far = (dx * dx + dy * dy).sqrt()
+                            if far < nearest { nearest = far; own = line }
+                        }
+                    }
+                }
+                assert nearest > 2.0 && nearest < 14.0 && color == look_of("light").legible(own)
+            }
+        }
+    }
+}
+
+test "a name without room beside its outline is in the report" {
+    let p = named_outlines("{\"geom\":\"contour\",\"stat\":\"density\"}", ",\"set\":{\"size\":100}", ",\"size\":[240,180]")?
+    assert name_boxes(p).is_empty()
+    assert (for w in p.report.warnings { if w.code == "hidden_words" { break true } } else { false })
+}
+
+test "a name goes to another side of its outline if a line of another group is beside it" {
+    let rows: Vec<str> = []
+    for (name, x) in [("low", 0.0f64), ("mid", 18.0)] { for i in 0..40 { rows.push("${x + (i * 7 % 11).to_f64()},${(i * 5 % 13).to_f64()},$name") } }
+    let p = plot_of(r#"{"data":"d","aes":{"x":"a","y":"b","color":"c"},"layers":[{"geom":"ellipse"},{"geom":"text"}]}"#, "a,b,c\n${std.text.join(rows, "\n")}\n")?
+    let names = name_boxes(p)
+    assert names.len() == 2
+    for s in p.scene.shapes {
+        if s is .Path { points, width, .. } && width >= 1.5 {
+            for (box, _) in names { for k in 1..points.len() { assert !crosses(Piece { x1: points[k - 1].0, y1: points[k - 1].1, x2: points[k].0, y2: points[k].1, cost: 1.0 }, box) } }
+        }
+    }
+}

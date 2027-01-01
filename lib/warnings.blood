@@ -101,7 +101,7 @@ priv const LEAST_CONTRAST: f64 = 1.4
 /// Colors of the spec that are hard to see on what is behind them.
 priv fn about_contrast(asked: Spec, spec: Spec, b: Bound, placed: Placed, mut warnings: Vec<Problem>, mut notes: Vec<Problem>) {
     let look = asked.look()
-    let chosen: Vec<(str, str)> = [("layers[$i].set.color", asked.layers[i].set.color.clone() ?? "") for i in 0..asked.layers.len() if !over_fills(asked.layers, i) && (!(asked.layers[i].geom is .Text) || b.layers[i].ends)]
+    let chosen: Vec<(str, str)> = [("layers[$i].set.color", asked.layers[i].set.color.clone() ?? "") for i in 0..asked.layers.len() if !over_fills(asked.layers, i) && (!(asked.layers[i].geom is .Text) || b.layers[i].names is .Some(_))]
     for name in asked.scales.color.values.keys() { chosen.push(("scales.color.values.$name", asked.scales.color.values.lookup(name) ?? "")) }
     let (own, own_at) = own_colors(asked, b)
     for i in 0..own.len() { chosen.push(("$own_at[$i]", own[i].clone())) }

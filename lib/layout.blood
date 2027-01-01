@@ -322,7 +322,7 @@ priv fn arrange_with(spec: Spec, b: Bound, art: Art, place: Place, arrows: Optio
     let panel_w = (right - left - gap_x * (across - 1.0)) / across
     // Names at the ends of lines go beside each panel, and partly over the free space in it.
     let name_room: f64 = 0.0
-    for i in 0..b.layers.len() { if b.layers[i].ends { name_room = name_room.max(NAME_GAP + widest(art.marks[i].words, spec.layers[i].set.size ?? TICK) - if art.x[0].range.fixed { 0.0 } else { 0.03 * panel_w }) } }
+    for i in 0..b.layers.len() { if b.layers[i].names is .Some(j) && !spec.layers[j].is_closed() { name_room = name_room.max(NAME_GAP + widest(art.marks[i].words, spec.layers[i].set.size ?? TICK) - if art.x[0].range.fixed { 0.0 } else { 0.03 * panel_w }) } }
     // The right end of the panels lines up with other plots too.
     right = right.min(width - place.least.right + name_room)
     panel_w = (right - left - gap_x * (across - 1.0)) / across - name_room

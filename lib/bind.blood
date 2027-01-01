@@ -23,8 +23,8 @@ struct Uses {
     flat: bool = false
     /// Whether this is a tile, or text that shows the values of tiles.
     tile: bool = false
-    /// Whether this is text that names lines where they end.
-    ends: bool = false
+    /// The layer whose lines this text names.
+    names: Option<u64> = .None
 }
 
 /// Whether an axis holds names, numbers or times. All layers have to agree.
@@ -134,7 +134,7 @@ priv fn bind(mut spec: Spec, table: Table, shared: Shared = Shared {}) -> Bound 
     for i in 0..layers.len() {
         if k.named_line(spec, layers, i, grid) is .Some(j) {
             let line = layers[j]
-            layers[i] = Uses { ends: true, label: layers[i].label, ..line }
+            layers[i] = Uses { names: .Some(j), label: layers[i].label, ..line }
             spec.layers[i].stat = spec.layers[j].stat
             spec.layers[i].position = .Some(.Identity)
             continue
@@ -279,7 +279,7 @@ priv fn lines_are_named(b: Bound, marks: Vec<Marks>) -> bool {
     for i in 0..b.layers.len() {
         let u = b.layers[i]
         let c = u.color ?? continue
-        if !u.ends || u.group is .Some(_) { continue }
+        if u.names is .None || u.group is .Some(_) { continue }
         let m = marks[i].clone()
         let said = for k in 0..m.words.len() {
             if u.label is .Some(_) && !(m.color[k].is_nan() || m.words[k].contains(b.columns[c].levels[m.color[k].to_u64()])) { break false }

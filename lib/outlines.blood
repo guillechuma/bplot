@@ -1,0 +1,68 @@
+/// The names of closed lines, such as ellipses and the lines of a density. They have no end to write a name after, so
+/// it goes beside the outermost line, where it covers the least.
+namespace bplot
+
+/// Whether the lines of a layer go around its points.
+fn Layer.is_closed(l: Layer) -> bool { l.mark() is .Trend && l.geom is .Contour | .Ellipse }
+
+/// One mark for each group that has lines, at their rightmost place, with its name as words.
+priv fn outline_marks(b: Bound, u: Uses, lines: Marks, rows: Vec<u64>) -> Marks {
+    let m = Marks.new()
+    for c in lines.curves {
+        let last = m.x.len()
+        if last == 0 || m.panel[last - 1] != c.panel || m.split[last - 1] != c.split {
+            m.x.push(c.place[0])
+            m.y.push(c.line[0])
+            m.panel.push(c.panel)
+            m.split.push(c.split)
+            m.color.push(c.color)
+            last += 1
+        }
+        for k in 0..c.place.len() { if c.place[k] > m.x[last - 1] { m.x[last - 1] = c.place[k]; m.y[last - 1] = c.line[k] } }
+    }
+    let out = last_points(b, u, m, rows)
+    // Drawing finds the lines of each name with it.
+    out.split = m.split.clone()
+    out
+}
+
+/// The sides of an outline to try for its name, best first, as steps to the right and down.
+priv const SIDES_OF_OUTLINE: [(f64, f64); 8] = [(1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (-1.0, 1.0)]
+
+/// Writes each name beside its `lines`. `drawn` is what it should stay clear of. Returns the marks whose names have no
+/// place.
+priv fn draw_outline_names(palette: Palette, m: Marks, lines: Marks, f: Frame, layer: Layer, constant: Option<u32>, drawn: Vec<Piece>, mut boxes: Vec<Panel>, mut shapes: Vec<Shape>) -> Vec<u64> {
+    let size = layer.set.size ?? TICK
+    let tall = size * font.CAP_HEIGHT
+    let unsaid: Vec<u64> = []
+    for i in 0..m.words.len() {
+        if m.words[i] == "" { continue }
+        let p = f.panels[m.panel_of(i)]
+        let wide = font.text_width(m.words[i], size, .Regular)
+        let places: Vec<(f64, f64)> = []
+        for c in lines.curves {
+            if c.panel != m.panel_of(i) || c.split != m.split[i] { continue }
+            for k in 0..c.place.len() { let at = f.at(c.panel, c.place[k], c.line[k]); if inside(at, p) { places.push(at) } }
+        }
+        let (best, least): (Option<Panel>, f64) = (.None, std.f64.INFINITY)
+        for (right, down) in SIDES_OF_OUTLINE {
+            if places.is_empty() { break }
+            let edge = places[0]
+            for q in places { if q.0 * right + q.1 * down > edge.0 * right + edge.1 * down { edge = q } }
+            let (x, y) = (edge.0 + right * (NAME_GAP + wide / 2.0), edge.1 + down * (NAME_GAP + tall / 2.0))
+            let spot = Panel { x: x - wide / 2.0, y: y - tall / 2.0, w: wide, h: tall }
+            if spot.x < p.x || spot.x + wide > p.x + p.w || spot.y < p.y || spot.y + tall > p.y + p.h { continue }
+            if (for other in boxes { if touching(spot, other) { break true } } else { false }) { continue }
+            let around = Panel { x: spot.x - 3.0, y: spot.y - 3.0, w: wide + 6.0, h: tall + 6.0 }
+            let cost: f64 = 0.0
+            for d in drawn { if crosses(d, around) { cost += d.cost } }
+            if cost < least { least = cost; best = .Some(spot) }
+        }
+        if best is .Some(spot) {
+            let color = constant ?? if palette.column is .Some(_) && !m.color[i].is_nan() { f.look.legible(palette.of(m.color[i])) } else { f.look.ink }
+            boxes.push(spot)
+            shapes.push(.Text { x: spot.x, y: spot.y + tall, text: m.words[i].clone(), size, weight: .Regular, align: .Start, angle: 0.0, color: faded(color, layer.set.opacity ?? 1.0) })
+        } else { unsaid.push(i) }
+    }
+    unsaid
+}
