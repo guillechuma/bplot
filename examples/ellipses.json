@@ -1,0 +1,31 @@
+{
+  "data": "penguins.csv",
+  "aes": {
+    "x": "flipper_length_mm",
+    "y": "bill_length_mm",
+    "color": "species"
+  },
+  "layers": [
+    {
+      "geom": "point",
+      "set": {
+        "opacity": 0.35
+      }
+    },
+    {
+      "geom": "ellipse"
+    },
+    {
+      "geom": "ellipse",
+      "stat": "mean",
+      "set": {
+        "dashed": true
+      }
+    }
+  ],
+  "labels": {
+    "title": "Gentoo penguins have the longest flippers",
+    "caption": "Ellipses for 95% of the penguins. Dashed: 95% confidence ellipses of the mean"
+  },
+  "legend": "top"
+}

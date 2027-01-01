@@ -159,6 +159,36 @@ pub struct Fit {
     @std.Json(omit_empty) pub r2: Option<f64> = .None
 }
 
+/// What an ellipse is around.
+@derive(Copy, Eq, Show, std.Json)
+pub enum EllipseOf {
+    /// A share of the points, if they are from one normal cloud.
+    @std.Json(rename: "points")
+    Points
+    /// The mean of the cloud that the points are from.
+    @std.Json(rename: "mean")
+    Mean
+}
+
+/// An ellipse around the points of one color and panel, or around their mean.
+@derive(Eq, Show, std.Json)
+pub struct Ellipse {
+    @std.Json(omit_empty) pub panel: str = ""
+    @std.Json(omit_empty) pub color: str = ""
+    @std.Json(omit_empty) pub group: str = ""
+    pub rows: u64
+    pub of: EllipseOf
+    @std.Json(omit_empty) pub share: Option<f64> = .None
+    @std.Json(omit_empty) pub confidence: Option<f64> = .None
+    /// The lowest value of the ellipse, its middle and the highest. The middle is the mean, of the logs on a log axis.
+    pub x: Vec<std.json.Value>
+    pub y: Vec<std.json.Value>
+    /// The correlation from -1 to 1, of the logs on a log axis.
+    pub r: f64
+    /// How many of the points are inside.
+    @std.Json(omit_empty) pub inside: Option<u64> = .None
+}
+
 /// Where the points of one color and panel are common.
 @derive(Eq, Show, std.Json)
 pub struct Region {
@@ -200,6 +230,7 @@ pub struct LayerReport {
     @std.Json(omit_empty) pub spreads: Vec<Spread>
     @std.Json(omit_empty) pub fits: Vec<Fit>
     @std.Json(omit_empty) pub regions: Vec<Region> = []
+    @std.Json(omit_empty) pub ellipses: Vec<Ellipse> = []
     @std.Json(omit_empty) pub ranges: Vec<MeanRange>
     @std.Json(omit_empty) pub comparisons: Vec<Comparison>
     /// Which values are listed, when it isn't simply the first ones.

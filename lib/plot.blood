@@ -80,6 +80,11 @@ priv fn read_columns(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared
                 spec.layers[i].geom = .Tile
                 spec.layers[i].stat = .Some(.Identity)
             }
+            .Ellipse => {
+                // A line for each color, as a trend has. See [[ellipse_marks]].
+                spec.layers[i].geom = .Trend
+                if spec.layers[i].stat is .None { spec.layers[i].stat = .Some(.Normal) }
+            }
             .Hexbin => {
                 let layer = spec.layers[i].clone()
                 spec.layers[i].geom = .Tile
@@ -297,7 +302,8 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
     // The ends of a value axis don't remove rows from a sum or a line: that would change the result.
     // Lines around points say how many are inside, and only points that are shown can be counted.
     let computed = if u.special is .Some(.Contour) { false } else { layer.geom is .Bar | .Range | .Bracket || !(layer.stat is .Some(.Identity)) || layer.position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill) }
-    let line = layer.geom is .Line || u.ends
+    // A domain is a window on the plot. The ellipse is for all points, and would be too small without those outside.
+    let line = layer.geom is .Line || u.ends || u.special is .Some(.Ellipse)
     for row in 0..rows {
         let (why, column) = ("", "")
         if u.weight is .Some(w) {
@@ -495,7 +501,7 @@ priv fn axis_column(b: Bound, spec: Spec, is_x: bool) -> Option<u64> {
 priv fn axis_meaning(spec: Spec, b: Bound, is_x: bool) -> Meaning {
     let i = axis_layer(b, spec, is_x)
     let u = b.layers[i]
-    if u.flat == is_x && !u.tile && !(spec.layers[i].stat is .Some(.Identity)) || (fills(spec) && u.flat == is_x) {
+    if u.flat == is_x && !u.tile && !(spec.layers[i].geom is .Trend) && !(spec.layers[i].stat is .Some(.Identity)) || (fills(spec) && u.flat == is_x) {
         return measured_meaning(b, u, spec.layers[i].stat ?? .Identity, spec.layers[i].position ?? .Identity)
     }
     if axis_column(b, spec, is_x) is .Some(c) { b.columns[c].meaning } else { .Count }
@@ -516,7 +522,8 @@ priv fn axis_title(spec: Spec, b: Bound, is_x: bool) -> str {
     if along && fills(spec) { return "Share" }
     let c = axis_column(b, spec, is_x) ?? return if is_density(spec, b, is_x) { "Density" } else { "Count" }
     let title = titled(b.columns[c])
-    if !along || u.tile { return title }
+    // The mean of an ellipse isn't what its axis shows.
+    if !along || u.tile || spec.layers[i].geom is .Trend { return title }
     if u.low is .Some(_) { if u.high is .Some(high) { return joined_title(title, titled(b.columns[high])) } }
     worked_title(spec.layers[i].stat ?? .Identity, title)
 }
@@ -606,8 +613,9 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("ink") }
             }
             .Trend => {
+                if spec.layers[i].stat is .Some(.Normal) && spec.layers[i].shares.is_empty() { spec.layers[i].shares = [USUAL_ELLIPSE] }
                 if b.layers[i].special is .Some(.Contour) && spec.layers[i].shares.is_empty() { spec.layers[i].shares = USUAL_SHARES.to_vec() }
-                if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(if b.layers[i].special is .Some(.Contour) { 1.5 } else { 2.5 }) }
+                if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(match b.layers[i].special { .Some(.Contour) => 1.5, .Some(.Ellipse) => 2.0, _ => 2.5 }) }
                 if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("ink") }
             }
             .Range => {
@@ -617,7 +625,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 if on_bar && spec.layers[i].set.color is .None { spec.layers[i].set.color = .Some("ink") }
             }
             // Already lowered to a primitive in ready().
-            .Step | .Ecdf | .Qq | .Ridgeline | .Hexbin | .Contour => {}
+            .Step | .Ecdf | .Qq | .Ridgeline | .Hexbin | .Contour | .Ellipse => {}
             .Bar | .Histogram | .Rule | .Text | .Tile | .Band | .Box | .Bracket => {}
             .Density => {
                 let on_bars = for l in spec.layers { if l.stat is .Some(.Bin) { break true } } else { false }
@@ -664,7 +672,7 @@ priv fn over_fills(layers: [Layer], i: u64) -> bool {
     for j in 0..i {
         match layers[j].geom {
             // Already lowered to a primitive in ready().
-            .Step | .Ecdf | .Qq | .Ridgeline | .Hexbin | .Contour => {}
+            .Step | .Ecdf | .Qq | .Ridgeline | .Hexbin | .Contour | .Ellipse => {}
             .Tile => return true
             .Bar | .Histogram | .Box | .Density | .Band => if !words { return true }
             .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range | .Bracket => {}
@@ -896,7 +904,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
     }
     for i in 0..spec.layers.len() {
         if art.marks[i].regions.is_empty() { continue }
-        let shares: Vec<str> = ["${short(l.share * 100.0)}%" for l in art.marks[i].regions[0].lines]
+        let shares: Vec<str> = [percent_of(l.share) for l in art.marks[i].regions[0].lines]
         // Points at the same place are all inside a line, or none of them.
         let worst: Option<(Region, SharedLine)> = .None
         let most = 0.05
@@ -908,7 +916,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
             }
         }
         if worst is .Some((g, l)) {
-            warnings.push(Problem { code: "tied_points", at: "layers[$i]", message: "many points are at the same place, so the line for ${short(l.share * 100.0)}% holds ${l.inside} of ${g.rows} points${if g.color != "" { " of ${g.color}" } else if g.group != "" { " of ${g.group}" } else { "" }}${if g.panel != "" { " in ${g.panel}" } else { "" }}", suggest: if b.layers[i].color is .Some(_) { "use `tile` without `color`, which counts the rows at each place, and `facet` for the colors" } else { "use `tile`, which counts the rows at each place" } })
+            warnings.push(Problem { code: "tied_points", at: "layers[$i]", message: "many points are at the same place, so the line for ${percent_of(l.share)} holds ${l.inside} of ${g.rows} points${if g.color != "" { " of ${g.color}" } else if g.group != "" { " of ${g.group}" } else { "" }}${if g.panel != "" { " in ${g.panel}" } else { "" }}", suggest: if b.layers[i].color is .Some(_) { "use `tile` without `color`, which counts the rows at each place, and `facet` for the colors" } else { "use `tile`, which counts the rows at each place" } })
         }
         let caption = std.text.ascii_lower_str(spec.labels.caption)
         let said = for s in shares { if !names_share(caption, s) { break false } } else { true }
@@ -918,6 +926,32 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
             code: "shares_of_points", at: "layers[$i]", message: "the ${if shares.len() == 1 { "line holds" } else { "lines hold" }}${if worst is .Some(_) { " at least" } else { "" }} ${std.text.join(shares, ", ")} of the points$each, where they are closest together"
             suggest: if said { "" } else { "say so in the caption" }
         })
+    }
+    for i in 0..spec.layers.len() {
+        let (m, u) = (art.marks[i].clone(), b.layers[i])
+        if m.ellipses.is_empty() { continue }
+        let each = "${if u.color is .Some(_) { " of each color" } else if u.group is .Some(_) { " of each group" } else { "" }}${if b.grid.count > 1 { " in each panel" } else { "" }}"
+        let caption = std.text.ascii_lower_str(spec.labels.caption)
+        if spec.layers[i].stat is .Some(.Mean) {
+            let percent = percent_of(spec.layers[i].confidence ?? USUAL_ELLIPSE)
+            notes.push(Problem {
+                code: "ellipse_of_mean", at: "layers[$i]", message: "the ellipses show where the mean$each can be, with $percent confidence. They don't show how far the points spread"
+                suggest: if names_ellipse(caption, percent, true) { "" } else { "say in the caption that these are $percent confidence ellipses of the mean" }
+            })
+        } else {
+            let shares: Vec<str> = [percent_of(s) for s in spec.layers[i].shares]
+            let said = for s in shares { if !names_ellipse(caption, s, false) { break false } } else { true }
+            notes.push(Problem {
+                code: "ellipse_of_points", at: "layers[$i]", message: "${if shares.len() == 1 { "each ellipse is" } else { "the ellipses are" }} made to hold ${std.text.join(shares, ", ")} of the points$each, if they are from one normal cloud. ${if shares.len() == 1 { "It doesn't" } else { "They don't" }} show how sure their mean is"
+                suggest: if said { "" } else { "say in the caption that the ellipses are for ${std.text.join(shares, ", ")} of the points" }
+            })
+        }
+        if m.odd.len() > 0 {
+            warnings.push(Problem {
+                code: "not_normal", at: "layers[$i]", message: "${if m.odd.len() == 1 && m.odd[0] == "" { "the points aren't" } else { "the points of ${std.text.join(m.odd[0..std.num.min(m.odd.len(), 5)].to_vec(), "; ")} aren't" }} like one normal cloud, so an ellipse doesn't describe them well"
+                suggest: if (for e in m.ellipses { if e.rows >= FEWEST_PAIRS { break true } } else { false }) { "use `contour` with the `density` stat, which follows any shape" } else { "remove the ellipse, and show the points" }
+            })
+        }
     }
     for i in 0..spec.layers.len() {
         if !(spec.layers[i].geom is .Range) || !(spec.layers[i].stat is .Some(.Mean)) { continue }
@@ -1081,7 +1115,7 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> 
     let layer = spec.layers[i].clone()
     let u = b.layers[i]
     let stat = layer.stat ?? .Identity
-    let out = LayerReport { weight: layer.weight.clone(), confidence: if (layer.geom is .Trend && !(u.special is .Some(.Contour))) || (layer.geom is .Range && stat is .Mean) { .Some(layer.confidence ?? 0.95) } else { .None }, geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.geom is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [], comparisons: [] }
+    let out = LayerReport { weight: layer.weight.clone(), confidence: if (layer.geom is .Trend && !(u.special is .Some(.Contour)) && !(stat is .Normal)) || (layer.geom is .Range && stat is .Mean) { .Some(layer.confidence ?? 0.95) } else { .None }, geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.geom is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [], comparisons: [] }
     if layer.geom is .Bracket {
         out.comparisons = m.compared[0..std.num.min(m.compared.len(), MOST_VALUES)].to_vec()
         if m.compared.len() > MOST_VALUES { out.more = .Some(m.compared.len() - MOST_VALUES) }
@@ -1103,6 +1137,11 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> 
         out.ranges = [m.means[k].clone() for k in some]
         out.listed = listed
         if m.means.len() > some.len() { out.more = .Some(m.means.len() - some.len()) }
+        return out
+    }
+    if m.ellipses.len() > 0 {
+        out.ellipses = m.ellipses[0..std.num.min(m.ellipses.len(), MOST_VALUES)].to_vec()
+        if m.ellipses.len() > MOST_VALUES { out.more = .Some(m.ellipses.len() - MOST_VALUES) }
         return out
     }
     if m.regions.len() > 0 {
@@ -1179,6 +1218,33 @@ priv fn panel_name(g: Grid, i: u64) -> str {
     if g.top.len() == 0 { row } else { "$row, ${g.top[i % g.across]}" }
 }
 
+/// `99.9%` from 0.999, without the noise of the last digits.
+priv fn percent_of(share: f64) -> str { "${shortest(rounded(share * 100.0, 13))}%" }
+
+/// Whether a caption says what an ellipse is for. One can be about the points and the mean, as in "95% of the points,
+/// and 95% confidence ellipses of the mean", so the words have to be in the same part.
+priv fn names_ellipse(caption: str, share: str, of_mean: bool) -> bool {
+    let plain = caption.replace("; ", ", ").replace(". ", ", ").replace(" and ", ", ")
+    let any_mean = has_word(caption, "mean") || has_word(caption, "means")
+    for part in std.text.split(plain, ", ") {
+        let about = has_word(part, "mean") || (has_word(part, "confidence") && (any_mean || !of_mean))
+        if names_share(part, share) && (of_mean == about) { return true }
+    }
+    false
+}
+
+/// Whether a text in small letters has this word, and not only inside a longer one.
+priv fn has_word(text: str, word: str) -> bool {
+    let from = 0u64
+    for i in 0..text.len() + 1 {
+        // Letters outside ASCII have only bytes from 128.
+        if i < text.len() && (text.byte(i) >= 97 && text.byte(i) <= 122 || text.byte(i) >= 128) { continue }
+        if text[from..i] == word { return true }
+        from = i + 1
+    }
+    false
+}
+
 /// Whether a text has a share such as 5%, and not only 95%.
 priv fn names_share(text: str, share: str) -> bool {
     let parts = std.text.split(" $text", share)
@@ -1252,7 +1318,7 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         }
     }
     if layer.geom is .Trend && m.skipped.len() > 0 {
-        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "group has" } else { "groups have" }} too few ${if b.layers[i].special is .Some(.Contour) { "different pairs for a density" } else { "different places for a trend" }}: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
+        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "group has" } else { "groups have" }} too few ${if b.layers[i].special is .Some(.Contour) { "different pairs for a density" } else if b.layers[i].special is .Some(.Ellipse) { "rows for an ellipse, or all on one line" } else { "different places for a trend" }}: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), "; ")}" })
     }
     if layer.geom is .Range && m.skipped.len() > 0 {
         warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "mean has" } else { "means have" }} only one observation and no interval: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })

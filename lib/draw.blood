@@ -27,7 +27,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 cut = outside
             }
             // Already lowered to a primitive in ready().
-            .Step | .Ecdf | .Qq | .Ridgeline | .Hexbin | .Contour => {}
+            .Step | .Ecdf | .Qq | .Ridgeline | .Hexbin | .Contour | .Ellipse => {}
             .Line => cut = draw_lines(b.layers[i].special, art.palette, art.marks[i], f, layer, constant, mut spots, mut shapes)
             .Bar | .Histogram => {
                 cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut spots, mut shapes)

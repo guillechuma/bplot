@@ -75,6 +75,20 @@ BUGS = [
     ("errors of x are drawn on the y axis", "lib/bind.blood", "ranges", "if strays * 2 <= found { return }", "if true { return }"),
     ("limits that are around x by chance are refused", "lib/bind.blood", "ranges", "if strays * 2 <= found { return }", "if strays == 0 { return }"),
     ("a band beside the line of x against itself is refused", "lib/bind.blood", "ranges", "if beside && !same && ", "if beside && "),
+    ("an ellipse for points leaves out that the middle is uncertain", "lib/ellipse.blood", "ellipse", "((s.n * s.n - 1.0) / s.n * tail", "((s.n - 1.0) * (s.n - 1.0) / s.n * tail"),
+    ("an ellipse for the mean is the one for points", "lib/ellipse.blood", "ellipse", "let reach = if of_mean {", "let reach = if false {"),
+    ("an ellipse ignores the correlation", "lib/ellipse.blood", "ellipse", "s.tall * (s.r * u + (1.0 - s.r * s.r).sqrt() * w)", "s.tall * w"),
+    ("an ellipse on a log axis is of the plain numbers", "lib/ellipse.blood", "ellipse", "[kx.even(x) for x in c.values]", "[x for x in c.values]"),
+    ("a domain makes an ellipse smaller", "lib/plot.blood", "ellipse", " || u.special is .Some(.Ellipse)\n", "\n"),
+    ("two clouds in one ellipse have no warning", "lib/ellipse.blood", "ellipse", "let most = (1.5 / s.n.sqrt()).max(0.1)", "let most = 1.0"),
+    ("one normal cloud gets a warning", "lib/ellipse.blood", "ellipse", "(s.n - 3.0) / 2.0", "(s.n - 3.0) / 1.0"),
+    ("the report doesn't say that an ellipse is for the mean", "lib/ellipse.blood", "ellipse", "of: if of_mean { .Mean } else { .Points }", "of: .Points"),
+    ("rounded numbers are said not to be normal", "lib/ellipse.blood", "ellipse", "s.gap(xs, ys) > most && spread_gap(xs, ys) > most", "s.gap(xs, ys) > most"),
+    ("an ellipse ignores a weight", "lib/bind.blood", "ellipse", " || l.geom is .Trend || l.bootstrap", " || l.bootstrap"),
+    ("a caption about the mean settles the ellipse of the points", "lib/plot.blood", "ellipse", "if names_share(part, share) && (of_mean == about) {", "if names_share(part, share) {"),
+    ("an axis with an ellipse of the mean is called the mean", "lib/plot.blood", "ellipse", "if !along || u.tile || spec.layers[i].geom is .Trend { return title }", "if !along || u.tile { return title }"),
+    ("the ends of an ellipse lose the time of the day", "lib/ellipse.blood", "ellipse", "if c.meaning is .Date { .Str", "if false { .Str"),
+    ("the squares of small numbers vanish in an ellipse", "lib/ellipse.blood", "ellipse", "let size = hi - lo\n", "let size = if hi > lo { 1.0f64 } else { 0.0f64 }\n"),
     ("the lines of a density hold another share", "lib/paired_density.blood", "paired_density", "let k = std.num.min(std.num.max((share * n.to_f64()", "let k = std.num.min(std.num.max(((1.0 - share) * n.to_f64()"),
     ("the lines of a density ignore the correlation", "lib/paired_density.blood", "paired_density", "(tilt_of(a, b), times", "(0.0 * tilt_of(a, b), times"),
     ("a few points far away tilt a density", "lib/paired_density.blood", "paired_density", "(tilt_of(a, b), times", "(tilt_of(xs, ys), times"),
@@ -240,8 +254,8 @@ def tests(folder, jobs, *flags):
                             env={**os.environ, "BLOOD_JOBS": str(jobs)}, timeout=900)
     output = result.stdout + result.stderr
     # Code that doesn't compile fails without this line, which is no proof that a test noticed anything.
-    counts = re.search(r"picked=(\d+) .*?failed=(\d+)", output)
-    if not counts:
+    counts = re.search(r"picked=(\d+) .*?failed=(\d+) .*?refused=(\d+)", output)
+    if not counts or counts[2] == "0" and counts[3] != "0":
         return 0, 0, output
     return int(counts[1]), int(counts[2]), output
 

@@ -183,6 +183,7 @@ priv const CHARTS: str = """
 | Densities stacked by category | `ridgeline` with numeric x and categorical y |
 | Dense clouds of points | `hexbin` with x, y and optional numeric color |
 | Where points of two numbers are common | `contour` with x, y and `"stat": "density"`, after `point`. Each line holds a share of the points. See the recipe `clusters` |
+| The spread of each group, or how sure its mean is, on two numbers | `ellipse` after `point`: for 95% of the points, or with `"stat": "mean"` for the mean. See the recipe `ellipses` |
 | Interpolated levels on a grid | `contour` with x, y and numeric color. Set `filled` for bands |
 | How two numbers relate | `point` |
 | The trend in points | `trend` after `point`. It is straight, or bends with `"stat": "smooth"`. Both default to a 95% band |
@@ -263,6 +264,11 @@ priv const STATS: str = """
 - **Hexagonal bins** use `"geom":"hexbin"` on numeric x and y. Choose grid resolution with `bins`. Cells count rows or summarize a color column with mean, median or sum.
 - **Contours** use `"geom":"contour"` with x and y grid coordinates and numeric color for height. Set `bands` (default 8) and `"filled":true` for shaded bands. Missing grid corners leave holes.
 - **Density of pairs** uses `"geom":"contour"` with `"stat":"density"` on numeric x and y, with one set of lines for each color and panel. Each line holds a share of the points, where they are closest together. Choose them with `"shares":[0.5,0.95]`. Left out, they hold 25%, 50% and 75%. Name them in the caption. Each group needs 10 rows. Rows outside a `domain` don't count. The report has `regions`, with how many points are inside each line, and `bandwidth`, how far each point was spread along x and y: in the column's units, days for dates, and steps of the axis on log and symlog axes. It is chosen from the data, and smaller when they are in separate clouds. `tilt` is the correlation of that spread.
+- **Ellipses** use `"geom":"ellipse"` on numeric x and y, one for each color and panel. Without a `stat` they are for the points: a new point
+  of the same normal cloud is inside with a chance of 95%, or the ones in `"shares":[0.5,0.95]`. With `"stat":"mean"` they are for the mean,
+  with 95% confidence or the one in `confidence`, and much smaller. Say in the caption which one it is. The report's `ellipses` says it in `of`.
+  Each group needs 5 rows. Rows outside a `domain` count. A warning names groups that clearly aren't like one normal cloud: use a density of pairs for those.
+  Fewer than about 50 rows often can't tell, so look at the points. In small skewed groups, the ellipse for the mean holds it less often than it says.
 - **Step lines** use `"geom":"step"` to hold each value until the next x.
 - **Paired tests** use `"paired_by":"subject_id"` on a bracket. Each subject must occur once per group. The paired t-test uses within-subject differences.
 - **Effects** follow pair order. Welch reports `mean_difference` (first minus second), Mann–Whitney reports `rank_biserial` from −1 to 1.
@@ -501,7 +507,7 @@ to get the report with the image. Piping either command also selects JSON.
    `values` and `ranges` have the numbers behind bars, lines, tiles, means and up to 30 points, so quote those
    instead of reading them off the image. More points than that are summed up in `clouds`, one for each color, shape
    and panel: the lowest, median and highest `x` and `y`, and the correlation `r`. Beside names, `spreads` has their
-   quartiles per panel, color and shape instead. `regions` has the lines around points, with how many are inside each. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
+   quartiles per panel, color and shape instead. `regions` has the lines around points, with how many are inside each. `ellipses` has the middle and the ends of each ellipse, and whether it is `of` the points or the mean. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
    `comparisons` has the computed p-values behind brackets. JSON statistics keep the computed
    precision, so values may have more digits than in earlier reports. Display labels still round.
    `rows` is how many rows a mean or median stands for.
@@ -526,7 +532,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 51] = [
+pub const RECIPES: [Recipe; 52] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -754,6 +760,20 @@ pub const RECIPES: [Recipe; 51] = [
   "labels": {
     "title": "Each species has a bill of its own shape",
     "caption": "Lines hold 25%, 50% and 75% of the penguins of each species"
+  },
+  "legend": "top"
+}"## }
+    Recipe { name: "ellipses", about: "How far each group spreads, and how sure its mean is: an ellipse for 95% of the points and a dashed one for the mean", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "flipper_length_mm", "y": "bill_length_mm", "color": "species"},
+  "layers": [
+    {"geom": "point", "set": {"opacity": 0.35}},
+    {"geom": "ellipse"},
+    {"geom": "ellipse", "stat": "mean", "set": {"dashed": true}}
+  ],
+  "labels": {
+    "title": "Gentoo penguins have the longest flippers",
+    "caption": "Ellipses for 95% of the penguins. Dashed: 95% confidence ellipses of the mean"
   },
   "legend": "top"
 }"## }
@@ -1152,7 +1172,7 @@ priv fn keys_text() -> str {
     }
     parts.push("## What goes with what\n\n| Geom | `aes` | `set` | `stat` | `position` |\n|---|---|---|---|---|")
     let rows: Vec<str> = []
-    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile), ("dash", .Dash), ("band", .Band), ("box", .Box), ("density", .Density), ("trend", .Trend), ("range", .Range), ("bracket", .Bracket), ("step", .Step), ("ecdf", .Ecdf), ("qq", .Qq), ("ridgeline", .Ridgeline), ("hexbin", .Hexbin), ("contour", .Contour)] {
+    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile), ("dash", .Dash), ("band", .Band), ("box", .Box), ("density", .Density), ("trend", .Trend), ("range", .Range), ("bracket", .Bracket), ("step", .Step), ("ecdf", .Ecdf), ("qq", .Qq), ("ridgeline", .Ridgeline), ("hexbin", .Hexbin), ("contour", .Contour), ("ellipse", .Ellipse)] {
         let stats: Vec<str> = [bplot.name_of(s) for s in geom.stats()]
         let positions: Vec<str> = [bplot.name_of(p) for p in geom.positions()]
         rows.push("| `$name` | ${bplot.listed(geom.channels())} | ${bplot.listed(geom.settings())} | ${bplot.listed(stats)} | ${bplot.listed(positions)} |")

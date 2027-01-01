@@ -1,0 +1,163 @@
+namespace bplot
+
+priv const EIGHT: str = "a,b\n1,2\n2,1\n3,4\n4,3\n5,6\n7,5\n8,9\n10,8\n"
+
+priv fn ellipse_of(data: str, layer: str = "", more: str = "") -> Plot fails { Problems } {
+    plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"a\",\"y\":\"b\"$more},\"layers\":[{\"geom\":\"ellipse\"$layer}]}", data)?
+}
+
+priv fn number_in(v: std.json.Value) -> f64 { v.as_f64() ?? std.f64.NAN }
+
+priv fn same_to_nine(a: f64, b: f64) -> bool { (a - b).abs() <= 1.0e-9 * b.abs().max(1.0) }
+
+test "ellipses reach as far as SciPy's F distribution says" {
+    let p = ellipse_of(EIGHT)?
+    let e = p.report.layers[0].ellipses[0]
+    assert e.of is .Points && e.share == .Some(0.95) && e.confidence is .None && e.rows == 8 && e.inside == .Some(8)
+    assert same_to_nine(number_in(e.x[0]), -6.452202743119347) && same_to_nine(number_in(e.x[1]), 5.0) && same_to_nine(number_in(e.x[2]), 16.452202743119347)
+    assert same_to_nine(number_in(e.y[0]), -5.59620461503369) && same_to_nine(number_in(e.y[1]), 4.75) && same_to_nine(number_in(e.y[2]), 15.09620461503369)
+    assert same_to_nine(e.r, 0.8952858934153916)
+    let m = ellipse_of(EIGHT, ",\"stat\":\"mean\"")?
+    let c = m.report.layers[0].ellipses[0]
+    assert c.of is .Mean && c.share is .None && c.confidence == .Some(0.95) && c.inside is .None
+    assert same_to_nine(number_in(c.x[0]), 1.1825990856268844) && same_to_nine(number_in(c.x[2]), 8.817400914373115)
+    assert same_to_nine(number_in(c.y[0]), 1.3012651283221035) && same_to_nine(number_in(c.y[2]), 8.198734871677896)
+}
+
+test "every place on an ellipse is as far from the middle, along the correlation" {
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([1.0, 2.0, 3.0, 4.0, 5.0, 7.0, 8.0, 10.0], [2.0, 1.0, 4.0, 3.0, 6.0, 5.0, 9.0, 8.0])
+    let s = NormalCloud.of(xs, ys) ?? { assert false; return }
+    assert (s.distance(1.0, 2.0) - 1.34042119).abs() < 1.0e-7
+    assert (s.distance(8.0, 9.0) - 1.74347917).abs() < 1.0e-7
+    let line = s.line(2.0)
+    assert line[0] == line[line.len() - 1]
+    for p in line { assert same_to_nine(s.distance(p.0, p.1), 2.0) }
+    // SciPy's kstest against a beta distribution.
+    assert same_to_nine(s.gap(xs, ys), 0.25003705075616167)
+}
+
+test "an ellipse is for each color, and for each share" {
+    let data = "a,b,c\n${std.text.join(["${(i * 7 % 11).to_f64()},${(i * 5 % 13).to_f64()},${if i % 2 == 0 { "u" } else { "v" }}\n" for i in 0..40], "")}"
+    let p = ellipse_of(data, ",\"shares\":[0.9,0.5]", ",\"color\":\"c\"")?
+    let all = p.report.layers[0].ellipses
+    assert all.len() == 4 && all[0].color == "u" && all[3].color == "v" && all[0].rows == 20
+    assert all[0].share == .Some(0.5) && all[1].share == .Some(0.9)
+    assert (all[0].inside ?? 0) < (all[1].inside ?? 0)
+}
+
+test "a log axis has the ellipse of the logs" {
+    let data = "a,b\n1,100\n10,10\n100,10000\n1000,1000\n10000,100000\n"
+    let p = plot_of(r#"{"data":"d","aes":{"x":"a","y":"b"},"layers":[{"geom":"ellipse","stat":"mean"}],"scales":{"x":{"type":"log"},"y":{"type":"log"}}}"#, data)?
+    let e = p.report.layers[0].ellipses[0]
+    assert (number_in(e.x[1]) / 100.0 - 1.0).abs() < 1.0e-9 && number_in(e.x[0]) > 0.0
+    assert (number_in(e.x[0]) * number_in(e.x[2]) / 10000.0 - 1.0).abs() < 1.0e-9
+}
+
+test "rows outside a domain still shape the ellipse" {
+    let whole = ellipse_of(EIGHT)?
+    for axis in ["x", "y"] {
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"a\",\"y\":\"b\"},\"layers\":[{\"geom\":\"ellipse\"}],\"scales\":{\"$axis\":{\"domain\":[2,6]}}}", EIGHT)?
+        assert p.report.layers[0].ellipses == whole.report.layers[0].ellipses
+    }
+}
+
+test "the report says what an ellipse is for, and a caption can settle it" {
+    let points = ellipse_of(EIGHT)?
+    let mean = ellipse_of(EIGHT, ",\"stat\":\"mean\",\"confidence\":0.9")?
+    let a = [n.clone() for n in points.report.notes if n.code == "ellipse_of_points"]
+    let b = [n.clone() for n in mean.report.notes if n.code == "ellipse_of_mean"]
+    assert a.len() == 1 && a[0].message.contains("95% of the points") && a[0].suggest != ""
+    assert b.len() == 1 && b[0].message.contains("90% confidence") && b[0].suggest.contains("of the mean")
+    for (caption, settled) in [("90% confidence ellipse of the mean", true), ("Ellipse for 90% of the points", false), ("This means that 90% of the points are inside", false), ("Ellipses of the group means, with 90% confidence", true)] {
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"a\",\"y\":\"b\"},\"layers\":[{\"geom\":\"ellipse\",\"stat\":\"mean\",\"confidence\":0.9}],\"labels\":{\"caption\":\"$caption\"}}", EIGHT)?
+        for n in p.report.notes { if n.code == "ellipse_of_mean" { assert (n.suggest == "") == settled } }
+    }
+}
+
+test "a caption about one ellipse doesn't settle the other" {
+    let mean = "95% confidence ellipse of the mean"
+    for (caption, points_said, mean_said) in [(mean.clone(), false, true), ("Ellipse for 95% of the points", true, false), ("Ellipses for 95% of the points. Dashed: $mean", true, true), ("95% of the points and the $mean", true, true), ("95% confidence ellipse", false, false)] {
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"a\",\"y\":\"b\"},\"layers\":[{\"geom\":\"ellipse\"},{\"geom\":\"ellipse\",\"stat\":\"mean\"}],\"labels\":{\"caption\":\"$caption\"}}", EIGHT)?
+        let found = 0u64
+        for n in p.report.notes {
+            if n.code == "ellipse_of_points" { found += 1; assert (n.suggest == "") == points_said }
+            if n.code == "ellipse_of_mean" { found += 1; assert (n.suggest == "") == mean_said }
+        }
+        assert found == 2
+    }
+}
+
+test "an ellipse refuses weights, and its axes keep their names" {
+    try { let _ = ellipse_of("a,b,w\n1,2,1\n2,1,1\n3,4,1\n4,3,9\n5,6,9\n", ",\"stat\":\"mean\",\"weight\":\"w\"")?; assert false } catch { Problems { list } => assert list[0].code == "not_for_stat" }
+    let p = ellipse_of(EIGHT, ",\"stat\":\"mean\"")?
+    for s in p.report.scales { assert !s.title.contains("Mean") }
+}
+
+test "the ends of an ellipse between two days have a time" {
+    let p = ellipse_of("a,b\n2026-03-01,2\n2026-03-02,1\n2026-03-03,4\n2026-03-04,3\n2026-03-05,5\n", ",\"stat\":\"mean\",\"confidence\":0.5")?
+    let x = [v.as_str() ?? "" for v in p.report.layers[0].ellipses[0].x]
+    assert x[0].starts_with("2026-03-01T") && x[1] == "2026-03-03" && x[2].starts_with("2026-03-04T")
+}
+
+test "shares near 0 and 1 aren't written as 0% and 100%" {
+    assert percent_of(0.55) == "55%" && percent_of(0.999) == "99.9%" && percent_of(0.999999999) == "99.9999999%" && percent_of(0.07) == "7%"
+}
+
+test "rounded numbers can be from a normal cloud" {
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([], [])
+    let state = 9u64
+    for _ in 0..600 {
+        let (a, b): (f64, f64) = (0.0, 0.0)
+        for _ in 0..12 { a += even_number(mut state); b += even_number(mut state) }
+        xs.push((a + 5.0).round())
+        ys.push((b + 5.0).round())
+    }
+    let p = ellipse_of(pairs_csv(xs, ys))?
+    for w in p.report.warnings { assert w.code != "not_normal" }
+}
+
+test "points that aren't one normal cloud are named" {
+    // Two clouds far apart in `v`, and one in `u`.
+    let rows: Vec<str> = []
+    let state = 5u64
+    for i in 0..400 {
+        let (a, b): (f64, f64) = (0.0, 0.0)
+        for _ in 0..6 { a += even_number(mut state); b += even_number(mut state) }
+        rows.push("${a + (if i % 4 == 1 { 9.0 } else { 0.0 })},$b,${if i % 2 == 0 { "u" } else { "v" }}\n")
+    }
+    let p = ellipse_of("a,b,c\n${std.text.join(rows, "")}", "", ",\"color\":\"c\"")?
+    let odd = [w.clone() for w in p.report.warnings if w.code == "not_normal"]
+    assert odd.len() == 1 && odd[0].message.contains("of v ") && !odd[0].message.contains("u;")
+    let m = ellipse_of("a,b,c\n${std.text.join(rows, "")}", ",\"stat\":\"mean\"", ",\"color\":\"c\"")?
+    assert [w.clone() for w in m.report.warnings if w.code == "not_normal"].is_empty()
+}
+
+test "groups that are too small or on a line are named, and none at all is an error" {
+    let p = ellipse_of("${EIGHT.replace("\n", ",many\n").replace("a,b,many", "a,b,c")}1,1,few\n2,5,few\n3,3,few\n4,9,few\n1,2,line\n2,4,line\n3,6,line\n4,8,line\n5,10,line\n", "", ",\"color\":\"c\"")?
+    assert p.report.layers[0].ellipses.len() == 1
+    let w = [w.clone() for w in p.report.warnings if w.code == "too_few_rows"]
+    assert w.len() == 1 && w[0].message.contains("few; line")
+    try { let _ = ellipse_of("a,b\n1,2\n2,1\n3,3\n4,9\n")?; assert false } catch { Problems { list } => assert list[0].code == "too_few_rows" }
+}
+
+test "very small and large numbers have the same ellipse as others" {
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([1.0, 2.0, 3.0, 4.0, 5.0, 7.0], [2.0, 1.0, 4.0, 3.0, 6.0, 5.0])
+    let s = NormalCloud.of(xs, ys) ?? { assert false; return }
+    for size in [1.0e-200f64, 1.0e200] {
+        let t = NormalCloud.of([x * size for x in xs], [y * size for y in ys]) ?? { assert false; return }
+        assert same_to_nine(t.wide / size, s.wide) && same_to_nine(t.tall / size, s.tall) && same_to_nine(t.r, s.r)
+    }
+}
+
+test "a share is for points and a confidence for the mean" {
+    for (layer, code) in [(",\"confidence\":0.9", "not_for_stat"), (",\"stat\":\"mean\",\"shares\":[0.9]", "not_for_stat"), (",\"shares\":[95]", "out_of_range"), (",\"stat\":\"density\"", "not_for_geom")] {
+        try { let _ = ellipse_of(EIGHT, layer)?; assert false } catch { Problems { list } => assert list[0].code == code }
+    }
+}
+
+test "the resolved spec names the stat and the share" {
+    let p = ellipse_of(EIGHT)?
+    let layer = p.resolved.layers[0]
+    assert layer.geom is .Ellipse && layer.stat is .Some(.Normal) && layer.shares == [0.95]
+    assert p.report.layers[0].geom is .Ellipse && p.report.layers[0].confidence is .None
+}

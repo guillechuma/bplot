@@ -78,6 +78,15 @@ A `contour` with `"stat": "density"` draws lines around the places where the poi
 - When many points are at the same place, a line can hold much more than its share. A warning says how much.
 - A `trend` that leaves out groups with too few places now names them by color, `group` and panel. With `aes.group`, the warning had no name.
 
+### Ellipses
+
+`{"geom": "ellipse"}` draws an ellipse around the points of each color and panel. It is made so that another point of the same normal cloud is inside with a chance of 95%, or the ones in `shares`. With `"stat": "mean"` it is for the mean instead, with 95% confidence or the one in `confidence` (Hotelling's region). The report and a note always say which of the two it is. See the recipe `ellipses`.
+
+- With few points, the ellipse is larger, because they don't tell exactly where the cloud is. Other tools often leave that out: with 8 points, their ellipse for 95% holds a new point in 82% or 91% of cases.
+- A warning names the groups that clearly aren't like one normal cloud, such as two separate ones. Small groups can't tell: two clouds 6 standard deviations apart are mostly noticed from 100 rows on.
+- Each group needs 5 rows that aren't all on one line. A warning names the others.
+- On a log axis, it is the ellipse of the logs. Rows outside a `domain` still count.
+
 ### Ticks that a format would round
 
 With a `format` such as `{.0f}`, an axis with ticks at 0, 2.5, 5, 7.5 and 10 said 0, 3, 5, 8 and 10. Now an axis has fewer ticks when the format would write some as another number: 0, 5 and 10. If fewer than two are left, as from 0.2 to 0.8, the ticks get the digits that they need. So do ticks on a log axis, such as 0.01, 0.1 and 1, and ticks that the spec chooses, unless they are only rounded a little.

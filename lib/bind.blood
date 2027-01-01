@@ -175,8 +175,8 @@ priv fn bind(mut spec: Spec, table: Table, shared: Shared = Shared {}) -> Bound 
     for i in 0..layers.len() {
         let l = spec.layers[i]
         if layers[i].weight is .Some(w) {
-            if !(l.stat is .Some(.Mean) | .Some(.Sum) | .Some(.Median)) || l.bootstrap is .Some(_) || layers[i].tile {
-                k.add(Problem { code: "not_for_stat", at: "layers[$i].weight", message: "weights require sum, median, mean or a mean range without bootstrap" })
+            if !(l.stat is .Some(.Mean) | .Some(.Sum) | .Some(.Median)) || l.geom is .Trend || l.bootstrap is .Some(_) || layers[i].tile {
+                k.add(Problem { code: "not_for_stat", at: "layers[$i].weight", message: if asked_name(l) == "ellipse" { "an ellipse can't use weights" } else { "weights require sum, median, mean or a mean range without bootstrap" }, suggest: if asked_name(l) == "ellipse" { "remove `weight`" } else { "" } })
             }
             if !k.columns[w].meaning.is_numeric() || (for v in k.columns[w].values { if v < 0.0 { break true } } else { false }) {
                 k.add(Problem { code: "invalid_weight", at: "layers[$i].weight", message: "weights must be nonnegative numbers" })
@@ -528,7 +528,7 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
     let example = "one of ${listed(k.names)}"
     let constant = layer.set.x is .Some(_) || layer.set.y is .Some(_)
     if stat is .Count | .Bin {
-        if !one { k.add(Problem { code: "missing_key", at: "aes.x", message: "a `${name_of(layer.geom)}` needs `x`", suggest: example }) }
+        if !one { k.add(Problem { code: "missing_key", at: "aes.x", message: "${with_article(name_of(layer.geom))} needs `x`", suggest: example }) }
         if both {
             k.add(Problem { code: "not_for_stat", at: "$at.stat", message: "`${name_of(stat)}` counts rows, so it needs `x` or `y`, not both", suggest: if layer.geom is .Bar { "remove `y`, or set `stat` to `sum` or `mean`" } else { "mean" } })
         }
@@ -547,7 +547,7 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
             return false
         }
         for (channel, column) in [("x", u.x), ("y", u.y)] {
-            if column is .None { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `${if layer.geom is .Trend && stat is .Density { "contour" } else { name_of(layer.geom) }}` needs both `x` and `y`${if layer.geom is .Range { ", or one of them with `low` and `high`" } else { "" }}", suggest: if layer.geom is .Point { "one of ${listed(k.names)}. For one column, use `histogram` or `bar`" } else { example.clone() } }) }
+            if column is .None { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "${with_article(asked_name(layer))} needs both `x` and `y`${if layer.geom is .Range { ", or one of them with `low` and `high`" } else { "" }}", suggest: if layer.geom is .Point { "one of ${listed(k.names)}. For one column, use `histogram` or `bar`" } else { example.clone() } }) }
         }
         return false
     }
@@ -558,7 +558,7 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
         for (channel, meaning, c) in [("x", x, u.x ?? 0), ("y", y, u.y ?? 0)] {
             if meaning.is_numeric() || (meaning.is_time() && channel == "x") { continue }
             let name = k.columns[c].name.clone()
-            k.add(Problem { code: "wrong_meaning", at: "aes.$channel", message: "${if stat is .Density { "the density of pairs" } else { "a trend" }} needs ${if channel == "x" { "numbers or dates on x" } else { "numbers on y" }}, and `$name` holds ${holds_of(meaning).name()}", suggest: if stat is .Density { if meaning.is_names() { "use `density` with the names on one axis" } else if x.is_time() { "use `point`, which takes dates on both axes" } else { "put the dates on x" } } else { "use `line`" } })
+            k.add(Problem { code: "wrong_meaning", at: "aes.$channel", message: "${if stat is .Density { "the density of pairs" } else if stat is .Normal | .Mean { "an ellipse" } else { "a trend" }} needs ${if channel == "x" { "numbers or dates on x" } else { "numbers on y" }}, and `$name` holds ${holds_of(meaning).name()}", suggest: if stat is .Density { if meaning.is_names() { "use `density` with the names on one axis" } else if x.is_time() { "use `point`, which takes dates on both axes" } else { "put the dates on x" } } else { "use `line`" } })
         }
         return false
     }
@@ -573,8 +573,14 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
     if x.is_numeric() { return true }
     if y.is_numeric() { return false }
     let (a, b) = (k.columns[u.x ?? 0].name.clone(), k.columns[u.y ?? 0].name.clone())
-    k.add(Problem { code: "wrong_meaning", at: "aes.y", message: "a `${name_of(layer.geom)}` needs numbers on one axis, and neither `$a` nor `$b` holds any", suggest: if layer.geom is .Bar { "remove `y` to count rows" } else { "" } })
+    k.add(Problem { code: "wrong_meaning", at: "aes.y", message: "${with_article(name_of(layer.geom))} needs numbers on one axis, and neither `$a` nor `$b` holds any", suggest: if layer.geom is .Bar { "remove `y` to count rows" } else { "" } })
     false
+}
+
+/// The geom that a spec asks for, where it is drawn as a trend.
+priv fn asked_name(layer: Layer) -> str {
+    if !(layer.geom is .Trend) { return name_of(layer.geom) }
+    match layer.stat { .Some(.Density) => "contour", .Some(.Normal) | .Some(.Mean) => "ellipse", _ => "trend" }
 }
 
 /// Whether one of the axes of a layer holds names.
@@ -743,7 +749,7 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
         if layers[i].tile { continue }
         let splits = layer.geom is .Line || !(layer.stat is .Some(.Identity))
         if splits && !meaning.is_names() {
-            k.add(Problem { code: "wrong_meaning", at: "aes.color", message: "`$name` holds ${if meaning.is_time() { "times" } else { "numbers" }}, and each `${if layer.geom is .Trend && layer.stat is .Some(.Density) { "contour" } else { name_of(layer.geom) }}` has one color", suggest: "set `fields.$name` to `category`, or use `aes.group` for lines" })
+            k.add(Problem { code: "wrong_meaning", at: "aes.color", message: "`$name` holds ${if meaning.is_time() { "times" } else { "numbers" }}, and each `${asked_name(layer)}` has one color", suggest: "set `fields.$name` to `category`, or use `aes.group` for lines" })
         }
     }
     let scale = spec.scales.color.clone()
@@ -758,7 +764,7 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
     }
     if scale.dashed.len() > 0 {
         let lines = for i in 0..layers.len() { if spec.layers[i].geom is .Line | .Trend && layers[i].color is .Some(_) { break true } } else { false }
-        if !names || !lines { k.add(Problem { code: "wrong_scale", at: "scales.color.dashed", message: if names { "only a `line` or a `trend` can be dashed" } else { "`$name` doesn't hold names" } }) }
+        if !names || !lines { k.add(Problem { code: "wrong_scale", at: "scales.color.dashed", message: if names { "only a `line`, a `trend` or an `ellipse` can be dashed" } else { "`$name` doesn't hold names" } }) }
         for i in 0..scale.dashed.len() {
             let level = scale.dashed[i].clone()
             if names && !levels.contains(level) { k.add(Problem { code: "unknown_level", at: "scales.color.dashed[$i]", message: "`$name` has no value `$level`. It has ${listed(levels)}", suggest: closest(level, levels) }) }

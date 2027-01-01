@@ -74,10 +74,10 @@ Keys in **bold** are required. Anything not listed here is an error.
 
 ## Each of `layers`
 
-- **`geom`**: The kind of mark. One of `contour`, `hexbin`, `ridgeline`, `qq`, `ecdf`, `step`, `point`, `line`, `bar`, `histogram`, `rule`, `text`, `tile`, `bracket`, `dash`, `band`, `box`, `density`, `trend`, `range`
+- **`geom`**: The kind of mark. One of `contour`, `ellipse`, `hexbin`, `ridgeline`, `qq`, `ecdf`, `step`, `point`, `line`, `bar`, `histogram`, `rule`, `text`, `tile`, `bracket`, `dash`, `band`, `box`, `density`, `trend`, `range`
 - `aes`: Columns for this layer only, on top of the plot's `aes`
 - `set`: Constants for this layer
-- `stat`: What to work out before drawing. One of `identity`, `count`, `sum`, `mean`, `median`, `bin`, `quartiles`, `density`, `linear`, `smooth`, `welch`, `mann_whitney`, `paired_t`
+- `stat`: What to work out before drawing. One of `identity`, `count`, `sum`, `mean`, `median`, `bin`, `quartiles`, `density`, `normal`, `linear`, `smooth`, `welch`, `mann_whitney`, `paired_t`
 - `position`: What to do with marks in the same place. One of `identity`, `jitter`, `stack`, `dodge`, `fill`
 - `bins`: How many equal bins, for a histogram. A value on an edge is in the bin that starts there. For a `tile`, the most bins along each axis of numbers or dates
 - `bin_width`: Width of each bin instead, in the column's units: days for dates, seconds for durations
@@ -86,7 +86,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - `bootstrap`: Number of deterministic percentile bootstrap resamples for a mean range (at least 100)
 - `weight`: Nonnegative weights for a sum, mean, median or mean range
 - `missing`: Use drop to remove incomplete rows, error to refuse them or gap for breaks in lines. One of `drop`, `error`, `gap`
-- `shares`: For a `contour` with the `density` stat: how much of the points each line holds, such as `[0.5, 0.95]`. Left out, 0.25, 0.5 and 0.75
+- `shares`: For a `contour` with the `density` stat: how much of the points each line holds, such as `[0.5, 0.95]`. Left out, 0.25, 0.5 and 0.75. For an `ellipse`: the share of the points of a normal cloud that each holds, 0.95 if left out
 - `bands`: Number of color bands divided by contour lines, from 2 to 100
 - `filled`: Fill the bands between contour levels
 - `bandwidth`: How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail
@@ -194,5 +194,6 @@ Keys in **bold** are required. Anything not listed here is an error.
 | `ridgeline` | `x`, `y`, `color` | `color`, `opacity` | `density` | `identity` |
 | `hexbin` | `x`, `y`, `color` | `opacity` | `count`, `mean`, `median`, `sum` | `identity` |
 | `contour` | `x`, `y`, `color` | `color`, `size`, `opacity` | `identity`, `density` | `identity` |
+| `ellipse` | `x`, `y`, `color`, `group` | `color`, `size`, `opacity`, `dashed` | `normal`, `mean` | `identity` |
 
 `histogram` takes the same `aes`, `set` and `position` as `bar`, plus `bins` or `bin_width`.

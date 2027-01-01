@@ -38,6 +38,11 @@
 - **Hexagonal bins** use `"geom":"hexbin"` on numeric x and y. Choose grid resolution with `bins`. Cells count rows or summarize a color column with mean, median or sum.
 - **Contours** use `"geom":"contour"` with x and y grid coordinates and numeric color for height. Set `bands` (default 8) and `"filled":true` for shaded bands. Missing grid corners leave holes.
 - **Density of pairs** uses `"geom":"contour"` with `"stat":"density"` on numeric x and y, with one set of lines for each color and panel. Each line holds a share of the points, where they are closest together. Choose them with `"shares":[0.5,0.95]`. Left out, they hold 25%, 50% and 75%. Name them in the caption. Each group needs 10 rows. Rows outside a `domain` don't count. The report has `regions`, with how many points are inside each line, and `bandwidth`, how far each point was spread along x and y: in the column's units, days for dates, and steps of the axis on log and symlog axes. It is chosen from the data, and smaller when they are in separate clouds. `tilt` is the correlation of that spread.
+- **Ellipses** use `"geom":"ellipse"` on numeric x and y, one for each color and panel. Without a `stat` they are for the points: a new point
+  of the same normal cloud is inside with a chance of 95%, or the ones in `"shares":[0.5,0.95]`. With `"stat":"mean"` they are for the mean,
+  with 95% confidence or the one in `confidence`, and much smaller. Say in the caption which one it is. The report's `ellipses` says it in `of`.
+  Each group needs 5 rows. Rows outside a `domain` count. A warning names groups that clearly aren't like one normal cloud: use a density of pairs for those.
+  Fewer than about 50 rows often can't tell, so look at the points. In small skewed groups, the ellipse for the mean holds it less often than it says.
 - **Step lines** use `"geom":"step"` to hold each value until the next x.
 - **Paired tests** use `"paired_by":"subject_id"` on a bracket. Each subject must occur once per group. The paired t-test uses within-subject differences.
 - **Effects** follow pair order. Welch reports `mean_difference` (first minus second), Mann–Whitney reports `rank_biserial` from −1 to 1.

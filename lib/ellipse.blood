@@ -1,0 +1,148 @@
+/// Ellipses: around most of the points of a normal cloud, or around the places where its mean can be.
+namespace bplot
+
+/// The share of the points that an ellipse is for when a spec has none.
+const USUAL_ELLIPSE: f64 = 0.95
+/// With fewer, an ellipse for 95% is more than five times as wide as the points.
+priv const FEWEST_FOR_ELLIPSE: u64 = 5
+/// The places along an ellipse.
+priv const ELLIPSE_STEPS: u64 = 120
+
+/// The middle of a cloud, how far it spreads along x and y, and its correlation.
+@derive(Copy)
+struct NormalCloud { x: f64, y: f64, wide: f64, tall: f64, r: f64, n: f64 }
+
+/// None for too few points, or when they are all on one line.
+fn NormalCloud.of(xs: [f64], ys: [f64]) -> Option<NormalCloud> {
+    if xs.len() < FEWEST_FOR_ELLIPSE { return .None }
+    let ((x, wide), (y, tall)) = (middle_of(xs), middle_of(ys))
+    if !(wide > 0.0 && tall > 0.0) { return .None }
+    // In standard deviations, whose squares can always be written.
+    let r = together([(v - x) / wide for v in xs], [(v - y) / tall for v in ys])?
+    if 1.0 - r * r <= 1.0e-9 { return .None }
+    .Some(NormalCloud { x, y, wide, tall, r, n: xs.len().to_f64() })
+}
+
+/// The mean and the standard deviation. Values are measured in the distance between the lowest and the highest, because
+/// the squares of very small or large ones can't be written.
+priv fn middle_of(values: [f64]) -> (f64, f64) {
+    let (lo, hi) = extent(values)
+    let size = hi - lo
+    if !(size > 0.0) { return (lo, 0.0) }
+    let sum = Tally {}
+    for v in values { sum.add((v - lo) / size) }
+    let (n, squares) = (values.len().to_f64(), Tally {})
+    let mean = sum.total() / n
+    for v in values { let off = (v - lo) / size - mean; squares.add(off * off) }
+    (lo + mean * size, (squares.total() / (n - 1.0)).sqrt() * size)
+}
+
+/// How many standard deviations the ellipse reaches that has another point of the same normal cloud inside with the
+/// chance `share`. The points don't tell exactly where the cloud is, so with few of them it is larger.
+fn NormalCloud.reach_of_points(s: NormalCloud, share: f64) -> f64 { ((s.n * s.n - 1.0) / s.n * tail_beyond(s.n, share)).sqrt() }
+
+/// The same for the ellipse that has the mean of the cloud inside: Hotelling's confidence region.
+fn NormalCloud.reach_of_mean(s: NormalCloud, confidence: f64) -> f64 { ((s.n - 1.0) / s.n * tail_beyond(s.n, confidence)).sqrt() }
+
+/// Quantiles of the F distribution with 2 and n - 2 degrees of freedom have this simple form, apart from a factor.
+priv fn tail_beyond(n: f64, share: f64) -> f64 { std.f64.exp(-2.0 / (n - 2.0) * std.f64.ln(1.0 - share)) - 1.0 }
+
+/// The distance of a place from the middle, in standard deviations along its direction.
+fn NormalCloud.distance(s: NormalCloud, x: f64, y: f64) -> f64 {
+    let (u, v) = ((x - s.x) / s.wide, (y - s.y) / s.tall)
+    let w = (v - s.r * u) / (1.0 - s.r * s.r).sqrt()
+    (u * u + w * w).sqrt()
+}
+
+/// A closed line at `reach` standard deviations.
+fn NormalCloud.line(s: NormalCloud, reach: f64) -> Vec<(f64, f64)> {
+    let out: Vec<(f64, f64)> = []
+    for k in 0..ELLIPSE_STEPS {
+        let turn = 2.0 * std.f64.PI * k.to_f64() / ELLIPSE_STEPS.to_f64()
+        let (u, w) = (turn.cos(), turn.sin())
+        out.push((s.x + reach * s.wide * u, s.y + reach * s.tall * (s.r * u + (1.0 - s.r * s.r).sqrt() * w)))
+    }
+    out.push(out[0])
+    out
+}
+
+/// The largest gap between the share of the points within a distance and the one of a normal cloud. For such a cloud,
+/// these distances have a known distribution, whatever its shape. Above 1.5 / √n about one in a thousand does.
+fn NormalCloud.gap(s: NormalCloud, xs: [f64], ys: [f64]) -> f64 {
+    let far: Vec<f64> = [s.distance(xs[i], ys[i]) for i in 0..xs.len()]
+    std.slice.sort_f64(mut far)
+    let most = 0.0
+    for i in 0..far.len() {
+        let part = (far[i] * far[i] * s.n / ((s.n - 1.0) * (s.n - 1.0))).min(1.0)
+        let normal = 1.0 - std.f64.pow(1.0 - part, (s.n - 3.0) / 2.0)
+        most = most.max((i + 1).to_f64() / s.n - normal).max(normal - i.to_f64() / s.n)
+    }
+    most
+}
+
+/// The gap when a rounded number stands for all numbers that it can come from, or else whole numbers would never be
+/// normal. The smallest step between two values tells how they are rounded.
+priv fn spread_gap(xs: [f64], ys: [f64]) -> f64 {
+    let order: Vec<u64> = [i for i in 0..xs.len()]
+    // In the order of the places, so the one of the rows doesn't matter and points at one place are spread evenly.
+    order.sort_by_key({ (i: u64) -> f64 => ys[i] })
+    order.sort_by_key({ (i: u64) -> f64 => xs[i] })
+    let (across, up) = (smallest_step(xs), smallest_step(ys))
+    let (a, b): (Vec<f64>, Vec<f64>) = ([], [])
+    for k in 0..order.len() {
+        // Multiples of these two numbers fill a square evenly.
+        let (p, q) = ((k + 1).to_f64() * 0.7548776662466927, (k + 1).to_f64() * 0.5698402909980532)
+        a.push(xs[order[k]] + across * (p - p.floor() - 0.5))
+        b.push(ys[order[k]] + up * (q - q.floor() - 0.5))
+    }
+    (NormalCloud.of(a, b) ?? return 0.0).gap(a, b)
+}
+
+priv fn smallest_step(values: [f64]) -> f64 {
+    let sorted = values.to_vec()
+    std.slice.sort_f64(mut sorted)
+    let step = sorted[sorted.len() - 1] - sorted[0]
+    for i in 1..sorted.len() { if sorted[i] > sorted[i - 1] { step = step.min(sorted[i] - sorted[i - 1]) } }
+    step
+}
+
+priv fn ellipse_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {
+    let zero = Vec.filled<f64>(rows.len(), 0.0)
+    let (across, up) = (gather(b, u, rows, zero, u.x, false), gather(b, u, rows, zero, u.y, false))
+    let of_mean = layer.stat is .Some(.Mean)
+    let levels: Vec<f64> = if of_mean { [layer.confidence ?? USUAL_ELLIPSE] } else if layer.shares.is_empty() { [USUAL_ELLIPSE] } else { layer.shares.clone() }
+    let (kx, ky) = (b.x.kind, b.y.kind)
+    let m = Marks.new()
+    for k in 0..across.len() {
+        let c = across[k].clone()
+        let xs: Vec<f64> = [kx.even(x) for x in c.values]
+        let ys: Vec<f64> = [ky.even(y) for y in up[k].values]
+        let s = NormalCloud.of(xs, ys) ?? { m.skipped.push(who(b, u, c)); continue }
+        if !of_mean {
+            let most = (1.5 / s.n.sqrt()).max(0.1)
+            if s.gap(xs, ys) > most && spread_gap(xs, ys) > most { m.odd.push(who(b, u, c)) }
+        }
+        for level in levels {
+            let reach = if of_mean { s.reach_of_mean(level) } else { s.reach_of_points(level) }
+            let line = s.line(reach)
+            m.curves.push(Curve { panel: c.panel, split: c.split, color: c.color, place: [kx.uneven(p.0) for p in line], low: [], high: [], line: [ky.uneven(p.1) for p in line] })
+            m.ellipses.push(Ellipse {
+                panel: panel_name(b.grid, c.panel), color: color_name(b, u, c.color), group: group_name(b, u, c.split), rows: xs.len()
+                of: if of_mean { .Mean } else { .Points }, share: if of_mean { .None } else { .Some(level) }, confidence: if of_mean { .Some(level) } else { .None }
+                x: along(b.columns[u.x ?? 0], kx, s.x, reach * s.wide), y: along(b.columns[u.y ?? 0], ky, s.y, reach * s.tall), r: s.r
+                inside: if of_mean { .None } else { .Some([j for j in 0..xs.len() if s.distance(xs[j], ys[j]) <= reach].len()) }
+            })
+        }
+    }
+    if m.ellipses.is_empty() {
+        fail one(Problem { code: "too_few_rows", at: "layers[$i]", message: "an ellipse needs at least $FEWEST_FOR_ELLIPSE rows that aren't all on one line", suggest: "use `point` instead" })
+    }
+    m
+}
+
+/// The lowest value, the middle and the highest of an ellipse, written as in a spec. In a column of days, they can be
+/// between two days.
+priv fn along(c: Column, kind: ScaleKind, middle: f64, reach: f64) -> Vec<std.json.Value> {
+    let three = [kind.uneven(middle - reach), kind.uneven(middle), kind.uneven(middle + reach)]
+    [if c.meaning is .Date { .Str { value: iso(v.round()) } } else { ends_of(c.meaning, v, v)[0].clone() } for v in three]
+}

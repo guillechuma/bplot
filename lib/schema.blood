@@ -131,7 +131,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("bootstrap", .Whole { lo: 1, hi: 100000 }, "Number of deterministic percentile bootstrap resamples for a mean range (at least 100)")
             key("weight", .Column, "Nonnegative weights for a sum, mean, median or mean range")
             key("missing", .Names { names: spec_names<MissingPolicy>() }, "Use drop to remove incomplete rows, error to refuse them or gap for breaks in lines")
-            key("shares", .Shares, "For a `contour` with the `density` stat: how much of the points each line holds, such as `[0.5, 0.95]`. Left out, 0.25, 0.5 and 0.75")
+            key("shares", .Shares, "For a `contour` with the `density` stat: how much of the points each line holds, such as `[0.5, 0.95]`. Left out, 0.25, 0.5 and 0.75. For an `ellipse`: the share of the points of a normal cloud that each holds, 0.95 if left out")
             key("bands", .Whole { lo: 1, hi: 100 }, "Number of color bands divided by contour lines, from 2 to 100")
             key("filled", .Bool, "Fill the bands between contour levels")
             key("bandwidth", .Number { lo: 0.0, hi: std.f64.INFINITY }, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail")

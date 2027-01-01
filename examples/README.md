@@ -196,6 +196,13 @@ These tell a story, with titles that take their numbers from the data.
 
 </td>
 </tr>
+<tr>
+<td width="33%" valign="top"><a href="ellipses.png"><img src="ellipses.png" alt="ellipses"></a><br>
+
+**ellipses** · [spec](ellipses.json)<br>How far each group spreads, and how sure its mean is: an ellipse for 95% of the points and a dashed one for the mean
+
+</td>
+</tr>
 </table>
 
 ## Follow changes over time

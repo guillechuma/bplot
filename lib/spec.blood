@@ -5,6 +5,8 @@ namespace bplot
 @std.Json(rename_all: "snake_case")
 pub enum Geom {
     Contour
+    /// Around a share of the points of a normal cloud, or around its mean.
+    Ellipse
     Hexbin
     Ridgeline
     Qq
@@ -51,6 +53,8 @@ pub enum Stat {
     Quartiles
     /// For `density` and `contour`.
     Density
+    /// An `ellipse` that holds a share of the points of a normal cloud.
+    Normal
     /// A straight line, for `trend`.
     Linear
     /// A line that follows bends, for `trend`.
@@ -305,7 +309,7 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
         .Ecdf => ["x", "color", "group"]
         .Step => ["x", "y", "color", "group"]
         .Point => ["x", "y", "color", "size", "shape"]
-        .Line | .Trend => ["x", "y", "color", "group"]
+        .Line | .Trend | .Ellipse => ["x", "y", "color", "group"]
         .Bar | .Histogram | .Dash | .Box | .Density | .Bracket => ["x", "y", "color"]
         .Rule | .Band => []
         .Text => ["x", "y", "color", "label"]
@@ -324,7 +328,7 @@ pub fn Geom.settings(g: Geom) -> Vec<str> {
         .Step => ["color", "size", "opacity", "dashed"]
         .Point => ["color", "size", "shape", "opacity"]
         .Dash | .Range => ["color", "size", "opacity"]
-        .Line | .Trend => ["color", "size", "opacity", "dashed"]
+        .Line | .Trend | .Ellipse => ["color", "size", "opacity", "dashed"]
         .Bar | .Histogram | .Box | .Density => ["color", "opacity"]
         .Rule => ["color", "size", "opacity", "x", "y", "label", "dashed"]
         .Text => ["color", "size", "opacity", "x", "y", "label", "side", "panel"]
@@ -348,6 +352,7 @@ pub fn Geom.stats(g: Geom) -> Vec<Stat> {
         .Box => [.Quartiles]
         .Density => [.Density]
         .Trend => [.Linear, .Smooth]
+        .Ellipse => [.Normal, .Mean]
         .Range => [.Identity, .Mean]
         .Bracket => [.Welch, .MannWhitney, .PairedT, .Identity]
     }
@@ -362,7 +367,7 @@ pub fn Geom.positions(g: Geom) -> Vec<Position> {
         .Ecdf => [.Identity]
         .Step => [.Identity]
         .Point => [.Identity, .Jitter, .Dodge]
-        .Line | .Rule | .Tile | .Band | .Density | .Trend | .Bracket => [.Identity]
+        .Line | .Rule | .Tile | .Band | .Density | .Trend | .Ellipse | .Bracket => [.Identity]
         .Box => [.Dodge]
         .Dash | .Range => [.Identity, .Dodge]
         .Bar | .Histogram => [.Stack, .Dodge, .Fill]
@@ -371,6 +376,9 @@ pub fn Geom.positions(g: Geom) -> Vec<Position> {
 }
 
 /// A choice as it is written in a spec.
+/// "a `line`", "an `ellipse`"
+fn with_article(name: str) -> str { "${if "aeiou".contains(name[0..1]) { "an" } else { "a" }} `$name`" }
+
 pub fn name_of<T: std.Json>(x: T) -> str {
     let text = std.json.encode(x)
     text[1..text.len() - 1].clone()
@@ -908,7 +916,6 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         layer.paired_by = r.text(item, at, "paired_by")
         if layer.paired_by is .Some(_) && !(geom is .Bracket) { r.problems.push(Problem { code: "not_for_geom", at: "$at.paired_by", message: "only brackets compare pairs" }) }
         layer.confidence = r.number(item, at, "confidence", 0.001, 0.9999)
-        if layer.confidence is .Some(_) && !(geom is .Range | .Trend) { r.problems.push(Problem { code: "not_for_geom", at: "$at.confidence", message: "confidence requires a mean range or trend" }) }
         if item.get("aes") is .Some(aes) {
             layer.aes = .Some(r.aes(aes, "$at.aes"))
             r.fits(aes, "$at.aes", geom, geom.channels())
@@ -926,7 +933,7 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         if r.choice<Position>(item, at, "position") is .Some(position) {
             if !geom.positions().contains(position) {
                 let names: Vec<str> = [name_of(p) for p in geom.positions()]
-                r.problems.push(Problem { code: "not_for_geom", at: "$at.position", message: "a `${name_of(geom)}` can't use `${name_of(position)}`. It can be ${listed(names)}", suggest: names[0].clone() })
+                r.problems.push(Problem { code: "not_for_geom", at: "$at.position", message: "${with_article(name_of(geom))} can't use `${name_of(position)}`. It can be ${listed(names)}", suggest: names[0].clone() })
             }
             layer.position = .Some(position)
         }
@@ -936,13 +943,17 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         if layer.bandwidth is .Some(_) {
             if !(geom is .Density | .Ridgeline) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bandwidth", message: if geom is .Contour { "the density of pairs chooses its own width for each axis" } else { "`bandwidth` is for `density`" } }) }
         }
+        if layer.confidence is .Some(_) && geom is .Ellipse && !(layer.stat is .Some(.Mean)) {
+            r.problems.push(Problem { code: "not_for_stat", at: "$at.confidence", message: "this ellipse is around a share of the points. Only one for the mean has a `confidence`", suggest: "use `shares`, such as [0.95], or set `stat` to `mean`" })
+        } else if layer.confidence is .Some(_) && !(geom is .Range | .Trend | .Ellipse) { r.problems.push(Problem { code: "not_for_geom", at: "$at.confidence", message: "confidence requires a mean range, a trend or an ellipse for the mean" }) }
         if item.get("shares") is .Some(list) { layer.shares = r.shares(list, "$at.shares") }
         if geom is .Contour {
             let density = layer.stat is .Some(.Density)
             if density && (layer.bands is .Some(_) || layer.filled is .Some(_)) { r.problems.push(Problem { code: "not_for_stat", at: at.clone(), message: "a density has lines, which `shares` places. `bands` and `filled` are for a column of heights", suggest: "\"shares\": [0.5, 0.95]" }) }
             if !density && (layer.set.color is .Some(_) || layer.set.size is .Some(_)) { r.problems.push(Problem { code: "not_for_stat", at: "$at.set", message: "the color of these contours shows their height, so only a density can have a `color` or `size`", suggest: "set `stat` to `density`, or `scales.color.palette`" }) }
         }
-        if layer.shares.len() > 0 && !(geom is .Contour && layer.stat is .Some(.Density)) { r.problems.push(Problem { code: "not_for_geom", at: "$at.shares", message: "`shares` is for a `contour` with the `density` stat" }) }
+        if layer.shares.len() > 0 && geom is .Ellipse && layer.stat is .Some(.Mean) { r.problems.push(Problem { code: "not_for_stat", at: "$at.shares", message: "an ellipse for the mean doesn't hold a share of the points", suggest: "set `confidence`, or remove `stat` for an ellipse around the points" }) }
+        else if layer.shares.len() > 0 && !(geom is .Ellipse) && !(geom is .Contour && layer.stat is .Some(.Density)) { r.problems.push(Problem { code: "not_for_geom", at: "$at.shares", message: "`shares` is for an `ellipse`, and for a `contour` with the `density` stat" }) }
         if item.get("pairs") is .Some(list) {
             layer.pairs = r.pairs(list, "$at.pairs")
             if !(geom is .Bracket) { r.problems.push(Problem { code: "not_for_geom", at: "$at.pairs", message: "`pairs` is for `bracket`" }) }
@@ -950,7 +961,7 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         if geom is .Tile | .Hexbin {
             if layer.bin_width is .Some(_) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bin_width", message: "tiles have two axes, so they have no single `bin_width`", suggest: "use `bins`" }) }
         } else if (layer.bins is .Some(_) || layer.bin_width is .Some(_)) && !(layer.stat is .Some(.Bin)) {
-            r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "`bins` is for histograms and tiles, and `bin_width` for histograms", suggest: if geom is .Contour { "choose the lines with `shares`, such as [0.5, 0.95]" } else { "set `geom` to `histogram`" } })
+            r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "`bins` is for histograms and tiles, and `bin_width` for histograms", suggest: if geom is .Contour { "choose the lines with `shares`, such as [0.5, 0.95]" } else if geom is .Ellipse { "remove it. An ellipse has no bins" } else { "set `geom` to `histogram`" } })
         } else if layer.bins is .Some(_) && layer.bin_width is .Some(_) {
             r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "give `bins` or `bin_width`, not both" })
         }
@@ -981,7 +992,7 @@ priv fn Reader.fits(mut r: Reader, node: std.json.DocNode, at: str, geom: Geom, 
         let real = [k.name.clone() for k in keys_of(if at.ends_with("aes") { "aes" } else { "set" })].contains(key)
         if real && !usable.contains(key) {
             let can = if usable.len() > 0 { "It can use ${listed(usable)}" } else { "Use `set` for its place" }
-            r.problems.push(Problem { code: "not_for_geom", at: "$at.$key", message: "a `${name_of(geom)}` has no `$key`. $can" })
+            r.problems.push(Problem { code: "not_for_geom", at: "$at.$key", message: "${with_article(name_of(geom))} has no `$key`. $can" })
         }
     }
 }
