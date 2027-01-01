@@ -44,13 +44,13 @@ jobs:
       - name: Build this commit and the one before the push
         env:
           BEFORE: ${{ github.event.before }}
-          # The commit before can need an older Blood.
           BLOOD_TOOLCHAIN_AUTO: 1
         run: |
           # A new branch, a forced push and a run by hand have no commit before them that is still here.
           git cat-file -e "$BEFORE^{commit}" 2> /dev/null || BEFORE=$(git rev-parse HEAD^)
           git worktree add --detach "$RUNNER_TEMP/before" "$BEFORE"
           for folder in "$RUNNER_TEMP/before" .; do
-            (cd "$folder" && blood pkg fetch && blood build --release --lto thin bplot_cli.main -o target/bplot)
+            # The commit before can need an older Blood, which has to be named, because Blood doesn't trust old pins.
+            (cd "$folder" && export BLOOD_TOOLCHAIN="$(sed -n 's/^ *toolchain: "\(.*\)".*/\1/p' workspace.blood)" && blood pkg fetch && blood build --release --lto thin bplot_cli.main -o target/bplot)
           done
       - run: python3 tools/bench.py "$RUNNER_TEMP/before/target/bplot" target/bplot
