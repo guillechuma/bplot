@@ -163,6 +163,10 @@ struct Legend {
     size_title: str
     /// Label and radius.
     sizes: Vec<(str, f64)>
+    arrow_title: str
+    /// The words and length of the reference arrow, and where its title is in a legend above or below the plot.
+    arrow: Option<(str, f64)>
+    arrow_spot: (f64, f64)
     /// Where each entry goes in a legend above or below the plot, from its top left.
     spots: Vec<(f64, f64)>
     /// Moves one row of names down to line up with taller circles.
@@ -182,7 +186,7 @@ priv const ENTRY_GAP: f64 = 16.0
 fn Legend.empty(place: LegendPlace, palette: Palette) -> Legend {
     Legend {
         place, width: 0.0, height: 0.0, title: "", swatch: .Dot, entries: [], dashed: [], forms: [], bar: .None, palette: palette.clone(), shape_title: "", shapes: [], shape_spots: []
-        size_title: "", sizes: [], spots: [], lower: 0.0, cut: []
+        size_title: "", sizes: [], arrow_title: "", arrow: .None, arrow_spot: (0.0, 0.0), spots: [], lower: 0.0, cut: []
     }
 }
 
@@ -257,7 +261,7 @@ priv fn legend_of_names(place: LegendPlace, palette: Palette, title: str, swatch
 
 /// Works out what the legend holds and how much room it needs. `room` is the width available. Shared colors are in
 /// a legend of the whole figure.
-priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, sizes: Sizes, room: f64, colors_shared: bool) -> Legend {
+priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, sizes: Sizes, arrows: Option<ArrowScale>, room: f64, colors_shared: bool) -> Legend {
     let place = spec.legend ?? .Right
     let sideways = place is .Top | .Bottom
     let most_width = if sideways { room * 0.5 } else { 0.28 * room }
@@ -296,6 +300,11 @@ priv fn legend_for(spec: Spec, b: Bound, layers: Vec<Marks>, palette: Palette, s
         let s = Range { lo: sizes.lo, hi: if sizes.hi > sizes.lo { sizes.hi } else { sizes.lo + 1.0 }, meaning: b.columns[c].meaning, fixed: true, format: b.columns[c].format.clone() }.scale(3)
         for t in s.ticks { out.sizes.push((t.label.clone(), sizes.radius(t.value))) }
     }
+    if arrows is .Some(s) {
+        out.arrow_title = fitted(spec.labels.arrow ?? "", AXIS_TITLE, .Semibold, most_width)
+        out.arrow = .Some((s.words.clone(), s.reference * s.each))
+        if spec.labels.arrow is .Some(whole) { if out.arrow_title != whole { out.cut.push(whole.clone()) } }
+    }
     if spec.labels.color is .Some(whole) { if out.title != "" && out.title != whole { out.cut.push(whole.clone()) } }
     if spec.labels.size is .Some(whole) { if out.size_title != "" && out.size_title != whole { out.cut.push(whole.clone()) } }
     if sideways { out.flow(room) } else { out.stack() }
@@ -314,6 +323,7 @@ priv fn Legend.stack(mut l: Legend) {
     if formed.len() > 0 { l.width = l.width.max(SWATCH + widest(formed, TICK)).max(font.text_width(l.shape_title, AXIS_TITLE, .Semibold)) }
     let labels: Vec<str> = [e.0.clone() for e in l.sizes]
     if labels.len() > 0 { l.width = l.width.max(36.0 + widest(labels, TICK)) }
+    if l.arrow is .Some((words, long)) { l.width = l.width.max(long + 8.0 + font.text_width(words, TICK, .Regular)).max(font.text_width(l.arrow_title, AXIS_TITLE, .Semibold)) }
     if l.width > 0.0 { l.width = l.width.max(font.text_width(l.title, AXIS_TITLE, .Semibold)).max(font.text_width(l.size_title, AXIS_TITLE, .Semibold)) }
 }
 
@@ -346,6 +356,16 @@ priv fn Legend.flow(mut l: Legend, room: f64) {
             if x + wide > room && x > from + start { x = from + start; y += ROW }
             l.shape_spots.push((x, y))
             x += wide + ENTRY_GAP
+        }
+        l.height = l.height.max(y + ROW)
+    }
+    if l.arrow is .Some((words, long)) {
+        let w = title_indent(l.arrow_title) + long + 8.0 + font.text_width(words, TICK, .Regular) + ENTRY_GAP
+        // In the first row if it fits there, and in one of its own otherwise.
+        if x > 0.0 && x + w - ENTRY_GAP <= room && y == 0.0 && l.bar is .None { l.arrow_spot = (x, 0.0); x += w } else {
+            y = l.height
+            l.arrow_spot = (0.0, y)
+            x = w
         }
         l.height = l.height.max(y + ROW)
     }
@@ -442,6 +462,12 @@ fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
                 shapes.push(text(x + dx + SWATCH, y + dy + ROW / 2.0 + half, l.shapes[i].0, TICK, ink))
             }
         }
+        if l.arrow is .Some((words, long)) {
+            let (ax, ay) = (x + l.arrow_spot.0, y + l.arrow_spot.1 + if l.arrow_spot.1 == 0.0 { l.lower } else { 0.0 } + ROW / 2.0)
+            shapes.push(heading(ax, ay + AXIS_TITLE * font.CAP_HEIGHT / 2.0, l.arrow_title, ink))
+            shapes.push(arrow_shape((ax + title_indent(l.arrow_title), ay), long, 0.0, 1.5, l.palette.look.soft_ink))
+            shapes.push(text(ax + title_indent(l.arrow_title) + long + 8.0, ay + half, words, TICK, ink))
+        }
         if l.sizes.len() > 0 {
             let first = l.entries.len()
             shapes.push(heading(x + l.spots[first].0, y + l.spots[first].1 + AXIS_TITLE * font.CAP_HEIGHT / 2.0, l.size_title, ink))
@@ -491,8 +517,18 @@ fn Legend.draw(l: Legend, x: f64, top: f64, tall: f64, mut shapes: Vec<Shape>) {
             y += ROW
         }
     }
+    if l.arrow is .Some((words, long)) {
+        if y > top { y += 18.0 }
+        if l.arrow_title.len() > 0 {
+            shapes.push(heading(x, y + AXIS_TITLE * 0.8, l.arrow_title, ink))
+            y += AXIS_TITLE + 10.0
+        }
+        shapes.push(arrow_shape((x, y + ROW / 2.0), long, 0.0, 1.5, l.palette.look.soft_ink))
+        shapes.push(text(x + long + 8.0, y + ROW / 2.0 + half, words, TICK, ink))
+        y += ROW
+    }
     if l.sizes.len() == 0 { return }
-    if l.title.len() > 0 || l.shapes.len() > 0 { y += 18.0 }
+    if l.title.len() > 0 || l.shapes.len() > 0 || l.arrow is .Some(_) { y += 18.0 }
     shapes.push(heading(x, y + AXIS_TITLE * 0.8, l.size_title, ink))
     y += AXIS_TITLE + 10.0
     for (label, r) in l.sizes {

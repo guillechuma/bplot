@@ -43,6 +43,11 @@
   with 95% confidence or the one in `confidence`, and much smaller. Say in the caption which one it is. The report's `ellipses` says it in `of`.
   Each group needs 5 rows. Rows outside a `domain` count. A warning names groups that clearly aren't like one normal cloud: use a density of pairs for those.
   Fewer than about 50 rows often can't tell, so look at the points. In small skewed groups, the ellipse for the mean holds it less often than it says.
+- **Arrows** use `"geom":"arrow"` with x, y, `u` and `v`: how far each goes toward larger x and larger y, in the same unit.
+  They start at their place, and point the other way when an axis of numbers or dates is reversed. Axes make room for the tips, also past a `domain`. All share one length scale, and a reference arrow in the legend says how long a unit is:
+  set the unit in `fields` and its title in `labels.arrow`. The angle is that of `u` and `v`, not a slope on the axes. Zero is a dot.
+  From a speed and the direction that wind comes from, in degrees: `"query":"SELECT *, -speed * sin(radians(degrees_from)) AS u, -speed * cos(radians(degrees_from)) AS v FROM data"`.
+  Hundreds of arrows are readable, and thousands aren't: show the means of larger squares. The report's `arrows` has the mean `u` and `v`, the mean `strength` and the strongest arrow of each color and panel.
 - **Step lines** use `"geom":"step"` to hold each value until the next x.
 - **Paired tests** use `"paired_by":"subject_id"` on a bracket. Each subject must occur once per group. The paired t-test uses within-subject differences.
 - **Effects** follow pair order. Welch reports `mean_difference` (first minus second), Mann–Whitney reports `rank_biserial` from −1 to 1.

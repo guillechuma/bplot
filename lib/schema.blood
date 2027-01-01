@@ -117,6 +117,8 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("label", .Column, "Column with the words for `text`")
             key("low", .Column, "Column with the low end of each `range`")
             key("high", .Column, "Column with the high end of each `range`")
+            key("u", .Column, "Number column: how far each `arrow` goes toward larger x")
+            key("v", .Column, "Number column: how far each `arrow` goes toward larger y")
         ]
         "layer" => [
             Key { required: true, ..key("geom", .Names { names: spec_names<Geom>() }, "The kind of mark") }
@@ -204,6 +206,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("color", .Text, "Title of the color legend")
             key("size", .Text, "Title of the size legend")
             key("shape", .Text, "Title of the shape legend, when it isn't the same as the color legend")
+            key("arrow", .Text, "Title of the reference arrow, which says how long an `arrow` is")
         ]
     }
 }

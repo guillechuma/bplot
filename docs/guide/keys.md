@@ -71,10 +71,12 @@ Keys in **bold** are required. Anything not listed here is an error.
 - `label`: Column with the words for `text`
 - `low`: Column with the low end of each `range`
 - `high`: Column with the high end of each `range`
+- `u`: Number column: how far each `arrow` goes toward larger x
+- `v`: Number column: how far each `arrow` goes toward larger y
 
 ## Each of `layers`
 
-- **`geom`**: The kind of mark. One of `contour`, `ellipse`, `hexbin`, `ridgeline`, `qq`, `ecdf`, `step`, `point`, `line`, `bar`, `histogram`, `rule`, `text`, `tile`, `bracket`, `dash`, `band`, `box`, `density`, `trend`, `range`
+- **`geom`**: The kind of mark. One of `contour`, `arrow`, `ellipse`, `hexbin`, `ridgeline`, `qq`, `ecdf`, `step`, `point`, `line`, `bar`, `histogram`, `rule`, `text`, `tile`, `bracket`, `dash`, `band`, `box`, `density`, `trend`, `range`
 - `aes`: Columns for this layer only, on top of the plot's `aes`
 - `set`: Constants for this layer
 - `stat`: What to work out before drawing. One of `identity`, `count`, `sum`, `mean`, `median`, `bin`, `quartiles`, `density`, `normal`, `linear`, `smooth`, `welch`, `mann_whitney`, `paired_t`
@@ -162,6 +164,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - `color`: Title of the color legend
 - `size`: Title of the size legend
 - `shape`: Title of the shape legend, when it isn't the same as the color legend
+- `arrow`: Title of the reference arrow, which says how long an `arrow` is
 
 ## `theme`, when it is an object, and theme files
 
@@ -195,5 +198,6 @@ Keys in **bold** are required. Anything not listed here is an error.
 | `hexbin` | `x`, `y`, `color` | `opacity` | `count`, `mean`, `median`, `sum` | `identity` |
 | `contour` | `x`, `y`, `color` | `color`, `size`, `opacity` | `identity`, `density` | `identity` |
 | `ellipse` | `x`, `y`, `color`, `group` | `color`, `size`, `opacity`, `dashed` | `normal`, `mean` | `identity` |
+| `arrow` | `x`, `y`, `color`, `u`, `v` | `color`, `size`, `opacity` | `identity` | `identity` |
 
 `histogram` takes the same `aes`, `set` and `position` as `bar`, plus `bins` or `bin_width`.

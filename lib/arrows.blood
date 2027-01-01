@@ -1,0 +1,293 @@
+/// Arrows that show a direction and a strength at each place, such as wind. All of a plot share one length scale, which
+/// a reference arrow in the legend explains.
+namespace bplot
+
+/// How long arrows are, in units of the picture for each unit of `u` and `v`.
+@derive(Eq)
+struct ArrowScale {
+    each: f64
+    /// The strength of the reference arrow, and the same in words.
+    reference: f64
+    words: str
+    /// The size of the panels.
+    w: f64
+    h: f64
+}
+
+/// Typical arrows are this long at most, and the longest up to [[LONGEST_ARROW]].
+priv const USUAL_ARROW: f64 = 44.0
+priv const LONGEST_ARROW: f64 = 72.0
+/// Shorter ones are hard to read.
+priv const SHORTEST_USUAL: f64 = 12.0
+/// A reference arrow is at least this long, so that it can be compared with others.
+priv const SHORTEST_REFERENCE: f64 = 24.0
+/// Arrows with less room than this cover each other.
+priv const CROWDED: f64 = 11.0
+/// Arrows shorter than this can't be told from a dot.
+priv const TOO_SHORT: f64 = 3.0
+/// A length can't be divided by a smaller strength.
+priv const LEAST_STRENGTH: f64 = 1.0e-290
+
+/// The length of the arrow from (0, 0) to (`u`, `v`). The squares of very large or small numbers can't be written.
+fn strength(u: f64, v: f64) -> f64 {
+    let (a, b) = (u.abs().max(v.abs()), u.abs().min(v.abs()))
+    if a == 0.0 { 0.0 } else { a * (1.0 + (b / a) * (b / a)).sqrt() }
+}
+
+/// What the numbers of a column are in. Different ones have no common length.
+priv fn measure_of(c: Column) -> str {
+    if c.meaning is .Fraction { "shares from 0 to 1" } else if c.meaning is .Percent { "percent" } else { unit_or_none(c.unit) }
+}
+
+/// Checks that all arrows of a plot can share one length scale.
+priv fn check_arrows(spec: Spec, b: Bound, marks: [Marks]) fails { Problems } {
+    let first: Option<u64> = .None
+    for i in 0..marks.len() {
+        if !(spec.layers[i].geom is .Arrow) { continue }
+        for channel in ["u", "v"] {
+            let at = (if channel == "u" { b.layers[i].u } else { b.layers[i].v }) ?? continue
+            let other = first ?? at
+            first = .Some(other)
+            let (c, z) = (b.columns[at].clone(), b.columns[other].clone())
+            if measure_of(c) == measure_of(z) { continue }
+            let suggest = if c.source_unit != "" && c.source_unit == z.source_unit { "set the same `display_unit` for both" }
+                else if c.unit == "" && z.unit == "" { "convert one of them in `query`, and give both the same meaning in `fields`" }
+                else if c.unit == "" { "set `fields.${c.name}.unit` to `${z.unit}`" }
+                else if z.unit == "" { "set `fields.${z.name}.unit` to `${c.unit}`" }
+                else { "set `display_unit` of both to the same unit, or convert one of them in `query`" }
+            fail one(Problem { code: "different_units", at: "layers[$i].aes.$channel", message: "`${c.name}` is in ${measure_of(c)} and `${z.name}` in ${measure_of(z)}, but all arrows share one length scale", suggest })
+        }
+        for k in 0..marks[i].u.len() {
+            let s = strength(marks[i].u[k], marks[i].v[k])
+            if s > 0.0 && s < LEAST_STRENGTH { fail one(Problem { code: "out_of_range", at: "layers[$i]", message: "some arrows are too close to zero to have a length", suggest: "multiply `u` and `v` in `query`" }) }
+        }
+    }
+}
+
+/// The scale in panels of `w` by `h`. None when no layer has arrows, or all of them are zero.
+priv fn arrow_scale(spec: Spec, b: Bound, marks: [Marks], w: f64, h: f64) -> Option<ArrowScale> {
+    let moving: Vec<f64> = []
+    let (column, most): (Option<u64>, u64) = (.None, 1)
+    for i in 0..marks.len() {
+        if !(spec.layers[i].geom is .Arrow) { continue }
+        if column is .None { column = b.layers[i].u }
+        for k in 0..marks[i].u.len() {
+            let s = strength(marks[i].u[k], marks[i].v[k])
+            if s > 0.0 { moving.push(s) }
+        }
+        most = std.num.max(most, most_in_panel(b, marks[i]))
+    }
+    let c = column ?? return .None
+    if moving.is_empty() { return .None }
+    std.slice.sort_f64(mut moving)
+    let (typical, longest) = (quantile(moving, 0.9), moving[moving.len() - 1])
+    let usual = (0.9 * room_of(most, w, h)).min(USUAL_ARROW).max(SHORTEST_USUAL)
+    // One strong gust doesn't make all others too short to read, but it can't cross the whole panel either.
+    let each = (usual / typical).min((1.8 * usual).min(LONGEST_ARROW).min(0.35 * w.min(h)) / longest)
+    let reference = round_strength(SHORTEST_REFERENCE / each, longest)
+    .Some(ArrowScale { each, reference, words: strength_words(b.columns[c], reference), w, h })
+}
+
+/// The room that each of `count` arrows has if they cover a panel evenly.
+priv fn room_of(count: u64, w: f64, h: f64) -> f64 { (w * h / count.to_f64()).sqrt() }
+
+priv fn most_in_panel(b: Bound, m: Marks) -> u64 {
+    let here = Vec.filled<u64>(b.grid.count, 0)
+    for k in 0..m.u.len() { here[m.panel_of(k)] += 1 }
+    let most: u64 = 1
+    for n in here { most = std.num.max(most, n) }
+    most
+}
+
+priv fn unit_or_none(unit: str) -> str { if unit == "" { "no unit" } else { "`$unit`" } }
+
+/// The largest of 1, 2 and 5 times a power of ten up to `longest`, or the smallest that is at least `least`.
+priv fn round_strength(least: f64, longest: f64) -> f64 {
+    let wanted = longest.max(least)
+    let power = wanted.log10().floor()
+    for (times, more) in [(5.0f64, 0.0f64), (2.0, 0.0), (1.0, 0.0)] {
+        let x = rounded(times * std.f64.pow(10.0, power + more), 3)
+        if x <= wanted * (1.0 + 1.0e-12) && x >= least { return x }
+    }
+    for (times, more) in [(1.0f64, 0.0f64), (2.0, 0.0), (5.0, 0.0), (1.0, 1.0)] {
+        let x = rounded(times * std.f64.pow(10.0, power + more), 3)
+        if x >= least { return x }
+    }
+    least
+}
+
+/// A strength in words. The format of its column gets more digits when it would make it another number, and the unit is
+/// always said.
+priv fn strength_words(c: Column, x: f64) -> str {
+    let words = value_label(x, if c.meaning is .Fraction | .Percent { c.meaning } else { .Number })
+    if c.format is .Some(f) {
+        if f.tick_texts([x], 1.0e-9, 6) is .Some(found) { words = found[0].clone() } else if f.longer_texts([x], 1.0e-9, true) is .Some(found) { words = found[0].clone() }
+    }
+    if c.unit == "" || words.contains(c.unit) { words } else if c.unit is "%" | "°" { "$words${c.unit}" } else { "$words ${c.unit}" }
+}
+
+/// The plans of an axis with room for brackets and for the tips of arrows, in panels of `w` by `h`.
+priv fn with_room(spec: Spec, b: Bound, art: Art, arrows: Option<ArrowScale>, is_x: bool, w: f64, h: f64) -> Vec<AxisPlan> {
+    let plans = with_brackets(spec, b, art, is_x, w, h)
+    let scale = arrows ?? return plans
+    for i in 0..art.marks.len() {
+        if !(spec.layers[i].geom is .Arrow) { continue }
+        for p in 0..plans.len() {
+            let each = scale.each / if is_x { w } else { h }
+            if plans.len() > 1 { plans[p].hold_tips(art.marks[i].only(p), each, is_x) } else { plans[p].hold_tips(art.marks[i], each, is_x) }
+        }
+    }
+    plans
+}
+
+/// Moves the ends of an axis out until all tips are inside, also those of a `domain`: an arrow without its head says
+/// something else. `each` is the share of the axis that one unit of `u` or `v` takes.
+priv fn AxisPlan.hold_tips(mut a: AxisPlan, m: Marks, each: f64, is_x: bool) {
+    let r = a.range.clone()
+    let now = a.scale(1)
+    let (lo, hi) = if a.is_names { (now.lo, now.hi) } else if r.fixed { (r.lo, r.hi) } else { r.padded() }
+    let kind: ScaleKind = if a.is_names { .Linear } else { r.kind }
+    // The first name is at the top, or at the bottom of a reversed axis, and up is up on both.
+    let way = if a.is_names && r.reversed == is_x { -1.0f64 } else { 1.0 }
+    let (from, to) = (kind.even(lo), kind.even(hi))
+    let (first, last) = (from, to)
+    // A longer axis makes each pixel stand for more, so the room that tips need grows a little each time.
+    for _ in 0..40 {
+        let long = way * each * (last - first)
+        let (low, high) = (first, last)
+        for k in 0..m.u.len() {
+            let tip = kind.even(if is_x { m.x[k] } else { m.y[k] }) + (if is_x { m.u[k] } else { m.v[k] }) * long
+            if tip.is_finite() { low = low.min(tip); high = high.max(tip) }
+        }
+        if high - low <= (last - first) * (1.0 + 1.0e-6) { break }
+        first = low
+        last = high
+    }
+    if first == from && last == to { return }
+    if a.is_names {
+        a.before += from - first
+        a.after += last - to
+    } else {
+        a.range.lo = if first < from { kind.uneven(first) } else { lo }
+        a.range.hi = if last > to { kind.uneven(last) } else { hi }
+        a.range.fixed = true
+    }
+}
+
+/// Whether larger numbers are to the left or at the bottom. Names have no direction.
+priv fn turned(s: Scale) -> f64 { if s.reversed && !(s.kind is .Category) { -1.0 } else { 1.0 } }
+
+/// Draws an arrow from each place. Returns how many places are outside the panel.
+priv fn draw_arrows(palette: Palette, scale: Option<ArrowScale>, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut spots: Vec<Spot>, mut shapes: Vec<Shape>) -> u64 {
+    let width = layer.set.size ?? 1.5
+    let cut: u64 = 0
+    for k in 0..m.len() {
+        if !f.holds(m, k) { cut += 1; continue }
+        let p = m.panel_of(k)
+        let color = faded(constant ?? if m.color.len() > 0 { palette.of(m.color[k]) } else { f.look.category(0) }, layer.set.opacity ?? 1.0)
+        let from = f.at(p, m.x[k], m.y[k])
+        let each = if scale is .Some(s) { s.each } else { 0.0 }
+        // Down the page is positive in a picture.
+        let (dx, dy) = (m.u[k] * each * turned(f.xs[p]), 0.0 - m.v[k] * each * turned(f.ys[p]))
+        shapes.push(arrow_shape(from, dx, dy, width, color))
+        if f.hover { spots.push(spot_at(k, (from.0 + dx / 2.0, from.1 + dy / 2.0), (strength(dx, dy) / 2.0).min(12.0).max(4.0))) }
+    }
+    cut
+}
+
+/// An arrow in one piece, so that a see-through one has no seams. One without a length that can be seen is a dot.
+priv fn arrow_shape(from: (f64, f64), dx: f64, dy: f64, width: f64, color: u32) -> Shape {
+    let long = strength(dx, dy)
+    // Zero has a larger dot than an arrow that is too short to see.
+    if long < 1.0 { return .Circle { x: from.0, y: from.1, r: if long == 0.0 { 1.5 * width } else { 0.7 * width }, fill: color, edge: 0.0 } }
+    let (ux, uy) = (dx / long, dy / long)
+    let head = (3.0 * width + 3.0).min(0.6 * long)
+    let (half, side) = ((width / 2.0).min(0.12 * long), 0.5 * head)
+    let neck = long - head
+    let corners: Vec<(f64, f64)> = [(0.0, half), (neck, half), (neck, side), (long, 0.0), (neck, 0.0 - side), (neck, 0.0 - half), (0.0, 0.0 - half)]
+    .Area { points: [(from.0 + ux * a - uy * c, from.1 + uy * a + ux * c) for (a, c) in corners], fill: color }
+}
+
+/// `Wind` from `wind_u` and `wind_v`, or the names of both.
+priv fn arrow_title(u: Column, v: Column) -> str {
+    let (a, b) = (std.text.split(title_for(u.name, ""), " "), std.text.split(title_for(v.name, ""), " "))
+    let same: Vec<str> = []
+    for i in 0..std.num.min(a.len(), b.len()) { if a[i] != b[i] { break }; same.push(a[i].clone()) }
+    if same.is_empty() { "${title_for(u.name, "")} and ${lower_start(title_for(v.name, ""))}" } else { std.text.join(same, " ") }
+}
+
+/// The arrows of each color and panel in numbers.
+priv fn arrow_groups(b: Bound, u: Uses, m: Marks) -> Vec<ArrowGroup> {
+    let keys: Vec<(u64, u64)> = []
+    let groups: Vec<Vec<u64>> = []
+    let found: Map<(u64, u64), u64> = Map.new()
+    let named = if u.color is .Some(c) { b.columns[c].meaning.is_names() } else { false }
+    for k in 0..m.len() {
+        let color = if !named { 0 } else if m.color[k].is_nan() { std.u64.MAX } else { m.color[k].to_u64() }
+        let key = (m.panel_of(k), color)
+        let at = found.lookup(key) ?? { found.insert(key, groups.len()); keys.push(key); groups.push([]); groups.len() - 1 }
+        groups[at].push(k)
+    }
+    let order: Vec<u64> = [i for i in 0..keys.len()]
+    order.sort_by_key({ (i: u64) -> (u64, u64) => keys[i] })
+    let out: Vec<ArrowGroup> = []
+    for i in order {
+        let (su, sv, all, calm, top): (Tally, Tally, Tally, u64, u64) = (Tally {}, Tally {}, Tally {}, 0, groups[i][0])
+        for k in groups[i] {
+            su.add(m.u[k])
+            sv.add(m.v[k])
+            let s = strength(m.u[k], m.v[k])
+            all.add(s)
+            if s == 0.0 { calm += 1 }
+            if s > strength(m.u[top], m.v[top]) { top = k }
+        }
+        let n = groups[i].len().to_f64()
+        out.push(ArrowGroup {
+            panel: panel_name(b.grid, keys[i].0), color: if named { color_name(b, u, m.color[top]) } else { "" }, rows: groups[i].len(), zero: if calm > 0 { .Some(calm) } else { .None }
+            u: su.total() / n, v: sv.total() / n, strength: all.total() / n
+            strongest: Strongest { x: place_value(b.columns[u.x ?? 0], m.x[top]), y: place_value(b.columns[u.y ?? 0], m.y[top]), u: m.u[top], v: m.v[top], strength: strength(m.u[top], m.v[top]) }
+        })
+    }
+    out
+}
+
+/// A place as a spec writes it.
+priv fn place_value(c: Column, x: f64) -> std.json.Value { if c.meaning.is_names() { .Str { value: label_of(c, x) } } else { ends_of(c.meaning, x, x)[0].clone() } }
+
+/// What a reader has to know about the lengths of arrows.
+priv fn about_arrows(spec: Spec, b: Bound, art: Art, arrows: Option<ArrowScale>, mut warnings: Vec<Problem>, mut notes: Vec<Problem>) {
+    let said = false
+    for i in 0..spec.layers.len() {
+        if !(spec.layers[i].geom is .Arrow) { continue }
+        let (at, m, u) = ("layers[$i]", art.marks[i].clone(), b.layers[i])
+        let (c, d) = (b.columns[u.u ?? 0].clone(), b.columns[u.v ?? 0].clone())
+        let s = arrows ?? { notes.push(Problem { code: "arrow_lengths", at, message: "all `${c.name}` and `${d.name}` are zero, so there are only dots" }); return }
+        if !said {
+            let hidden = spec.legend is .Some(.None)
+            notes.push(Problem {
+                code: "arrow_lengths", at: at.clone()
+                message: "${if hidden { "nothing in the plot says how long an arrow of ${s.words} is" } else { "the reference arrow is ${s.words}, and all arrows have its scale" }}. They start at their place, and have the angle of `${c.name}` and `${d.name}`, not a slope on the axes"
+                suggest: if hidden { "remove `legend`" } else { "" }
+            })
+            said = true
+        }
+        let (moving, short, top): (u64, u64, u64) = (0, 0, 0)
+        for k in 0..m.u.len() {
+            let long = strength(m.u[k], m.v[k])
+            if long > 0.0 { moving += 1; if long * s.each < TOO_SHORT { short += 1 } }
+            if long > strength(m.u[top], m.v[top]) { top = k }
+        }
+        let most = most_in_panel(b, m)
+        if room_of(most, s.w, s.h) < CROWDED {
+            warnings.push(Problem { code: "crowded_arrows", at: at.clone(), message: "$most arrows in one panel are too many to tell apart", suggest: "show the mean `${c.name}` and `${d.name}` of larger squares in `query`, with `avg` and `GROUP BY`" })
+        }
+        if short * 4 > moving {
+            let (x, y) = (b.columns[u.x ?? 0].clone(), b.columns[u.y ?? 0].clone())
+            warnings.push(Problem {
+                code: "short_arrows", at
+                message: "$short of $moving arrows are too short to see, because the strongest in this layer is ${strength_words(c, rounded(strength(m.u[top], m.v[top]), 3))}, where `${x.name}` is ${label_of(x, m.x[top])} and `${y.name}` is ${label_of(y, m.y[top])}"
+                suggest: "if that row stands for a missing value, leave it out in `query`. Otherwise show weak and strong arrows in two plots"
+            })
+        }
+    }
+}

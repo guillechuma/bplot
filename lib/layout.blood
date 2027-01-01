@@ -39,10 +39,13 @@ struct AxisPlan {
     signs: bool
     /// Whether the axis has no ticks at all.
     blank: bool
+    /// Extra room before the first name and after the last, where one name takes 1.
+    before: f64 = 0.0
+    after: f64 = 0.0
 }
 
 fn AxisPlan.scale(a: AxisPlan, most_ticks: u64) -> Scale {
-    if a.is_names { return category_scale(a.names, a.range.reversed) }
+    if a.is_names { let s = category_scale(a.names, a.range.reversed); s.lo -= a.before; s.hi += a.after; return s }
     let s = a.range.scale(most_ticks)
     if a.blank { s.ticks = []; return s }
     if a.ticks.len() > 0 { s.ticks = chosen_ticks(a.ticks, a.range.meaning, a.range.kind is .Time, a.range.format) }
@@ -141,6 +144,7 @@ priv struct Placed {
     /// See [[Scene.hints]] and [[Scene.unhinted]].
     hints: Vec<Hint> = []
     unhinted: u64 = 0
+    arrows: Option<ArrowScale> = .None
 }
 
 priv fn text(x: f64, y: f64, text: str, size: f64, color: u32) -> Shape {
@@ -200,6 +204,7 @@ struct Frame {
     look: Look
     /// Whether to work out what the marks say in a web page.
     hover: bool = false
+    arrows: Option<ArrowScale> = .None
 }
 
 fn Frame.at(f: Frame, panel: u64, x: f64, y: f64) -> (f64, f64) {
@@ -266,6 +271,15 @@ priv fn cut_words(labels: Labels, place: Place) -> Vec<str> {
 
 /// Measures everything around the panels of a plot, and gives the panels the rest of `place`.
 priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails { Problems } {
+    let (w, h) = (place.width / b.grid.across.to_f64(), place.height / b.grid.down.to_f64())
+    let first = arrange_with(spec, b, art, place, arrow_scale(spec, b, art.marks, w, h))?
+    if first.frame.arrows is .None { return first }
+    // The panels decide how long arrows are, and the reference arrow in the legend takes some of their room.
+    let p = first.frame.panels[0]
+    arrange_with(spec, b, art, place, arrow_scale(spec, b, art.marks, p.w, p.h))?
+}
+
+priv fn arrange_with(spec: Spec, b: Bound, art: Art, place: Place, arrows: Option<ArrowScale>) -> Arranged fails { Problems } {
     let (width, height, margin) = (place.width, place.height, place.margin)
     let labels = spec.labels.clone()
     let grid = b.grid.clone()
@@ -274,7 +288,7 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
     let (top, bottom) = page_words(labels, place, look, mut words)
 
     let sideways = spec.legend is .Some(.Top) | .Some(.Bottom)
-    let legend = legend_for(spec, b, art.marks, art.palette, art.sizes, if sideways { width - 2.0 * margin } else { width }, place.colors_shared)
+    let legend = legend_for(spec, b, art.marks, art.palette, art.sizes, arrows, if sideways { width - 2.0 * margin } else { width }, place.colors_shared)
     let legend_y = top
     if sideways && legend.height > 0.0 {
         if spec.legend is .Some(.Top) { top += legend.height + 12.0 } else {
@@ -297,7 +311,7 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
     let side_title = if labels.y == .Some("") { 0.0 } else { AXIS_TITLE + 12.0 }
     // How tall panels are if the x labels don't need more room than usual.
     let likely_h = (bottom - title_room - TICK - TICK_GAP + 4.0 - top - strip - gap_y * (down - 1.0)) / down
-    let y_plans = with_brackets(spec, b, art, false, ((right - margin - side_title) / across).max(40.0), likely_h.max(40.0))
+    let y_plans = with_room(spec, b, art, arrows, false, ((right - margin - side_title) / across).max(40.0), likely_h.max(40.0))
     let y_scales: Vec<Scale> = [a.upright(y_ticks(likely_h)) for a in y_plans]
     let y_widest: f64 = 0.0
     for s in y_scales { y_widest = y_widest.max(widest(tick_labels(s), TICK)) }
@@ -319,7 +333,7 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
         panel_w -= 2.0 * pad / across
     }
     let x_scales: Vec<Scale> = []
-    let x_plans = with_brackets(spec, b, art, true, panel_w.max(40.0), likely_h.max(40.0))
+    let x_plans = with_room(spec, b, art, arrows, true, panel_w.max(40.0), likely_h.max(40.0))
     for j in 0..x_plans.len() {
         let x_plan = x_plans[j].clone()
         for i in 0..b.layers.len() {
@@ -353,6 +367,12 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
         panels_bottom -= dy
         panel_w = w
         panel_h = h
+        if arrows is .Some(_) {
+            // Narrower panels need a longer axis for the same arrows.
+            let plans = with_room(spec, b, art, arrows, true, panel_w.max(40.0), panel_h.max(40.0))
+            x_scales = [fit_x(a, panel_w.max(40.0)) for a in plans]
+            x_scale = x_scales[0].clone()
+        }
         slot = panel_w / (x_scale.hi - x_scale.lo)
     }
     if panel_w < 40.0 || panel_h < 40.0 {
@@ -363,7 +383,7 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
     }
     // With less height there are fewer ticks, but never ones with labels too wide for their room.
     let most = y_ticks(panel_h)
-    y_plans = with_brackets(spec, b, art, false, panel_w, panel_h)
+    y_plans = with_room(spec, b, art, arrows, false, panel_w, panel_h)
     for j in 0..y_plans.len() {
         let fewer = most
         y_scales[j] = y_plans[j].upright(fewer)
@@ -393,7 +413,7 @@ priv fn arrange(spec: Spec, b: Bound, art: Art, place: Place) -> Arranged fails 
     let every: u64 = if tilted { (TICK * 1.3 / slot).ceil().max(1.0).to_u64() } else { 1 }
     Arranged {
         insets: Insets { left, right: width - (right - name_room), top: panels_top, bottom: height - panels_bottom }
-        frame: Frame { xs: [x_scales[if free_x { i } else { 0 }].clone() for i in 0..grid.count], ys: [y_scales[if free_y { i } else { 0 }].clone() for i in 0..grid.count], panels, width, height, look, hover: place.hover }
+        frame: Frame { xs: [x_scales[if free_x { i } else { 0 }].clone() for i in 0..grid.count], ys: [y_scales[if free_y { i } else { 0 }].clone() for i in 0..grid.count], panels, width, height, look, hover: place.hover, arrows: arrows.clone() }
         legend_x: if sideways { margin } else { width - margin - legend.width }, legend_y: if sideways { legend_y } else { panels_top }, legend
         // Titles stay beside the labels of their axis, also when the panels move to line up with others.
         x_title: (left + (right - left - name_room) / 2.0, panels_bottom + TICK_GAP + x_label_room + title_room - 6.0)

@@ -17,6 +17,9 @@ struct Uses {
     label: Option<u64> = .None
     low: Option<u64> = .None
     high: Option<u64> = .None
+    /// How far arrows go along x and y.
+    u: Option<u64> = .None
+    v: Option<u64> = .None
     /// Whether values run along x, as in horizontal bars.
     flat: bool = false
     /// Whether this is a tile, or text that shows the values of tiles.
@@ -339,6 +342,8 @@ priv fn Aes.channel(a: Aes, name: str) -> Option<str> {
         "group" => a.group.clone()
         "low" => a.low.clone()
         "high" => a.high.clone()
+        "u" => a.u.clone()
+        "v" => a.v.clone()
         _ => a.label.clone()
     }
 }
@@ -380,6 +385,8 @@ priv fn Binder.uses(mut k: Binder, table: Table, i: u64) -> Uses {
             "group" => out.group = column
             "low" => out.low = column
             "high" => out.high = column
+            "u" => out.u = column
+            "v" => out.v = column
             _ => { out.label = column; if column is .Some(c) { k.keep_written(table, c) } }
         }
     }
@@ -420,7 +427,7 @@ priv fn Binder.unused_channels(mut k: Binder, layers: Vec<Uses>) {
             if layer.geom.channels().contains(channel) && !is_set(layer, channel) && !hidden { break true }
         } else { false }
         if !used {
-            let fix = if channel is "size" | "shape" { "add a `point` layer" } else if channel == "label" { "add a `text` layer" } else if channel == "group" { "use a `line` layer" } else if channel is "low" | "high" { "add a `range` layer" } else { "add a layer that does" }
+            let fix = if channel is "size" | "shape" { "add a `point` layer" } else if channel == "label" { "add a `text` layer" } else if channel == "group" { "use a `line` layer" } else if channel is "low" | "high" { "add a `range` layer" } else if channel is "u" | "v" { "add an `arrow` layer" } else { "add a layer that does" }
             k.add(Problem { code: "unused_channel", at: "aes.$channel", message: "no layer shows `$channel`", suggest: fix })
         }
     }
@@ -438,6 +445,16 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
         return false
     }
     if layer.geom is .Tile { return k.settle_tile(i, u, mut spec) }
+    if layer.geom is .Arrow {
+        spec.layers[i].stat = .Some(.Identity)
+        spec.layers[i].position = .Some(.Identity)
+        for (channel, column, what) in [("x", u.x, "`x` for its place"), ("y", u.y, "`y` for its place"), ("u", u.u, "`u` for how far it goes along x"), ("v", u.v, "`v` for how far it goes along y")] {
+            if column is .Some(c) {
+                if channel is "u" | "v" && !k.columns[c].meaning.is_numeric() { k.add(Problem { code: "wrong_meaning", at: "aes.$channel", message: "an `arrow` needs numbers as `$channel`, and `${k.columns[c].name}` holds ${holds_of(k.columns[c].meaning).name()}", suggest: "one of ${listed(k.names)}" }) }
+            } else { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "an `arrow` needs $what", suggest: if channel is "x" | "y" { "one of ${listed(k.names)}" } else { "one of ${listed(k.names)}. For a strength and an angle, work out `u` and `v` in `query`" } }) }
+        }
+        return false
+    }
     if layer.geom is .Density && !(u.x is .Some(_) && u.y is .Some(_)) {
         spec.layers[i].stat = .Some(.Density)
         spec.layers[i].position = .Some(.Identity)

@@ -1,0 +1,30 @@
+{
+  "data": "wind.csv",
+  "query": "SELECT *, sqrt(wind_u * wind_u + wind_v * wind_v) AS speed FROM data",
+  "aes": {
+    "x": "longitude",
+    "y": "latitude",
+    "u": "wind_u",
+    "v": "wind_v",
+    "color": "speed"
+  },
+  "layers": [
+    {
+      "geom": "arrow"
+    }
+  ],
+  "fields": {
+    "wind_u": {
+      "unit": "m/s"
+    },
+    "wind_v": {
+      "unit": "m/s"
+    },
+    "speed": {
+      "unit": "m/s"
+    }
+  },
+  "labels": {
+    "title": "Wind turns counterclockwise around a low over Ireland"
+  }
+}

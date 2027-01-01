@@ -84,7 +84,7 @@ priv fn hint_words(spec: Spec, b: Bound, m: Marks, i: u64, k: u64) -> Vec<str> {
         out.push("Share")
         out.push(value_label((m.to[k] - m.from[k]).abs(), .Fraction))
     }
-    for (column, value, title) in [(u.color, value_at(m.color, k), spec.labels.color.clone()), (u.size, value_at(m.size, k), spec.labels.size.clone()), (u.shape, value_at(m.shape, k), spec.labels.shape.clone())] {
+    for (column, value, title) in [(u.color, value_at(m.color, k), spec.labels.color.clone()), (u.size, value_at(m.size, k), spec.labels.size.clone()), (u.shape, value_at(m.shape, k), spec.labels.shape.clone()), (u.u, value_at(m.u, k), .None), (u.v, value_at(m.v, k), .None)] {
         if column is .Some(c) {
             let x = value ?? continue
             if said.contains(c) { continue }

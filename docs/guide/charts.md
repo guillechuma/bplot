@@ -11,6 +11,7 @@
 | Dense clouds of points | `hexbin` with x, y and optional numeric color |
 | Where points of two numbers are common | `contour` with x, y and `"stat": "density"`, after `point`. Each line holds a share of the points. See the recipe `clusters` |
 | The spread of each group, or how sure its mean is, on two numbers | `ellipse` after `point`: for 95% of the points, or with `"stat": "mean"` for the mean. See the recipe `ellipses` |
+| Direction and strength at places, such as wind or currents | `arrow` with x, y, `u` and `v`. See the recipe `winds` |
 | Interpolated levels on a grid | `contour` with x, y and numeric color. Set `filled` for bands |
 | How two numbers relate | `point` |
 | The trend in points | `trend` after `point`. It is straight, or bends with `"stat": "smooth"`. Both default to a 95% band |

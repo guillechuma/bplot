@@ -186,6 +186,7 @@ priv fn ready_from(asked: Spec, move columns: ReadColumns, facts: Vec<Fact>) -> 
     }
     let palette = palette_for(b, spec, usable[fullest].drawn)
     if palette.log && spec.scales.color.domain is .None { above_zero(b, usable)? }
+    check_arrows(spec, b, marks)?
     let art = Art { x: axis_plans(spec, b, marks, true)?, y: axis_plans(spec, b, marks, false)?, palette: move palette, sizes: sizes_for(b, usable[fullest].drawn), marks: move marks }
     Ready { asked: asked.clone(), spec: move spec, b: move b, art: move art, usable: move usable, fullest, read, read_as, facts: facts.clone(), about_facts }
 }
@@ -316,6 +317,7 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
         if why == "" { if u.high is .Some(c) { if u.low is .Some(_) { why = reject(b.columns[c], if u.flat { b.x } else { b.y }, row, true); column = b.columns[c].name.clone() } } }
         if why == "" { if u.size is .Some(c) { if b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
         if why == "" { if u.color is .Some(c) { if !b.columns[c].meaning.is_names() && b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
+        if why == "" { for c in [u.u, u.v] { if c is .Some(c) { if b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone(); break } } } }
         // A color without a name is gray, and has an entry in the legend. A shape has nothing like it.
         if why == "" { if u.shape is .Some(c) { if u.shape != u.color && b.columns[c].values[row].is_nan() { why = "missing"; column = b.columns[c].name.clone() } } }
         if why == "" && layer.missing is .Some(.Drop) | .Some(.Error) {
@@ -564,13 +566,16 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
     if spec.labels.color is .None { if b.color() is .Some(c) { spec.labels.color = .Some(if b.worked == .Some(c) { b.columns[c].name.clone() } else { titled(b.columns[c]) }) } }
     if spec.labels.size is .None { if b.size() is .Some(c) { spec.labels.size = .Some(titled(b.columns[c])) } }
     if spec.labels.shape is .None { if b.shape() is .Some(c) { if b.shape() != b.color() { spec.labels.shape = .Some(titled(b.columns[c])) } } }
+    let arrows: Option<(u64, u64)> = for u in b.layers { if u.u is .Some(p) { if u.v is .Some(q) { break .Some((p, q)) } } } else { .None }
+    if spec.labels.arrow is .None { if arrows is .Some((p, q)) { spec.labels.arrow = .Some(arrow_title(b.columns[p], b.columns[q])) } }
     // Only the title, subtitle and caption have room for lines of their own.
     spec.labels.x = one_line(spec.labels.x)
     spec.labels.y = one_line(spec.labels.y)
     spec.labels.color = one_line(spec.labels.color)
     spec.labels.size = one_line(spec.labels.size)
     spec.labels.shape = one_line(spec.labels.shape)
-    if b.color() is .None && b.size() is .None && b.shape() is .None { spec.legend = .Some(.None) }
+    spec.labels.arrow = one_line(spec.labels.arrow)
+    if b.color() is .None && b.size() is .None && b.shape() is .None && arrows is .None { spec.legend = .Some(.None) }
     if spec.legend is .None { spec.legend = .Some(.Right) }
     for i in 0..b.columns.len() {
         if b.worked == .Some(i) || (for u in b.layers { if u.subject == .Some(i) || u.derived == .Some(i) { break true } } else { false }) { continue }
@@ -608,6 +613,7 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(if each <= 12 { 2.0 } else { 1.0 }) }
                 if spec.layers[i].set.opacity is .None { spec.layers[i].set.opacity = .Some(if each <= 12 { 1.0 } else if each <= 60 { 0.6 } else { 0.3 }) }
             }
+            .Arrow => if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(1.5) }
             .Dash => {
                 if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(3.0) }
                 if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("ink") }
@@ -675,7 +681,7 @@ priv fn over_fills(layers: [Layer], i: u64) -> bool {
             .Step | .Ecdf | .Qq | .Ridgeline | .Hexbin | .Contour | .Ellipse => {}
             .Tile => return true
             .Bar | .Histogram | .Box | .Density | .Band => if !words { return true }
-            .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range | .Bracket => {}
+            .Point | .Line | .Rule | .Dash | .Trend | .Text | .Range | .Bracket | .Arrow => {}
         }
     }
     false
@@ -927,6 +933,7 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
             suggest: if said { "" } else { "say so in the caption" }
         })
     }
+    about_arrows(spec, b, art, placed.arrows, mut warnings, mut notes)
     for i in 0..spec.layers.len() {
         let (m, u) = (art.marks[i].clone(), b.layers[i])
         if m.ellipses.is_empty() { continue }
@@ -1122,6 +1129,11 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> 
         return out
     }
     if layer.geom is .Text | .Rule | .Band || (layer.geom is .Range && stat is .Identity) { return out }
+    if layer.geom is .Arrow {
+        out.arrows = arrow_groups(b, u, m)
+        if out.arrows.len() > MOST_VALUES { out.more = .Some(out.arrows.len() - MOST_VALUES); out.arrows.truncate(MOST_VALUES) }
+        return out
+    }
     if layer.geom is .Point && stat is .Identity { list_points(spec, b, i, rows, mut out); return out }
     let along_names = m.bins is .Some(_) || (if u.flat { b.y.kind } else { b.x.kind }) is .Category
     if layer.geom is .Range {

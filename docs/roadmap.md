@@ -29,7 +29,7 @@ A figure that takes too long moves to the next version.
 - [x] **5. Density of paired points,** as `contour` with `"stat": "density"`. A line always stands for the share of the
   points inside it, never for a density, and the report counts them.
 - [x] **6. Ellipses,** for the data or for the mean. The report always says which.
-- [ ] **7. Quiver.** A reference arrow says how long a unit is. Arrows point the right way on reversed axes.
+- [x] **7. Quiver,** as `arrow`. A reference arrow says how long a unit is. Arrows point the right way on reversed axes.
 - [ ] **8. Square root and logit axes.**
 
 ### How streaming works

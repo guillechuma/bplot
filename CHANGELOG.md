@@ -87,6 +87,17 @@ A `contour` with `"stat": "density"` draws lines around the places where the poi
 - Each group needs 5 rows that aren't all on one line. A warning names the others.
 - On a log axis, it is the ellipse of the logs. Rows outside a `domain` still count.
 
+### Arrows
+
+`{"geom": "arrow"}` draws an arrow at each place, such as for wind or currents (a quiver plot). Two new channels, `u` and `v`, say how far it goes toward larger x and larger y. They are also flags, `--u` and `--v`. See the recipe `winds`.
+
+- All arrows of a plot share one length scale. A reference arrow in the legend says how long a round number is, such as 10 m/s, and `labels.arrow` changes its title.
+- On a reversed axis of numbers or dates, such as depth, arrows point the other way as well.
+- `u` and `v` have to be in the same unit. The angle is theirs, and not a slope on the axes, which the report says.
+- An arrow of zero is a dot. Axes make room for the tips, also past a `domain`.
+- A warning comes when there are too many arrows to tell apart, or when many are too short to see beside one strong one, such as a code for a missing value.
+- The report has the mean `u` and `v`, the mean strength and the strongest arrow of each color and panel.
+
 ### Ticks that a format would round
 
 With a `format` such as `{.0f}`, an axis with ticks at 0, 2.5, 5, 7.5 and 10 said 0, 3, 5, 8 and 10. Now an axis has fewer ticks when the format would write some as another number: 0, 5 and 10. If fewer than two are left, as from 0.2 to 0.8, the ticks get the digits that they need. So do ticks on a log axis, such as 0.01, 0.1 and 1, and ticks that the spec chooses, unless they are only rounded a little.

@@ -1,0 +1,188 @@
+namespace bplot
+
+priv const FOUR: str = "x,y,u,v\n0,0,3,0\n0,10,0,4\n10,0,-3,0\n10,10,3,-4\n"
+
+priv fn arrows_of(data: str, more: str = "") -> Plot fails { Problems } {
+    plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\",\"u\":\"u\",\"v\":\"v\"},\"layers\":[{\"geom\":\"arrow\"}]$more}", data)?
+}
+
+/// Where each arrow of a picture starts, and how far it goes. The last one is the reference arrow.
+priv fn drawn_arrows(p: Plot) -> Vec<((f64, f64), (f64, f64))> {
+    let out: Vec<((f64, f64), (f64, f64))> = []
+    for s in p.scene.shapes {
+        if s is .Area { points, .. } {
+            if points.len() != 7 { continue }
+            let from = ((points[0].0 + points[6].0) / 2.0, (points[0].1 + points[6].1) / 2.0)
+            out.push((from, (points[3].0 - from.0, points[3].1 - from.1)))
+        }
+    }
+    out
+}
+
+priv fn says(p: Plot, words: str) -> bool {
+    for s in p.scene.shapes { if s is .Text { text, .. } { if text == words { return true } } }
+    false
+}
+
+priv fn about(a: f64, b: f64) -> bool { (a - b).abs() < 1.0e-6 }
+
+test "arrows are as long as the reference arrow says, and point toward larger numbers" {
+    let p = arrows_of(FOUR)?
+    let all = drawn_arrows(p)
+    assert all.len() == 5
+    let reference = all[4].1
+    // A round strength up to the longest arrow, which is 5.
+    assert about(reference.1, 0.0) && says(p, "5")
+    let each = reference.0 / 5.0
+    for (k, u, v) in [(0u64, 3.0f64, 0.0f64), (1, 0.0, 4.0), (2, -3.0, 0.0), (3, 3.0, -4.0)] {
+        // Up is negative in a picture.
+        assert about(all[k].1.0, u * each) && about(all[k].1.1, 0.0 - v * each)
+    }
+    assert all[0].0.1 > all[1].0.1 && all[0].0.0 < all[2].0.0
+}
+
+test "arrows turn with a reversed axis" {
+    let usual = drawn_arrows(arrows_of(FOUR)?)
+    for (more, x, y) in [(",\"scales\":{\"y\":{\"reverse\":true}}", 1.0f64, -1.0f64), (",\"scales\":{\"x\":{\"reverse\":true}}", -1.0, 1.0)] {
+        let turned = drawn_arrows(arrows_of(FOUR, more)?)
+        for k in 0..4 { assert about(turned[k].1.0, x * usual[k].1.0) && about(turned[k].1.1, y * usual[k].1.1) }
+        // The reference arrow isn't on an axis.
+        assert about(turned[4].1.0, usual[4].1.0)
+    }
+}
+
+test "the axes have room for the tips" {
+    // Each points away from the middle.
+    let p = arrows_of("x,y,u,v\n0,0,-5,-5\n0,1,-5,5\n1,0,5,-5\n1,1,5,5\n")?
+    let all = drawn_arrows(p)
+    let (left, right, top, bottom) = (all[0].0.0 + all[0].1.0, all[3].0.0 + all[3].1.0, all[3].0.1 + all[3].1.1, all[0].0.1 + all[0].1.1)
+    // The line under the panel, and lines of the grid above and beside it.
+    let (lo, hi, low): (f64, f64, f64) = (std.f64.INFINITY, 0.0, 0.0)
+    for s in p.scene.shapes { if s is .Line { x1, x2, y1, y2, .. } { lo = lo.min(x1); hi = hi.max(x2); low = low.max(y1).max(y2) } }
+    assert left >= lo - 0.5 && right <= hi + 0.5 && bottom <= low + 0.5 && top > 0.0
+}
+
+test "an arrow at the end of a domain keeps its head inside the axes" {
+    let free = drawn_arrows(arrows_of("x,y,u,v\n0,0,5,0\n5,1,5,0\n10,0,5,0\n")?)
+    let p = arrows_of("x,y,u,v\n0,0,5,0\n5,1,5,0\n10,0,5,0\n", ",\"scales\":{\"x\":{\"domain\":[0,5]}}")?
+    let all = drawn_arrows(p)
+    assert all.len() == 3 && about(all[1].1.0, free[1].1.0)
+    let hi = 0.0f64
+    for s in p.scene.shapes { if s is .Line { x1, x2, y1, y2, .. } { if y1 == y2 { hi = hi.max(x2) } } }
+    assert all[1].0.0 + all[1].1.0 <= hi + 0.5
+}
+
+test "the report has the mean and the strongest arrow of each color" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y","u":"u","v":"v","color":"c"},"layers":[{"geom":"arrow"}]}"#, "x,y,u,v,c\n0,0,1,0,a\n1,0,3,4,a\n2,0,-1,2,a\n0,1,0,0,b\n1,1,0,2,b\n")?
+    let all = p.report.layers[0].arrows
+    assert all.len() == 2 && all[0].color == "a" && all[0].rows == 3 && all[0].u == 1.0 && all[0].v == 2.0 && all[0].zero is .None
+    assert all[0].strongest.strength == 5.0 && about(all[0].strength, (6.0 + 5.0f64.sqrt()) / 3.0) && all[0].strongest.x.as_f64() == .Some(1.0)
+    assert all[1].color == "b" && all[1].zero == .Some(1) && all[1].strongest.v == 2.0
+}
+
+test "arrows need numbers in one unit" {
+    let words = "x,y,u,v\n0,0,1,a\n1,1,2,b\n"
+    try { let _ = arrows_of(words)?; assert false } catch { Problems { list } => assert list[0].code == "wrong_meaning" && list[0].at == "aes.v" }
+    try { let _ = arrows_of(FOUR, ",\"fields\":{\"u\":{\"unit\":\"m/s\"}}")?; assert false } catch { Problems { list } => assert list[0].code == "different_units" && list[0].suggest.contains("fields.v.unit") }
+    let p = arrows_of(FOUR, ",\"fields\":{\"u\":{\"unit\":\"m/s\"},\"v\":{\"unit\":\"m/s\"}}")?
+    assert says(p, "5 m/s")
+    try { let _ = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"arrow"}]}"#, FOUR)?; assert false } catch { Problems { list } => assert list.len() == 2 && list[0].at == "aes.u" && list[1].at == "aes.v" }
+}
+
+test "a row without one of the numbers is left out, and zero is a dot" {
+    let p = arrows_of("x,y,u,v\n0,0,1,1\n1,0,1,\n2,0,,1\n3,1,0,0\n")?
+    assert p.report.layers[0].arrows[0].rows == 2 && p.report.layers[0].arrows[0].zero == .Some(1)
+    assert p.report.warnings[0].code == "dropped_rows"
+    let dots = 0u64
+    for s in p.scene.shapes { if s is .Circle { .. } { dots += 1 } }
+    assert dots == 1 && drawn_arrows(p).len() == 2
+    // Without any length, there is nothing to compare with.
+    let still = arrows_of("x,y,u,v\n0,0,0,0\n1,1,0,0\n")?
+    assert drawn_arrows(still).is_empty() && still.report.notes[0].message.contains("only dots")
+}
+
+test "the reference arrow is a round number that is easy to compare" {
+    for (least, longest, found) in [(0.1f64, 13.9f64, 10.0f64), (0.1, 5.0, 5.0), (0.1, 4.9, 2.0), (7.0, 4.8, 10.0), (0.0001, 0.0031, 0.002), (1.5, 1.0, 2.0), (1.0e-300, 1.0e-299, 1.0e-299)] {
+        let x = round_strength(least, longest)
+        assert (x / found - 1.0).abs() < 1.0e-9
+    }
+}
+
+test "strength has no overflow, and titles are short" {
+    assert strength(3.0, -4.0) == 5.0 && (strength(3.0e200, 4.0e200) / 5.0e200 - 1.0).abs() < 1.0e-12 && strength(0.0, 0.0) == 0.0
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y","u":"wind_u","v":"wind_v"},"layers":[{"geom":"arrow"}]}"#, FOUR.replace("u,v", "wind_u,wind_v"))?
+    assert p.resolved.labels.arrow == .Some("Wind")
+}
+
+/// How far tips go past the ends of the axis lines and of the lines across, which span the panels.
+priv fn past_axes(p: Plot) -> f64 {
+    let (left, right, top, low) = (std.f64.INFINITY, 0.0f64, std.f64.INFINITY, 0.0f64)
+    for s in p.scene.shapes { if s is .Line { x1, x2, y1, y2, .. } { left = left.min(x1); right = right.max(x2); top = top.min(y1).min(y2); low = low.max(y1).max(y2) } }
+    let out: f64 = 0.0
+    let all = drawn_arrows(p)
+    // The last is the reference arrow.
+    for k in 0..all.len() - 1 {
+        let (x, y) = (all[k].0.0 + all[k].1.0, all[k].0.1 + all[k].1.1)
+        out = out.max(left - x).max(x - right).max(top - y).max(y - low)
+    }
+    out
+}
+
+priv const AWAY: str = "x,y,u,v\n0,0,-5,-5\n0,1,-5,5\n1,0,5,-5\n1,1,5,5\n"
+
+test "tips stay inside narrow and flat panels, and beside names" {
+    for more in [",\"aspect\":0.2", ",\"aspect\":5,\"size\":\"small\"", ",\"size\":[240,180]", ",\"size\":\"50mm\"", ",\"scales\":{\"x\":{\"domain\":[0,1]},\"y\":{\"domain\":[0,1]}}"] {
+        assert past_axes(arrows_of(AWAY, more)?) <= 0.5
+    }
+    // This theme has lines at the left and at the bottom, where other themes have none beside names.
+    for more in [",\"theme\":\"print\"", ",\"theme\":\"print\",\"scales\":{\"x\":{\"reverse\":true},\"y\":{\"reverse\":true}}"] {
+        let p = arrows_of("x,y,u,v\nb,d,-5,-5\nb,e,-5,5\nc,d,5,-5\nc,e,5,5\n", more)?
+        assert past_axes(p) <= 0.5 && drawn_arrows(p)[0].1.1 > 0.0
+    }
+}
+
+test "arrows fit the panels of a figure" {
+    let plot = "{\"aes\":{\"x\":\"x\",\"y\":\"y\",\"u\":\"u\",\"v\":\"v\"},\"layers\":[{\"geom\":\"arrow\"}]}"
+    let rows = "x,y,u,v\n"
+    for i in 0..64 { rows = "$rows${i % 8},${i / 8},${(i % 8).to_f64() - 3.5},${(i / 8).to_f64() - 3.5}\n" }
+    let alone = drawn_arrows(arrows_of(rows)?)
+    let four = drawn_arrows(figure_of([plot.clone() for _ in 0..4], "\"layout\":[\"ab\",\"cd\"],\"size\":\"small\",", [rows.clone()])?)
+    assert four[0].1.0.abs() < 0.6 * alone[0].1.0.abs()
+}
+
+test "a code for a missing value isn't calm weather" {
+    let p = arrows_of("x,y,u,v\n0,0,1,1\n1,0,2,1\n0,1,1,2\n1,1,-9999,-9999\n")?
+    assert p.report.warnings.len() == 1 && p.report.warnings[0].code == "short_arrows"
+    assert p.report.warnings[0].message.contains("3 of 4") && p.report.warnings[0].message.contains("`x` is 1 and `y` is 1")
+    assert arrows_of(FOUR)?.report.warnings.is_empty()
+}
+
+test "a format doesn't make the reference another number or hide its unit" {
+    let small = "x,y,u,v\n0,0,0.01,0\n1,1,0,0.02\n"
+    assert says(arrows_of(small, r#","fields":{"u":{"format":"{:.1f} m/s"},"v":{"format":"{:.1f} m/s"}}"#)?, "0.02 m/s")
+    assert says(arrows_of(FOUR, r#","fields":{"u":{"format":"{:.1f}","unit":"m/s"},"v":{"format":"{:.1f}","unit":"m/s"}}"#)?, "5.0 m/s")
+}
+
+test "shares and percent don't share a scale, and the advice about units works" {
+    try { let _ = arrows_of("x,y,u,v\n0,0,0.2,0\n1,1,0.1,10\n", r#","fields":{"u":"fraction","v":"percent"}"#)?; assert false } catch { Problems { list } => assert list[0].code == "different_units" }
+    try { let _ = arrows_of(FOUR, r#","fields":{"v":{"unit":"m/s"}}"#)?; assert false } catch { Problems { list } => assert list[0].suggest == "set `fields.u.unit` to `m/s`" }
+}
+
+test "the warning about too many arrows names their layer" {
+    let rows = "x,y,u,v,p,q\n"
+    for i in 0..3500 { rows = "$rows${i % 70},${i / 70},1,1,${if i < 5 { "1" } else { "" }},1\n" }
+    let p = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"arrow","aes":{"u":"p","v":"q"}},{"geom":"arrow","aes":{"u":"u","v":"v"}}]}"#, rows)?
+    let crowded = [w.at.clone() for w in p.report.warnings if w.code == "crowded_arrows"]
+    assert crowded == ["layers[1]"]
+}
+
+test "axes of many names get longer on the side that arrows point to" {
+    for (u, v) in [("5", "0"), ("-5", "0"), ("0", "5"), ("0", "-5")] {
+        let rows = "x,y,u,v\n"
+        for i in 0..20 { rows = "${rows}a$i,b$i,$u,$v\n" }
+        for more in ["", ",\"scales\":{\"x\":{\"reverse\":true},\"y\":{\"reverse\":true}}"] {
+            let p = arrows_of(rows, ",\"theme\":\"print\"$more")?
+            assert drawn_arrows(p).len() == 21 && past_axes(p) <= 0.5
+        }
+    }
+}

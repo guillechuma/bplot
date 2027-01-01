@@ -35,7 +35,7 @@ priv fn filled(spec: Spec, facts: Vec<Fact>) -> (Labels, Vec<Problem>) fails { P
     labels.title = with_facts(labels.title, "labels.title", facts, mut used, mut problems)
     labels.subtitle = with_facts(labels.subtitle, "labels.subtitle", facts, mut used, mut problems)
     labels.caption = with_facts(labels.caption, "labels.caption", facts, mut used, mut problems)
-    let others: Vec<(str, str)> = [("labels.x", labels.x.clone() ?? ""), ("labels.y", labels.y.clone() ?? ""), ("labels.color", labels.color.clone() ?? ""), ("labels.size", labels.size.clone() ?? ""), ("labels.shape", labels.shape.clone() ?? "")]
+    let others: Vec<(str, str)> = [("labels.x", labels.x.clone() ?? ""), ("labels.y", labels.y.clone() ?? ""), ("labels.color", labels.color.clone() ?? ""), ("labels.size", labels.size.clone() ?? ""), ("labels.arrow", labels.arrow.clone() ?? ""), ("labels.shape", labels.shape.clone() ?? "")]
     for i in 0..spec.layers.len() { others.push(("layers[$i].set.label", spec.layers[i].set.label.clone() ?? "")) }
     for name in spec.facts.keys() {
         for (at, text) in others {

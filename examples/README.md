@@ -202,6 +202,11 @@ These tell a story, with titles that take their numbers from the data.
 **ellipses** · [spec](ellipses.json)<br>How far each group spreads, and how sure its mean is: an ellipse for 95% of the points and a dashed one for the mean
 
 </td>
+<td width="33%" valign="top"><a href="winds.png"><img src="winds.png" alt="winds"></a><br>
+
+**winds** · [spec](winds.json)<br>An arrow for the direction and strength at each place, with a reference arrow for the length
+
+</td>
 </tr>
 </table>
 

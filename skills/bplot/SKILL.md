@@ -38,6 +38,7 @@ milliseconds to seconds. Set limits and reference marks in the display unit.
 - To show where points of two numbers are common, use `contour` with `"stat": "density"` after `point`. Each
   line holds a share of the points. Name the shares in the caption.
 - An `ellipse` is for 95% of the points, or with `"stat": "mean"` for the mean. Say in the caption which one it is.
+- For wind, currents or other directions, use `arrow` with `u` and `v`, the amounts toward larger x and y.
 - Use `paired_by` with a subject ID for repeated measurements. Check the returned
   differences, degrees of freedom and adjusted p-values. State the method in the caption.
 - A mean range accepts `confidence` and either `bootstrap` or `weight`. Use

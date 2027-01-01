@@ -184,6 +184,7 @@ priv const CHARTS: str = """
 | Dense clouds of points | `hexbin` with x, y and optional numeric color |
 | Where points of two numbers are common | `contour` with x, y and `"stat": "density"`, after `point`. Each line holds a share of the points. See the recipe `clusters` |
 | The spread of each group, or how sure its mean is, on two numbers | `ellipse` after `point`: for 95% of the points, or with `"stat": "mean"` for the mean. See the recipe `ellipses` |
+| Direction and strength at places, such as wind or currents | `arrow` with x, y, `u` and `v`. See the recipe `winds` |
 | Interpolated levels on a grid | `contour` with x, y and numeric color. Set `filled` for bands |
 | How two numbers relate | `point` |
 | The trend in points | `trend` after `point`. It is straight, or bends with `"stat": "smooth"`. Both default to a 95% band |
@@ -269,6 +270,11 @@ priv const STATS: str = """
   with 95% confidence or the one in `confidence`, and much smaller. Say in the caption which one it is. The report's `ellipses` says it in `of`.
   Each group needs 5 rows. Rows outside a `domain` count. A warning names groups that clearly aren't like one normal cloud: use a density of pairs for those.
   Fewer than about 50 rows often can't tell, so look at the points. In small skewed groups, the ellipse for the mean holds it less often than it says.
+- **Arrows** use `"geom":"arrow"` with x, y, `u` and `v`: how far each goes toward larger x and larger y, in the same unit.
+  They start at their place, and point the other way when an axis of numbers or dates is reversed. Axes make room for the tips, also past a `domain`. All share one length scale, and a reference arrow in the legend says how long a unit is:
+  set the unit in `fields` and its title in `labels.arrow`. The angle is that of `u` and `v`, not a slope on the axes. Zero is a dot.
+  From a speed and the direction that wind comes from, in degrees: `"query":"SELECT *, -speed * sin(radians(degrees_from)) AS u, -speed * cos(radians(degrees_from)) AS v FROM data"`.
+  Hundreds of arrows are readable, and thousands aren't: show the means of larger squares. The report's `arrows` has the mean `u` and `v`, the mean `strength` and the strongest arrow of each color and panel.
 - **Step lines** use `"geom":"step"` to hold each value until the next x.
 - **Paired tests** use `"paired_by":"subject_id"` on a bracket. Each subject must occur once per group. The paired t-test uses within-subject differences.
 - **Effects** follow pair order. Welch reports `mean_difference` (first minus second), Mann–Whitney reports `rank_biserial` from −1 to 1.
@@ -532,7 +538,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 52] = [
+pub const RECIPES: [Recipe; 53] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -776,6 +782,18 @@ pub const RECIPES: [Recipe; 52] = [
     "caption": "Ellipses for 95% of the penguins. Dashed: 95% confidence ellipses of the mean"
   },
   "legend": "top"
+}"## }
+    Recipe { name: "winds", about: "An arrow for the direction and strength at each place, with a reference arrow for the length", spec: r##"{
+  "data": "wind.csv",
+  "query": "SELECT *, sqrt(wind_u * wind_u + wind_v * wind_v) AS speed FROM data",
+  "aes": {"x": "longitude", "y": "latitude", "u": "wind_u", "v": "wind_v", "color": "speed"},
+  "layers": [{"geom": "arrow"}],
+  "fields": {
+    "wind_u": {"unit": "m/s"},
+    "wind_v": {"unit": "m/s"},
+    "speed": {"unit": "m/s"}
+  },
+  "labels": {"title": "Wind turns counterclockwise around a low over Ireland"}
 }"## }
     Recipe { name: "stems", about: "A stem plot: a line from zero to each value. With names instead of numbers, it is a lollipop chart", spec: r##"{
   "data": "echo.csv",
@@ -1172,7 +1190,7 @@ priv fn keys_text() -> str {
     }
     parts.push("## What goes with what\n\n| Geom | `aes` | `set` | `stat` | `position` |\n|---|---|---|---|---|")
     let rows: Vec<str> = []
-    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile), ("dash", .Dash), ("band", .Band), ("box", .Box), ("density", .Density), ("trend", .Trend), ("range", .Range), ("bracket", .Bracket), ("step", .Step), ("ecdf", .Ecdf), ("qq", .Qq), ("ridgeline", .Ridgeline), ("hexbin", .Hexbin), ("contour", .Contour), ("ellipse", .Ellipse)] {
+    for (name, geom) in [("point", bplot.Geom.Point), ("line", .Line), ("bar", .Bar), ("rule", .Rule), ("text", .Text), ("tile", .Tile), ("dash", .Dash), ("band", .Band), ("box", .Box), ("density", .Density), ("trend", .Trend), ("range", .Range), ("bracket", .Bracket), ("step", .Step), ("ecdf", .Ecdf), ("qq", .Qq), ("ridgeline", .Ridgeline), ("hexbin", .Hexbin), ("contour", .Contour), ("ellipse", .Ellipse), ("arrow", .Arrow)] {
         let stats: Vec<str> = [bplot.name_of(s) for s in geom.stats()]
         let positions: Vec<str> = [bplot.name_of(p) for p in geom.positions()]
         rows.push("| `$name` | ${bplot.listed(geom.channels())} | ${bplot.listed(geom.settings())} | ${bplot.listed(stats)} | ${bplot.listed(positions)} |")

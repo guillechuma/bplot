@@ -19,6 +19,8 @@ pub struct PlotArgs {
     @cli.Command(value_name: "COLUMN", help: "Column with the words for text") pub label: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column with the low end of a range") pub low: Option<str>
     @cli.Command(value_name: "COLUMN", help: "Column with the high end of a range") pub high: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Number column: how far an arrow goes toward larger x") pub u: Option<str>
+    @cli.Command(value_name: "COLUMN", help: "Number column: how far an arrow goes toward larger y") pub v: Option<str>
     @cli.Command(help: "What to draw. Points if left out") pub geom: Option<bplot.Geom>
     @cli.Command(help: "What to work out from the rows first") pub stat: Option<bplot.Stat>
     @cli.Command(help: "What to do with marks in the same place") pub position: Option<bplot.Position>
@@ -46,6 +48,7 @@ fn PlotArgs.flags(p: PlotArgs) -> Vec<Flag> {
     let all = [
         ("x", "aes.x", json_of(p.x)), ("y", "aes.y", json_of(p.y)), ("color", "aes.color", json_of(p.color)), ("size", "aes.size", json_of(p.size))
         ("shape", "aes.shape", json_of(p.shape)), ("label", "aes.label", json_of(p.label)), ("low", "aes.low", json_of(p.low)), ("high", "aes.high", json_of(p.high))
+        ("u", "aes.u", json_of(p.u)), ("v", "aes.v", json_of(p.v))
         ("geom", "layers[0].geom", json_of(p.geom)), ("stat", "layers[0].stat", json_of(p.stat)), ("position", "layers[0].position", json_of(p.position))
         ("bins", "layers[0].bins", json_of(p.bins)), ("bin-width", "layers[0].bin_width", json_of(p.bin_width)), ("facet", "facet.wrap", json_of(p.facet))
     ]

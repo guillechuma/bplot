@@ -159,6 +159,33 @@ pub struct Fit {
     @std.Json(omit_empty) pub r2: Option<f64> = .None
 }
 
+/// The arrows of one color and panel.
+@derive(Eq, Show, std.Json)
+pub struct ArrowGroup {
+    @std.Json(omit_empty) pub panel: str = ""
+    @std.Json(omit_empty) pub color: str = ""
+    pub rows: u64
+    /// How many have no length, and are drawn as dots.
+    @std.Json(omit_empty) pub zero: Option<u64> = .None
+    /// The mean of each column. Arrows in opposite directions cancel out.
+    pub u: f64
+    pub v: f64
+    /// The mean length, whatever the directions.
+    pub strength: f64
+    pub strongest: Strongest
+}
+
+/// The longest arrow of a group, and where it starts.
+@derive(Eq, Show, std.Json)
+pub struct Strongest {
+    pub x: std.json.Value
+    pub y: std.json.Value
+    pub u: f64
+    pub v: f64
+    /// The square root of `u` squared plus `v` squared.
+    pub strength: f64
+}
+
 /// What an ellipse is around.
 @derive(Copy, Eq, Show, std.Json)
 pub enum EllipseOf {
@@ -231,6 +258,7 @@ pub struct LayerReport {
     @std.Json(omit_empty) pub fits: Vec<Fit>
     @std.Json(omit_empty) pub regions: Vec<Region> = []
     @std.Json(omit_empty) pub ellipses: Vec<Ellipse> = []
+    @std.Json(omit_empty) pub arrows: Vec<ArrowGroup> = []
     @std.Json(omit_empty) pub ranges: Vec<MeanRange>
     @std.Json(omit_empty) pub comparisons: Vec<Comparison>
     /// Which values are listed, when it isn't simply the first ones.

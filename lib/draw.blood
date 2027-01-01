@@ -2,7 +2,7 @@
 namespace bplot
 
 priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bars_flat: bool, mut shapes: Vec<Shape>) -> Placed {
-    let out = Placed { xs: f.xs.clone(), ys: f.ys.clone(), hidden: [], squeezed: false, unsaid: [], cut: [], cut_titles: [], cut_names: [], faint: [], covering: [] }
+    let out = Placed { xs: f.xs.clone(), ys: f.ys.clone(), hidden: [], squeezed: false, unsaid: [], cut: [], cut_titles: [], cut_names: [], faint: [], covering: [], arrows: f.arrows.clone() }
     let boxes: Vec<Panel> = []
     // Where ranges are. Words avoid them if there is another place.
     let bars: Vec<Panel> = []
@@ -36,6 +36,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
             .Tile => if b.layers[i].special is .Some(.Contour) {
                 draw_contours(b, art.palette, art.marks[i], f, layer, mut shapes)
             } else { cut = draw_tiles(b.layers[i].special is .Some(.Hexbin), b, art.palette, art.marks[i], f, opacity, mut shapes) }
+            .Arrow => cut = draw_arrows(art.palette, f.arrows, art.marks[i], f, layer, constant, mut spots, mut shapes)
             .Dash => cut = draw_dashes(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Box => cut = draw_boxes(spec, art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Range => {
