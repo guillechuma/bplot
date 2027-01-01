@@ -1,0 +1,134 @@
+/// Reads a large Parquet file one group of rows at a time, for plots that need few of its rows. See [[Reducer]].
+namespace bplot
+
+/// Decoded groups with up to this many cells in all are kept for a plot that needs the file twice. Decoding them again would
+/// take longer than reading the whole file, and these take less memory than that.
+priv const MOST_HELD: u64 = 1 << 23
+
+/// A file with more cells than [[MOST_CELLS]] has at most this many rows for each of its bytes. Otherwise a small damaged
+/// file could keep bplot busy for hours.
+priv const MOST_PER_BYTE: u64 = 16
+
+/// The cells of a group, column by column, and the text that they are in.
+priv struct Decoded { rows: u64 = 0, text: Table = Table.new([]), cells: Vec<Vec<CellSpan>> = [] }
+
+/// It asks for the bytes of one column of one group after another, because it can't open files.
+pub struct ParquetGroups {
+    priv file: ParquetFile
+    /// The columns that are read.
+    priv places: Vec<u64>
+    /// The group that is read, and which of `places` is next.
+    priv group: u64 = 0
+    priv next: u64 = 0
+    /// The columns so far of the group that is read.
+    priv open: Decoded = Decoded {}
+    /// The groups before it, if they are kept.
+    priv holds: bool
+    priv held: Vec<Decoded> = []
+    priv to: Reducers
+}
+
+/// `tail` is the end of a file of `size` bytes, from its description on. Nothing when anything is wrong, so that the usual
+/// way says what. Without `holds`, no group is kept for a second time.
+pub fn ParquetGroups.new(tail: [u8], size: u64, move to: Reducers, holds: bool = true) -> Option<ParquetGroups> {
+    let file = try { parquet_file(tail)? } catch { Problem { .. } => return .None }
+    let table = try { typed_table([c.name.clone() for c in file.columns])? } catch { Problem { .. } => return .None }
+    let header: Vec<u8> = []
+    let spans: Vec<csv.FieldSpan> = []
+    for c in file.columns {
+        // The reducers cut these spaces off, as in a CSV file. In others they are part of the name.
+        if c.name.trim() != c.name { return .None }
+        let start = header.len()
+        header.push_bytes(c.name)
+        spans.push(csv.FieldSpan { start, end: header.len(), quoting: .Plain })
+    }
+    let places = table.choose(to.words())
+    if !file.is_likely(places.len(), size) || !to.take_header(header, spans) { return .None }
+    let keeps = holds && to.needs_two_passes() && file.rows() <= MOST_HELD / places.len()
+    .Some(ParquetGroups { file: move file, places: move places, holds: keeps, to: move to })
+}
+
+pub fn ParquetGroups.rows(p: ParquetGroups) -> u64 { p.file.rows() }
+
+/// Whether a file of `size` bytes can have as many rows as it says, and `columns` of each group fit in memory.
+fn ParquetFile.is_likely(f: ParquetFile, columns: u64, size: u64) -> bool {
+    let most = MOST_CELLS / columns
+    for g in f.groups { if g.rows > most { return false } }
+    f.rows() <= most || f.rows() / MOST_PER_BYTE <= size
+}
+
+priv fn ParquetFile.rows(f: ParquetFile) -> u64 {
+    let n: u64 = 0
+    for g in f.groups { n = n.saturating_add(g.rows) }
+    n
+}
+
+/// Where in the file the bytes start that [[ParquetGroups.take]] needs next, and how many they are.
+pub fn ParquetGroups.wants(p: ParquetGroups) -> Option<(u64, u64)> {
+    if p.group >= p.file.groups.len() { return .None }
+    let part = p.file.groups[p.group].parts[p.file.columns[p.places[p.next]].part]
+    .Some((part.start, part.size))
+}
+
+/// Takes the bytes that it asked for.
+pub fn ParquetGroups.take(mut p: ParquetGroups, bytes: [u8]) -> ReduceStep {
+    let c = p.file.columns[p.places[p.next]].clone()
+    let rows = p.file.groups[p.group].rows
+    let part = ParquetPart { start: 0, ..p.file.groups[p.group].parts[c.part] }
+    p.open.cells.push(try { p.open.text.read_column(bytes, part, c, rows)? } catch { Problem { .. } => return .GiveUp })
+    p.next += 1
+    if p.next < p.places.len() { return .More }
+    p.next = 0
+    p.open.rows = rows
+    let group = std.mem.replace(mut p.open, Decoded {})
+    let step = p.reduce(group)
+    if !p.holds {
+        // The next group needs about as much room.
+        group.cells.clear()
+        group.text.data.clear()
+        p.open = move group
+        return step
+    }
+    p.held.push(move group)
+    while step is .Again {
+        let held = std.mem.replace(mut p.held, [])
+        for g in held {
+            step = p.reduce(g)
+            if !(step is .More) { break }
+        }
+        p.held = move held
+    }
+    step
+}
+
+/// Gives the rows of a group to the reducers.
+priv fn ParquetGroups.reduce(mut p: ParquetGroups, g: Decoded) -> ReduceStep {
+    // Nothing looks at the columns that aren't read.
+    let spans: Vec<csv.FieldSpan> = [csv.FieldSpan { start: 0, end: 0, quoting: .Plain } for _ in p.file.columns]
+    let row: u64 = 0
+    while row < g.rows {
+        for i in 0..p.places.len() {
+            let cell = g.cells[i][row]
+            spans[p.places[i]] = csv.FieldSpan { start: cell.start(), end: cell.start() + cell.size(), quoting: .Plain }
+        }
+        let looked = p.to.looks
+        if !p.to.take_row(g.text.data, spans) { return .GiveUp }
+        row += 1
+        if looked && !p.to.looks {
+            // Now the rows before count too.
+            row = 0
+            if p.group > 0 { p.group = 0; return .Again }
+        }
+    }
+    p.group += 1
+    if p.group < p.file.groups.len() { return .More }
+    p.group = 0
+    p.to.finish()
+}
+
+/// The rows that are left for each plot, with the notes that the whole file would have.
+pub fn ParquetGroups.tables(p: ParquetGroups) -> Vec<Table> {
+    let out = p.to.tables()
+    for t in mut out { t.finish_typed([c.kind for c in p.file.columns], [c.name.clone() for c in p.file.columns if c.zoned], p.file.left_out) }
+    out
+}

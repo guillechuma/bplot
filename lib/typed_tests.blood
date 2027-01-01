@@ -3,6 +3,13 @@ namespace bplot
 /// The lowest `size` bytes of a number, the lowest first.
 priv fn low_first(n: i64, size: u64) -> Vec<u8> { [(n >> (i * 8).to_i64() & 255).to_u8() for i in 0..size] }
 
+/// What a value of fixed size is written as.
+priv fn fixed_text(v: [u8], kind: Kind) -> str {
+    let out: Vec<u8> = []
+    push_fixed(mut out, v, kind)
+    std.text.from_utf8_lossy(out)
+}
+
 test "typed values are written as a CSV file would have them" {
     assert fixed_text(low_first(-5, 1), .Whole) == "-5" && fixed_text(low_first(-5, 1), .Natural) == "251"
     assert fixed_text(low_first(19783, 4), .Day) == "2024-03-01" && fixed_text(low_first(-1, 4), .Day) == "1969-12-31"

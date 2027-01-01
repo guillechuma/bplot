@@ -230,7 +230,7 @@ pub struct Reducers {
     priv header_read: bool
     priv columns: u64
     /// Whether one still looks for the column that its sum is of. The others wait, because the first row mostly tells.
-    priv looks: bool
+    looks: bool
 }
 
 pub fn Reducers.new(move each: Vec<Reducer>) -> Reducers {
@@ -255,11 +255,17 @@ pub fn Reducers.push(mut g: Reducers, piece: [u8]) -> ReduceStep {
             .Broken => return .GiveUp
         }
         let looked = g.looks
-        if !g.take(mut spans) { return .GiveUp }
+        if !g.take_line(mut spans) { return .GiveUp }
         if looked && !g.looks { return g.start_again() }
     }
     if piece.len() > 0 { return .More }
-    if g.columns == 0 || g.looks { return .GiveUp }
+    let step = if g.columns == 0 { ReduceStep.GiveUp } else { g.finish() }
+    if step is .Again { g.start_again() } else { step }
+}
+
+/// What comes after the last row of the file.
+fn Reducers.finish(mut g: Reducers) -> ReduceStep {
+    if g.looks { return .GiveUp }
     let again = false
     for i in 0..g.each.len() {
         if g.done[i] { continue }
@@ -269,7 +275,7 @@ pub fn Reducers.push(mut g: Reducers, piece: [u8]) -> ReduceStep {
             _ => return .GiveUp
         }
     }
-    if again { g.start_again() } else { .Done }
+    if again { .Again } else { .Done }
 }
 
 priv fn Reducers.start_again(mut g: Reducers) -> ReduceStep {
@@ -278,18 +284,26 @@ priv fn Reducers.start_again(mut g: Reducers) -> ReduceStep {
     .Again
 }
 
-/// Takes the header or a row. False when the file has to be read whole, also for its mistakes, which the usual way
+/// Takes a line of a CSV file. False when the file has to be read whole, also for its mistakes, which the usual way
 /// reports.
-priv fn Reducers.take(mut g: Reducers, mut spans: Vec<csv.FieldSpan>) -> bool {
+priv fn Reducers.take_line(mut g: Reducers, mut spans: Vec<csv.FieldSpan>) -> bool {
     let data = g.file.bytes()
     if !g.header_read {
         g.header_read = true
-        if g.columns > 0 { return true }
-        g.columns = spans.len()
-        return for i in 0..g.each.len() { if !g.each[i].take_header(data, spans) { break false } } else { true }
+        return g.columns > 0 || g.take_header(data, spans)
     }
     if is_blank(mut spans, g.columns) { return true }
-    if spans.len() != g.columns { return false }
+    spans.len() == g.columns && g.take_row(data, spans)
+}
+
+/// Takes the names of the columns. False when the file has to be read whole.
+fn Reducers.take_header(mut g: Reducers, data: [u8], spans: [csv.FieldSpan]) -> bool {
+    g.columns = spans.len()
+    for i in 0..g.each.len() { if !g.each[i].take_header(data, spans) { break false } } else { true }
+}
+
+/// Takes a row with as many cells as the header. False when the file has to be read whole.
+fn Reducers.take_row(mut g: Reducers, data: [u8], spans: [csv.FieldSpan]) -> bool {
     if !g.looks { return for i in 0..g.each.len() { if !g.done[i] && !g.each[i].take(data, spans) { break false } } else { true } }
     g.looks = false
     for i in 0..g.each.len() {
@@ -297,6 +311,16 @@ priv fn Reducers.take(mut g: Reducers, mut spans: Vec<csv.FieldSpan>) -> bool {
         if g.each[i].looks() { g.looks = true }
     }
     true
+}
+
+/// Whether a histogram or a trend will ask for the file again. Tiles only sometimes do.
+fn Reducers.needs_two_passes(g: Reducers) -> bool { for r in g.each { if r.stat is .Bin | .Linear { break true } } else { false } }
+
+/// The [[Spec.words]] of all plots.
+fn Reducers.words(g: Reducers) -> Option<Vec<str>> {
+    let out: Vec<str> = []
+    for r in g.each { out.append_move(r.spec.words()?) }
+    .Some(out)
 }
 
 /// The rows that are left for each plot. See [[Reducer.table]].

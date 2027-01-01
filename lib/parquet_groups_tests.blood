@@ -1,0 +1,14 @@
+/// `cli/typed_tests.blood` has the tests that need files.
+namespace bplot
+
+/// A file with `count` groups of `rows`.
+priv fn of(rows: u64, count: u64) -> ParquetFile { ParquetFile { columns: [], left_out: [], groups: [ParquetGroup { rows, parts: [] } for _ in 0..count] } }
+
+test "a small Parquet file can't say that it has billions of rows" {
+    assert of(1 << 20, 10).is_likely(3, 60_000_000)
+    // One group that doesn't fit in memory.
+    assert of(1 << 28, 1).is_likely(2, 1000) && !of(1 << 28, 1).is_likely(3, 1 << 30)
+    // Many that would take hours.
+    assert !of(1 << 24, 4000).is_likely(1, 150_000) && of(1 << 24, 400).is_likely(1, 1 << 30)
+    assert !of(std.u64.MAX / 2, 4).is_likely(1, 1000)
+}

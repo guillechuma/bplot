@@ -55,7 +55,7 @@ priv fn read_head(mut r: Thrift, data: [u8]) -> PageHead fails { Problem } {
 }
 
 /// Reads one column of a group of rows, page by page.
-priv fn Table.read_column(mut t: Table, file: [u8], part: ParquetPart, c: ParquetColumn, rows: u64) -> Vec<CellSpan> fails { Problem } {
+fn Table.read_column(mut t: Table, file: [u8], part: ParquetPart, c: ParquetColumn, rows: u64) -> Vec<CellSpan> fails { Problem } {
     if part.values != rows || part.start > file.len() || part.size > file.len() - part.start { fail damaged() }
     let data = file[part.start..part.start + part.size]
     let r = Thrift { at: 0 }
@@ -67,6 +67,7 @@ priv fn Table.read_column(mut t: Table, file: [u8], part: ParquetPart, c: Parque
         if head.packed > data.len() - r.at || head.unpacked > MOST_BYTES { fail damaged() }
         let body = data[r.at..r.at + head.packed]
         r.at += head.packed
+        let before = t.data.len()
         match head.kind {
             0 => {
                 let page = unpack(body, part.codec, head.unpacked)?
@@ -96,6 +97,12 @@ priv fn Table.read_column(mut t: Table, file: [u8], part: ParquetPart, c: Parque
             }
             // Pages that only help to find others.
             _ => {}
+        }
+        // Growing a long text copies it, so a page of values tells how much the ones after it will need. A list of the
+        // different values doesn't.
+        if head.kind != 2 && head.packed > 0 {
+            let left = data.len() - r.at
+            t.data.reserve(std.num.min((t.data.len() - before).saturating_mul(left) / head.packed, 64 * left))
         }
     }
     out
@@ -150,7 +157,13 @@ priv fn Table.add_page(mut t: Table, page: [u8], encoding: u64, c: ParquetColumn
                 // The first bytes of all values, then the second ones, and so on.
                 if c.wide == 0 || count > page.len() || page.len() != count * c.wide { fail damaged() }
                 let cells: Vec<CellSpan> = []
-                for i in 0..count { cells.push(t.value([page[b * count + i] for b in 0..c.wide], c)?) }
+                cells.reserve(count)
+                let one: Vec<u8> = []
+                for i in 0..count {
+                    one.clear()
+                    for b in 0..c.wide { one.push(page[b * count + i]) }
+                    cells.push(t.value(one, c)?)
+                }
                 move cells
             }
             _ => fail unsupported("an encoding that bplot doesn't know")
@@ -219,9 +232,11 @@ priv fn Table.value(mut t: Table, v: [u8], c: ParquetColumn) -> CellSpan fails {
         let day = little(v, 8, 4)?.to_i64() - 2_440_588
         let part = little(v, 0, 8)?
         if part >= 86_400_000_000_000 { fail damaged() }
-        return t.keep(std.bytes.of_str(moment_text(day * 86_400 + (part / 1_000_000_000).to_i64(), (part % 1_000_000_000).to_i64(), 1_000_000_000)))?
+        let text: Vec<u8> = []
+        push_moment(mut text, day * 86_400 + (part / 1_000_000_000).to_i64(), (part % 1_000_000_000).to_i64(), 1_000_000_000)
+        return t.keep(text)?
     }
-    t.keep(std.bytes.of_str(fixed_text(v, c.kind)))?
+    t.keep_fixed(v, c.kind)?
 }
 
 /// The number in `size` bytes from `at` on, the lowest first.

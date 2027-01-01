@@ -21,10 +21,9 @@ A figure that takes too long moves to the next version.
 - [x] **2. Streaming.** Histograms, counted bars, sums, means, straight trends, and tiles and hexbins that count or average, from
   CSV and TSV work. Small multiples of all of them work too, and so do log axes, `domain`,
   dates in histograms, trends and tiles, `fields`, and figures.
-- [ ] **3. Less memory for the rest.** Medians, boxes, densities, points and lines need every value. Keep only the
-  columns that a plot uses, as numbers, instead of the file and the place of every cell. Done for CSV files,
-  also with gzip, and for Parquet and Arrow. Left: Parquet by row group. Counting 10 million rows takes 343 MiB from Parquet, and
-  18 MiB from CSV.
+- [x] **3. Less memory for the rest.** Medians, boxes, densities, points and lines need every value. Keep only the
+  columns that a plot uses, as numbers, instead of the file and the place of every cell. CSV files, also with
+  gzip, Parquet and Arrow. What step 2 made for CSV also works with Parquet, one group of rows at a time.
 - [ ] **4. Scientific notation** in `format`, such as `{.2e}`. Recipes for stem plots, x and y errors, volcano plots and
   Bland–Altman plots, which mostly need no new feature.
 - [ ] **5. Density of paired points,** as `contour` with `"stat": "density"`. It says whether a level is a density or

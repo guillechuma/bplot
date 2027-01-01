@@ -107,4 +107,20 @@ feather.write_feather(odd, OUT / "odd.arrow", compression="uncompressed")
 parquet.write_table(odd.select(["id"]), OUT / "brotli.parquet", compression="brotli")
 # Only its last column can't be read.
 parquet.write_table(odd.select(["id", "last", "when"]), OUT / "partly.parquet", compression={"id": "none", "last": "none", "when": "brotli"})
+# Several groups of rows. The first has no numbers, and the last a time that isn't midnight.
+many = range(2000)
+groups = pa.table({
+    "name": [None if i % 11 == 0 else ["Málaga", "north", "a,b", " c "][i * i % 7 % 4] for i in many],
+    "tags": [[i] for i in many],
+    "v": pa.array([None if i < 300 or i % 13 == 0 else i * 7919 % 1000 / 4 for i in many], type=pa.float64()),
+    "n": [i * i % 37 for i in many],
+    "midnight": pa.array([dt.datetime(2024, 1, 1 + i * i % 5) for i in many], type=pa.timestamp("ns")),
+    "late": pa.array([dt.datetime(2024, 1, 1 + i % 4, 12 if i == 1999 else 0) for i in many], type=pa.timestamp("us", tz="UTC")),
+    "slash": [f"{1 + i % 28}/12/2024" for i in many],
+})
+parquet.write_table(groups, OUT / "groups.parquet", row_group_size=300, data_page_size=512)
+parquet.write_table(pa.table({" v ": [1, 2, 3], "k": ["a", "b", "a"]}), OUT / "spaces.parquet")
+# Enough rows that bplot reads its groups one at a time.
+large = pa.table({"k": pa.array(["a", "b", "c"]).take(pa.array([i % 3 for i in range(600_000)])), "v": pa.array([i % 5 for i in range(600_000)], type=pa.int8())})
+parquet.write_table(large, OUT / "large.parquet", compression="zstd", row_group_size=250_000)
 duckdb.sql(f"COPY (SELECT range AS id, ('00000000-0000-4000-8000-00000000000' || range)::UUID AS u FROM range(3)) TO '{OUT}/uuid.parquet'")

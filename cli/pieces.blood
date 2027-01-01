@@ -6,6 +6,9 @@ priv const LEAST_TO_REDUCE: u64 = 8 << 20
 
 priv const PIECE: u64 = 1 << 20
 
+/// Parquet files with fewer rows are read whole. A histogram of fewer mostly needs all of them to choose its bins.
+priv const LEAST_IN_GROUPS: u64 = 1 << 19
+
 /// How much of a gzip file is unpacked at a time. It can hold up to a thousand times as much, but rarely more than ten.
 priv const PACKED_PIECE: u64 = 1 << 17
 
@@ -16,23 +19,20 @@ priv const MOST_KEPT: u64 = 1 << 31
 /// How long a task waits for the thread that takes its pieces, in nanoseconds.
 priv const LONGEST_WAIT: u64 = 1_000_000_000
 
-/// The rows that decide each plot of a large CSV file, which is read in pieces. Nothing when a plot needs every
+/// The rows that decide each plot of a large CSV or Parquet file, which is read in pieces. Nothing when a plot needs every
 /// row, or when anything is wrong, so that the usual way says what.
 fn reduced(move each: Vec<bplot.Reducer>, path: str, base: str) -> Option<Vec<bplot.Table>> needs { std.sys.Fs, std.tasks.Tasks } {
     let r = bplot.Reducers.new(move each)
+    if in_groups(path, base, r.clone()) is .Some(tables) { return .Some(tables) }
     if in_pieces(path, base, { piece => r.push(piece) }) { .Some(r.tables()) } else { .None }
 }
 
 /// The columns of a large CSV file that are among `words`. Nothing when it has to be read whole.
 priv fn kept(words: Vec<str>, path: str, base: str) -> Option<bplot.Table> needs { std.sys.Fs, std.tasks.Tasks } {
-    if path == "-" { return .None }
     let (size, packed) = try {
-        // Opening a pipe could lose what is in it.
-        let found = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(beside(path, base)))?
-        if !(found.kind is .File) { return .None }
-        let file = std.sys.Fs.open(beside(path, base), .Read)?
+        let file = open_file(path, base)? ?? return .None
         defer std.sys.Fs.close(move file) ?? ()
-        (found.len, is_packed(file)?)
+        (std.sys.Fs.stat_fd(file)?.len, is_packed(file)?)
     } catch { std.sys.IoError { .. } => return .None }
     let k = bplot.Keeper.new(words.clone(), size)
     if in_pieces(path, base, { piece => let step = k.push(piece); if packed && k.held() > MOST_KEPT { .GiveUp } else { step } }) { .Some(k.table()) } else { .None }
@@ -41,11 +41,8 @@ priv fn kept(words: Vec<str>, path: str, base: str) -> Option<bplot.Table> needs
 /// Gives a large file to `push` in pieces, unpacked if it is compressed with gzip. False when it has to be read whole, or
 /// changed meanwhile.
 priv fn in_pieces(path: str, base: str, push: |[u8]| -> bplot.ReduceStep) -> bool needs { std.sys.Fs, std.tasks.Tasks } {
-    if path == "-" { return false }
     try {
-        // A pipe loses what is in it when it is opened and closed, so this has to be known before.
-        if !(std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(beside(path, base)))?.kind is .File) { return false }
-        let file = std.sys.Fs.open(beside(path, base), .Read)?
+        let file = open_file(path, base)? ?? return false
         defer std.sys.Fs.close(move file) ?? ()
         let before = std.sys.Fs.stat_fd(file)?
         if unpacked_size(file, before.len)? < LEAST_TO_REDUCE { return false }
@@ -53,16 +50,57 @@ priv fn in_pieces(path: str, base: str, push: |[u8]| -> bplot.ReduceStep) -> boo
         while true {
             match if packed { unpacked_pass(file, push) } else { plain_pass(file, push)? } {
                 .More | .Again => {}
-                .Done => {
-                    let after = std.sys.Fs.stat_fd(file)?
-                    return after.len == before.len && after.modified == before.modified
-                }
+                .Done => return is_same(before, std.sys.Fs.stat_fd(file)?)
                 .GiveUp => return false
             }
         }
         false
     } catch { std.sys.IoError { .. } => false }
 }
+
+/// Opens a file, but nothing else. A pipe loses what is in it when it is opened and closed, so this has to be known before.
+priv fn open_file(path: str, base: str) -> Option<std.os.Fd> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if path == "-" || !(std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(beside(path, base)))?.kind is .File) { return .None }
+    .Some(std.sys.Fs.open(beside(path, base), .Read)?)
+}
+
+/// The rows of a large Parquet file that decide each plot, from one group of rows after another.
+priv fn in_groups(path: str, base: str, move r: bplot.Reducers, least: u64 = LEAST_IN_GROUPS, holds: bool = true) -> Option<Vec<bplot.Table>> needs { std.sys.Fs } {
+    try {
+        let file = open_file(path, base)? ?? return .None
+        defer std.sys.Fs.close(move file) ?? ()
+        let before = std.sys.Fs.stat_fd(file)?
+        if before.len < 12 { return .None }
+        let bytes = std.bytes.Bytes.with_capacity(PIECE)
+        if !read_part(file, 0, 4, mut bytes)? || !bytes.view_of().eq(b"PAR1") { return .None }
+        // The last eight bytes say how long the description before them is.
+        if !read_part(file, before.len - 8, 8, mut bytes)? || !bytes.view_of()[4..8].eq(b"PAR1") { return .None }
+        let tail = std.bytes.load_u32_le(bytes.view_of(), 0).to_u64() + 12
+        if tail > before.len || !read_part(file, before.len - tail, tail, mut bytes)? { return .None }
+        let groups = bplot.ParquetGroups.new(bytes.view_of(), before.len, move r, holds)?
+        if groups.rows() < least { return .None }
+        while groups.wants() is .Some((start, size)) {
+            if size > before.len || !read_part(file, start, size, mut bytes)? { return .None }
+            match groups.take(bytes.view_of()) {
+                .More | .Again => {}
+                .Done => return if is_same(before, std.sys.Fs.stat_fd(file)?) { .Some(groups.tables()) } else { .None }
+                .GiveUp => return .None
+            }
+        }
+        .None
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+/// Reads `size` bytes from `start` on. False if the file ends before.
+priv fn read_part(file: std.os.Fd, start: u64, size: u64, mut into: std.bytes.Bytes) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    into.clear()
+    into.reserve(size)
+    while into.len() < size { if std.sys.Fs.read_at(file, start + into.len(), size - into.len(), mut into)? == 0 { return false } }
+    true
+}
+
+/// Whether nobody wrote to a file between these two looks at it.
+priv fn is_same(before: std.sys.Stat, after: std.sys.Stat) -> bool { after.len == before.len && after.modified == before.modified }
 
 /// About how many bytes a file has once it is unpacked. The last four bytes of a gzip file tell, but only for its last
 /// part, and that of bgzip is always empty. Tables mostly shrink to a third or less.

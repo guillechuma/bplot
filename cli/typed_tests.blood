@@ -66,6 +66,91 @@ test "a plot reads only its own columns of Parquet and Arrow files" {
     }
 }
 
+/// Everything that a plot shows and says, or its mistakes.
+priv fn all_shown(spec: bplot.Spec, move table: bplot.Table) -> str fails { bplot.Problems } {
+    let p = try { bplot.draw(spec, move table, [], .None, true)? } catch { bplot.Problems { list } => return std.json.encode(list) }
+    "${std.json.encode(p.report)}${std.json.encode(p.resolved)}${std.text.from_utf8_lossy(picture_of(p.scene, "a.html", .None)?)}"
+}
+
+test "a plot from groups of rows of a Parquet file is the plot from all of them" {
+    provide { std.sys.Host } {
+        let whole = load_table("groups.parquet", "cli/typed/")?
+        for (aes, layer, reduces) in [
+            (r#""x":"name""#, r#""geom":"bar""#, true)
+            (r#""x":"name","color":"n""#, r#""geom":"bar""#, true)
+            // The first number is in the second group, and the rows before it count too.
+            (r#""x":"name","y":"v""#, r#""geom":"bar","stat":"mean""#, true)
+            (r#""x":"v","y":"name""#, r#""geom":"bar","stat":"sum""#, true)
+            // The first row has no name, so the second tells which column has the numbers.
+            (r#""x":"name","y":"n""#, r#""geom":"bar","stat":"mean""#, true)
+            (r#""x":"midnight","y":"v""#, r#""geom":"line","stat":"mean""#, true)
+            // Dates have no hour in a text, but only if none has one.
+            (r#""x":"midnight""#, r#""geom":"bar""#, true)
+            (r#""x":"late""#, r#""geom":"bar""#, true)
+            (r#""x":"v","color":"name""#, r#""geom":"histogram","bins":12"#, true)
+            (r#""x":"late","y":"n""#, r#""geom":"trend","stat":"linear""#, true)
+            (r#""x":"n","y":"name""#, r#""geom":"tile""#, true)
+            (r#""x":"slash""#, r#""geom":"bar""#, false)
+            (r#""x":"v""#, r#""geom":"histogram""#, false)
+            (r#""x":"none""#, r#""geom":"bar""#, false)
+        ] {
+            for more in ["", r#","fields":{"midnight":{"type":"category"},"late":{"type":"category"}}"#] {
+                let spec = bplot.Spec.parse("{\"data\":\"groups.parquet\",\"aes\":{$aes},\"layers\":[{$layer}]$more}")?
+                let each = bplot.Reducer.new(spec) ?? fail bplot.Problems { list: [] }
+                for holds in [true, false] {
+                    let few = in_groups("groups.parquet", "cli/typed/", bplot.Reducers.new([each.clone()]), 1, holds)
+                    if more == "" { assert few.is_some() == reduces }
+                    if few is .Some(tables) {
+                        assert tables[0].rows < 700 && tables[0].notes.len() == 2
+                        assert all_shown(spec, tables[0].clone())? == all_shown(spec, whole.clone())?
+                    }
+                }
+            }
+        }
+    }
+}
+
+test "only large Parquet files are read by groups of rows" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        for (file, column, expected) in [("large.parquet", "k", true), ("groups.parquet", "name", false), ("none.parquet", "k", false), ("cells.json", "k", false)] {
+            let spec = bplot.Spec.parse("{\"data\":\"$file\",\"aes\":{\"x\":\"$column\"},\"layers\":[{\"geom\":\"bar\"}]}")?
+            let each = bplot.Reducer.new(spec) ?? fail bplot.Problems { list: [] }
+            let few = reduced([each], file, "cli/typed/")
+            assert few.is_some() == expected
+            if few is .Some(tables) { assert tables[0].rows == 3 }
+        }
+        // Each plot of a figure gets its own columns.
+        let figure = bplot.Spec.parse(r#"{"data":"large.parquet","plots":[{"aes":{"x":"k"},"layers":[{"geom":"bar"}]},{"aes":{"x":"v"},"layers":[{"geom":"histogram","bins":5}]}]}"#)?
+        let rows = [if part is .Some(t) { t.rows } else { 0 } for part in reduced_parts(figure, "cli/typed/")]
+        // The histogram has five bins, and a row each for its lowest and highest number.
+        assert rows.len() == 2 && rows[0] == 3 && rows[1] == 7
+        // `v` isn't the column ` v `.
+        for column in ["v", "k"] {
+            let own = bplot.Spec.parse("{\"data\":\"d\",\"aes\":{\"x\":\"$column\"},\"layers\":[{\"geom\":\"bar\"}]}")?
+            assert in_groups("spaces.parquet", "cli/typed/", bplot.Reducers.new([bplot.Reducer.new(own) ?? fail bplot.Problems { list: [] }]), 1) is .None
+        }
+        // A file that ends too early, or whose description is wrong, is left to the usual way.
+        let whole = typed_bytes("groups.parquet")?
+        let spec = bplot.Spec.parse(r#"{"data":"d","aes":{"x":"name"},"layers":[{"geom":"bar"}]}"#)?
+        provide { std.sys.MemFs } {
+            let size = whole.len()
+            let parts: Vec<(u64, u64, bool)> = [(0, size, true), (0, size - 1, false), (size - 8, size, false), (size - 12, size, false), (0, 4, false), (0, 0, false)]
+            for (from, to, ok) in parts {
+                std.sys.Fs.write("d", whole[from..to].to_vec())?
+                assert in_groups("d", "", bplot.Reducers.new([bplot.Reducer.new(spec) ?? fail bplot.Problems { list: [] }]), 1).is_some() == ok
+            }
+            let start = whole.clone()
+            start[0] = 0
+            let short = whole[0..4].to_vec()
+            short.push_bytes(whole[size - 100..size])
+            for other in [start, short] {
+                std.sys.Fs.write("d", other.clone())?
+                assert in_groups("d", "", bplot.Reducers.new([bplot.Reducer.new(spec) ?? fail bplot.Problems { list: [] }]), 1) is .None
+            }
+        }
+    }
+}
+
 test "columns that don't fit in a table are left out, and times in another zone are in UTC" {
     provide { std.sys.Host } {
         for file in ["odd.parquet", "odd.arrow"] {

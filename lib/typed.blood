@@ -119,49 +119,77 @@ priv fn natural_in(v: [u8]) -> u64 {
     n
 }
 
-/// The text of a value of fixed size, with its lowest byte first. Numbers that aren't one are missing.
-fn fixed_text(v: [u8], kind: Kind) -> str {
+/// Adds the text of a value of fixed size, with its lowest byte first. Numbers that aren't one are missing.
+fn push_fixed(mut out: Vec<u8>, v: [u8], kind: Kind) {
     match kind {
-        .Whole => "${whole_in(v)}"
-        .Natural => "${natural_in(v)}"
+        .Whole => out.push_bytes("${whole_in(v)}")
+        .Natural => out.push_bytes("${natural_in(v)}")
         .Float => {
             if v.len() == 4 {
                 let x = std.f32.from_bits(natural_in(v).to_u32())
-                if x.is_nan() { "" } else { "$x" }
+                if !x.is_nan() { out.push_bytes("$x") }
             } else {
                 let x = std.f64.from_bits(natural_in(v))
-                if x.is_nan() { "" } else { "$x" }
+                if !x.is_nan() { out.push_bytes("$x") }
             }
         }
-        .Bool => if natural_in(v) == 0 { "false" } else { "true" }
-        .Day => day_text(whole_in(v))
+        .Bool => out.push_bytes(if natural_in(v) == 0 { "false" } else { "true" })
+        .Day => push_day(mut out, whole_in(v))
         .Moment { parts } => {
             let n = whole_in(v)
             // DuckDB's largest times, which stand for no end.
-            if n == std.i64.MAX { return "infinity" }
-            if n == 0 - std.i64.MAX { return "-infinity" }
-            moment_text(n.div_floor(parts), n.rem_floor(parts), parts)
+            if n == std.i64.MAX { out.push_bytes(b"infinity"); return }
+            if n == 0 - std.i64.MAX { out.push_bytes(b"-infinity"); return }
+            push_moment(mut out, n.div_floor(parts), n.rem_floor(parts), parts)
         }
-        .Clock { parts } => clock_text(whole_in(v), parts)
+        .Clock { parts } => out.push_bytes(clock_text(whole_in(v), parts))
         .Decimal { scale } => {
             let high_first: Vec<u8> = [v[v.len() - 1 - i] for i in 0..v.len()]
-            decimal_text(high_first, scale)
+            out.push_bytes(decimal_text(high_first, scale))
         }
-        .Uuid | .Words | .Other => ""
+        .Uuid | .Words | .Other => {}
     }
 }
 
-/// A day counted from 1970. Days outside the years 0 to 9999 stay numbers, which no plot takes for a date.
-priv fn day_text(n: i64) -> str {
-    if n == 2_147_483_647 { return "infinity" }
-    if n == -2_147_483_647 { return "-infinity" }
-    if n < FIRST_DAY.to_i64() || n > LAST_DAY.to_i64() { "$n" } else { std.time.format_date(std.time.civil_from_days(n)) }
+/// Keeps a value of fixed size.
+fn Table.keep_fixed(mut t: Table, v: [u8], kind: Kind) -> CellSpan fails { Problem } {
+    let start = t.data.len()
+    push_fixed(mut t.data, v, kind)
+    if t.data.len() > MOST_BYTES { fail too_large() }
+    packed_span(csv.FieldSpan { start, end: t.data.len(), quoting: .Plain })
 }
 
-/// `2024-03-01 14:30:00.25`, as SQLite writes times.
-fn moment_text(seconds: i64, rest: i64, parts: i64) -> str {
+/// A day counted from 1970. Days outside the years 0 to 9999 stay numbers, which no plot takes for a date.
+priv fn push_day(mut out: Vec<u8>, n: i64) {
+    if n == 2_147_483_647 { out.push_bytes(b"infinity"); return }
+    if n == -2_147_483_647 { out.push_bytes(b"-infinity"); return }
+    if n < FIRST_DAY.to_i64() || n > LAST_DAY.to_i64() { out.push_bytes("$n"); return }
+    let d = std.time.civil_from_days(n)
+    let year = d.year.to_u64()
+    push_two(mut out, year / 100)
+    push_two(mut out, year % 100)
+    out.push('-')
+    push_two(mut out, d.month.to_u64())
+    out.push('-')
+    push_two(mut out, d.day.to_u64())
+}
+
+priv fn push_two(mut out: Vec<u8>, n: u64) {
+    out.push('0' + (n / 10).to_u8())
+    out.push('0' + (n % 10).to_u8())
+}
+
+/// `2024-03-01 14:30:00.25`, as SQLite writes times. A file can have many millions, so this makes no texts on the way.
+fn push_moment(mut out: Vec<u8>, seconds: i64, rest: i64, parts: i64) {
     let (day, s) = (seconds.div_floor(DAY_PARTS), seconds.rem_floor(DAY_PARTS).to_u64())
-    "${day_text(day)} ${two(s / 3600)}:${two(s / 60 % 60)}:${two(s % 60)}${after_point(rest.to_u64(), parts.to_u64())}"
+    push_day(mut out, day)
+    out.push(' ')
+    push_two(mut out, s / 3600)
+    out.push(':')
+    push_two(mut out, s / 60 % 60)
+    out.push(':')
+    push_two(mut out, s % 60)
+    if rest != 0 { out.push_bytes(after_point(rest.to_u64(), parts.to_u64())) }
 }
 
 /// `1:06:28.5`. The smallest part that times are read with is a microsecond.
@@ -194,8 +222,14 @@ fn decimal_text(value: [u8], scale: i64) -> str {
             left[i] = 0
         }
     }
-    // Dividing by ten again and again gives the digits, the last one first.
+    // Dividing by ten again and again gives the digits, the last one first. Most numbers fit in 64 bits, which is faster.
     let digits: Vec<u8> = []
+    if left.len() <= 8 {
+        let n: u64 = 0
+        for b in left { n = n << 8 | b.to_u64() }
+        while n > 0 { digits.push('0' + (n % 10).to_u8()); n = n / 10 }
+        left.clear()
+    }
     let from: u64 = 0
     while from < left.len() {
         if left[from] == 0 { from += 1; continue }

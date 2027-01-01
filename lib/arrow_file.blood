@@ -105,7 +105,7 @@ priv fn Table.arrow_cells(mut t: Table, column: arrow.Array, kind: Kind) -> Vec<
         }
         .Primitive(a) => {
             let (bytes, wide) = (a.raw_values(), a.byte_width())
-            for i in 0..a.len() { out.push(if a.is_valid(i) { t.keep(std.bytes.of_str(fixed_text(bytes[i * wide..(i + 1) * wide], kind)))? } else { NO_CELL }) }
+            for i in 0..a.len() { out.push(if a.is_valid(i) { t.keep_fixed(bytes[i * wide..(i + 1) * wide], kind)? } else { NO_CELL }) }
         }
         .Binary(a) => { for i in 0..a.len() { out.push(if a.is_valid(i) { t.keep(a.bytes_at(i))? } else { NO_CELL }) } }
         .Boolean(a) => { for i in 0..a.len() { out.push(if a.is_valid(i) { t.keep(std.bytes.of_str("${a.value(i)}"))? } else { NO_CELL }) } }
