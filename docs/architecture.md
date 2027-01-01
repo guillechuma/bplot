@@ -33,7 +33,8 @@ bplot draw mass.json -o mass.png
    The point layer shows all 342 measurements. Jitter moves points along the category axis.
 4. [Lay out panels](../lib/layout.blood). Labels, legends and axes take space before marks are
    [projected](../lib/draw.blood) onto a [scene](../lib/scene.blood) of positioned shapes and text.
-   The report combines computed values with layout observations such as overlapping points.
+   The [report](../lib/reporting.blood) combines computed values with layout observations such as overlapping points.
+   It [warns](../lib/warnings.blood) about what may be wrong, and notes what bplot [chose](../lib/choices.blood).
 5. [Write a file](../cli/main.blood). [PNG](../lib/png_out.blood) rasterizes the shapes with Blood's SVG
    utilities, bundled glyph outlines and image encoder. [SVG](../lib/svg_out.blood) writes editable elements.
    [PDF](../lib/pdf_out.blood) embeds fonts. [HTML](../lib/html_out.blood) wraps SVG with hover information.

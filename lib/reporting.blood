@@ -1,0 +1,300 @@
+/// Puts together what a finished plot reports: its scales, its rows and the values of each layer.
+namespace bplot
+
+/// Worked-out values listed for each layer.
+priv const MOST_VALUES: u64 = 30
+
+/// Everything that a reader who can't see the plot has to know about it.
+priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, usable: Vec<UsableRows>, read: u64, read_as: Vec<Problem>) -> Report {
+    let (warnings, notes): (Vec<Problem>, Vec<Problem>) = ([], [])
+    let rows = count_rows(usable, read)
+    about_scales(asked, spec, b, art, mut warnings)
+    about_rows(spec, b, rows, read, mut warnings)
+    let layers: Vec<LayerReport> = []
+    for i in 0..spec.layers.len() {
+        layers.push(layer_report(spec, b, art.marks[i], i, usable[i].drawn))
+        layer_warnings(spec, b, art.marks[i], placed, i, mut warnings)
+        if spec.layers[i].mark() is .Box | .Density {
+            // A violin and a box often summarize the same observations.
+            let prior = for j in 0..spec.layers.len() {
+                let other = spec.layers[j].mark()
+                let preferred = (other == spec.layers[i].mark() && j < i) || (other is .Density && spec.layers[i].geom is .Box)
+                if preferred && same_sample(b, usable, i, j) && same_sample(b, usable, j, i) { break true }
+            } else { false }
+            if !prior { small_groups(art.marks[i], i, mut warnings, mut notes) }
+        }
+    }
+    for i in 0..layers.len() {
+        let j = twin(spec, b, art, i) ?? continue
+        layers[i].values = []
+        layers[i].clouds = []
+        layers[i].spreads = []
+        layers[i].listed = ""
+        layers[i].more = .None
+        layers[i].same_values_as = .Some(j)
+    }
+    if placed.squeezed {
+        warnings.push(Problem { code: "crowded_labels", at: "aes.x", message: "some labels on the x axis were left out because they don't fit", suggest: "swap `x` and `y`, or use a wider `size`" })
+    }
+    about_contrast(asked, spec, b, placed, mut warnings, mut notes)
+    about_room(spec, placed, mut warnings)
+    about_defaults(asked, spec, b, art, mut notes)
+    about_bandwidths(asked, spec, b, art, mut notes)
+    about_shares(spec, b, art, mut warnings, mut notes)
+    about_arrows(spec, b, art, placed.arrows, mut warnings, mut notes)
+    about_ellipses(spec, b, art, mut warnings, mut notes)
+    about_ranges(spec, b, art, mut notes)
+    about_tests(spec, art, mut notes)
+    about_reading(b, read_as, mut warnings, mut notes)
+    let guesses: Vec<Guess> = [Guess { column: c.name.clone(), meaning: c.meaning } for c in b.columns if c.guessed]
+    Report {
+        facts: [], plots: []
+        tables: Map.new()
+        rows, size: spec.size.clone() ?? .Null, panels: if b.grid.count > 1 { .Some(b.grid.count) } else { .None }, layers: move layers
+        scales: scale_reports(spec, b, art, placed), guesses, notes: move notes, warnings: move warnings
+    }
+}
+
+/// The scales that the plot has, and the columns they are for.
+priv fn scale_reports(spec: Spec, b: Bound, art: Art, placed: Placed) -> Vec<ScaleReport> {
+    let scales: Vec<ScaleReport> = [axis_report("x", spec, b, placed.xs, true), axis_report("y", spec, b, placed.ys, false)]
+    if b.color() is .Some(at) {
+        let c = b.columns[at].clone()
+        let names = c.meaning.is_names()
+        let (lo, hi) = rounded_ends(art.palette.lo, art.palette.hi)
+        scales.push(ScaleReport {
+            channel: "color", unit: c.unit.clone(), source_unit: if c.source_unit != c.unit { c.source_unit.clone() } else { "" }, column: if b.worked is .Some(_) { "" } else { c.name.clone() }, title: spec.labels.color.clone() ?? "", meaning: c.meaning
+            kind: if names { .Category } else if c.meaning.is_time() { .Time } else { art.palette.kind() }
+            domain: if names { .None } else { .Some(ends_of(c.meaning, lo, hi)) }, domains: [], levels: c.levels.clone()
+        })
+    }
+    if b.size() is .Some(at) {
+        let c = b.columns[at].clone()
+        let (lo, hi) = rounded_ends(art.sizes.lo, art.sizes.hi)
+        scales.push(ScaleReport { channel: "size", unit: c.unit.clone(), source_unit: if c.source_unit != c.unit { c.source_unit.clone() } else { "" }, column: c.name.clone(), title: spec.labels.size.clone() ?? "", meaning: c.meaning, kind: .Linear, domain: .Some(ends_of(c.meaning, lo, hi)), domains: [], levels: [] })
+    }
+    if b.shape() is .Some(at) {
+        let c = b.columns[at].clone()
+        scales.push(ScaleReport { channel: "shape", column: c.name.clone(), title: spec.labels.shape.clone() ?? spec.labels.color.clone() ?? "", meaning: c.meaning, kind: .Category, domains: [], levels: c.levels.clone() })
+    }
+    scales
+}
+
+priv fn axis_report(channel: str, spec: Spec, b: Bound, panels: Vec<Scale>, is_x: bool) -> ScaleReport {
+    let s = panels[0].clone()
+    let free = is_free(spec, b, is_x)
+    let column = axis_column(b, spec, is_x)
+    let meaning = axis_meaning(spec, b, is_x)
+    let (lo, hi) = rounded_ends(s.lo, s.hi, s.kind)
+    let i = axis_layer(b, spec, is_x)
+    let derived = b.layers[i].flat == is_x && !b.layers[i].tile && (fills(spec) || spec.layers[i].stat is .Some(.Count) | .Some(.Bin) || spec.layers[i].has_heights())
+    ScaleReport {
+        secondary_unit: if is_x { spec.scales.x.secondary_unit.clone() } else { spec.scales.y.secondary_unit.clone() }
+        source_unit: if column is .Some(c) && !derived && b.columns[c].source_unit != b.columns[c].unit { b.columns[c].source_unit.clone() } else { "" }
+        unit: if column is .Some(c) && !derived { b.columns[c].unit.clone() } else { "" }
+        channel: channel.clone(), column: if column is .Some(c) { b.columns[c].name.clone() } else { "" }
+        title: (if is_x { spec.labels.x.clone() } else { spec.labels.y.clone() }) ?? "", meaning, kind: s.kind
+        domain: if s.kind is .Category || free { .None } else { .Some(ends_of(meaning, lo, hi)) }
+        domains: if !free { [] } else { [{ let (a, z) = rounded_ends(panels[i].lo, panels[i].hi, panels[i].kind); PanelEnds { panel: panel_name(b.grid, i), domain: ends_of(meaning, a, z) } } for i in 0..panels.len()] }
+        levels: if s.kind is .Category { tick_labels(s) } else { [] }
+    }
+}
+
+/// A row counts as drawn when any layer shows it.
+priv fn count_rows(usable: Vec<UsableRows>, read: u64) -> Rows {
+    let most: u64 = 0
+    for u in usable { for r in u.drawn { most = std.num.max(most, r + 1) } }
+    let seen = Vec.filled<bool>(most, false)
+    let data: Vec<u64> = [i for i in 0..usable.len() if usable[i].drawn.len() + usable[i].dropped.len() > 0]
+    // Rows that only leave a gap in a line are listed as dropped.
+    for i in data { for r in usable[i].drawn { seen[r] = true } }
+    let drawn: u64 = 0
+    for s in seen { if s { drawn += 1 } }
+    let same = for i in data { if usable[i].dropped != usable[data[0]].dropped { break false } } else { true }
+    let dropped: Vec<Dropped> = []
+    if data.len() == 0 { return Rows { read, drawn: 0, dropped } }
+    if same {
+        dropped = usable[data[0]].dropped.clone()
+        let lost: u64 = 0
+        for d in dropped { lost += d.count }
+        drawn = read - lost
+    } else {
+        for i in data { for d in usable[i].dropped { dropped.push(Dropped { count: d.count, why: d.why.clone(), column: d.column.clone(), layer: .Some(i) }) } }
+    }
+    Rows { read, drawn, dropped }
+}
+
+priv fn one_line(text: Option<str>) -> Option<str> { if text is .Some(t) { .Some(t.replace("\n", " ")) } else { .None } }
+
+/// Up to this many places along an axis of dates or numbers, all are listed.
+priv const FEW_PLACES: u64 = 12
+
+/// Which of the values at `marks` to list, and what to say about the choice. `lines` tells which line, or
+/// color of bars, each belongs to. The ends and extremes of a long line say more than its first values.
+priv fn chosen(marks: Vec<u64>, lines: Vec<u64>, values: Vec<f64>, along_names: bool) -> (Vec<u64>, str) {
+    if along_names || marks.len() <= FEW_PLACES { return (marks[0..std.num.min(marks.len(), MOST_VALUES)].to_vec(), "") }
+    let place: Map<u64, u64> = Map.new()
+    // For each line: its first, lowest, highest and last mark.
+    let spots: Vec<[u64; 4]> = []
+    for k in marks {
+        let n = place.lookup(lines[k]) ?? spots.len()
+        if n == spots.len() { place.insert(lines[k], n); spots.push([k, k, k, k]) }
+        let s = spots[n]
+        spots[n] = [s[0], if values[k] < values[s[1]] { k } else { s[1] }, if values[k] > values[s[2]] { k } else { s[2] }, k]
+    }
+    if spots.len() * 4 > MOST_VALUES { return ([s[3] for s in spots[0..std.num.min(spots.len(), MOST_VALUES)]], "the last value of each line") }
+    let out: Vec<u64> = []
+    for s in spots {
+        let own: Vec<u64> = [s[0], s[1], s[2], s[3]]
+        own.sort_u64()
+        own.dedup()
+        for k in own { out.push(k) }
+    }
+    if out.len() == marks.len() { return (out, "") }
+    (out, if spots.len() == 1 { "the first, lowest, highest and last value" } else { "the first, lowest, highest and last value of each color or line" })
+}
+
+/// Another layer that lists the same values as layer `i`: a range of the same means, or an earlier layer.
+priv fn twin(spec: Spec, b: Bound, art: Art, i: u64) -> Option<u64> {
+    let (own, u) = (spec.layers[i].clone(), b.layers[i])
+    if own.mark() is .Point && own.stat is .None | .Some(.Identity) {
+        // Many points beside names list what a box or a violin of them does.
+        if art.marks[i].len() > MOST_VALUES {
+            for j in 0..spec.layers.len() {
+                let v = b.layers[j]
+                if spec.layers[j].mark() is .Box | .Density && v.x is .Some(_) && v.y is .Some(_) && v.x == u.x && v.y == u.y && v.color == u.color { return .Some(j) }
+            }
+        }
+        // Points on a line or in bars repeat what those list. Sizes and other shapes are news.
+        if u.size is .Some(_) || (u.shape is .Some(_) && u.shape != u.color) || !b.columns[(if u.flat { u.x } else { u.y }) ?? return .None].meaning.is_numeric() { return .None }
+        for j in 0..spec.layers.len() {
+            let v = b.layers[j]
+            if spec.layers[j].mark() is .Bar | .Line && spec.layers[j].stat is .None | .Some(.Identity) && !(spec.layers[j].position is .Some(.Fill)) && v.x == u.x && v.y == u.y && v.color == u.color { return .Some(j) }
+        }
+        return .None
+    }
+    if own.stat is .None | .Some(.Identity) || own.mark() is .Range | .Text | .Tile | .Box | .Density | .Trend || own.position is .Some(.Fill) || own.bins is .Some(_) { return .None }
+    let earlier: Option<u64> = .None
+    for j in 0..spec.layers.len() {
+        let (other, v) = (spec.layers[j].clone(), b.layers[j])
+        if i == j || other.stat != own.stat || v.x != u.x || v.y != u.y || v.color != u.color || v.group != u.group { continue }
+        // A range leaves out groups with a single row.
+        if other.geom is .Range { if art.marks[j].skipped.len() == 0 { return .Some(j) }; continue }
+        if earlier is .None && j < i && other.mark() is .Bar | .Line | .Point | .Dash && !(other.position is .Some(.Fill)) && other.bins is .None { earlier = .Some(j) }
+    }
+    // A range comes first wherever it is, because the earlier layer leaves its values to it as well.
+    earlier
+}
+
+/// Places reported for each smooth trend.
+priv const SMOOTH_VALUES: u64 = 5
+
+/// A few places on each smooth trend, which are enough to tell its shape.
+priv fn list_smooth(b: Bound, u: Uses, m: Marks, mut out: LayerReport) {
+    for c in m.curves[0..std.num.min(m.curves.len(), MOST_VALUES / SMOOTH_VALUES)] {
+        for k in 0..SMOOTH_VALUES {
+            let at = k * (c.place.len() - 1) / (SMOOTH_VALUES - 1)
+            out.values.push(Worked { panel: panel_name(b.grid, c.panel), at: label_of(b.columns[u.x ?? 0], c.place[at]), color: color_name(b, u, c.color), group: group_name(b, u, c.split), value: c.line[at] })
+        }
+    }
+}
+
+priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> LayerReport {
+    let layer = spec.layers[i].clone()
+    let u = b.layers[i]
+    let stat = layer.stat ?? .Identity
+    let out = LayerReport { weight: layer.weight.clone(), confidence: if (layer.geom is .Trend | .Ellipse && !(stat is .Normal)) || (layer.geom is .Range && stat is .Mean) { .Some(layer.confidence ?? 0.95) } else { .None }, geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.mark() is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [], comparisons: [] }
+    if layer.geom is .Text | .Rule | .Band || (layer.geom is .Range && stat is .Identity) { return out }
+    if layer.mark() is .Point && stat is .Identity { list_points(spec, b, i, rows, mut out); return out }
+    let along_names = m.bins is .Some(_) || (if u.flat { b.y.kind } else { b.x.kind }) is .Category
+    let count = match m.detail {
+        .Nothing => 0
+        .Arrows(a) => { out.arrows = arrow_groups(b, u, m, a); out.arrows.len() }
+        .Brackets(k) => { out.comparisons = k.compared.clone(); out.comparisons.len() }
+        .Ellipses(e) => { out.ellipses = e.list.clone(); out.ellipses.len() }
+        .Regions(list) => { out.regions = list.clone(); out.regions.len() }
+        .Boxes(o) => { out.spreads = o.spreads.clone(); out.spreads.len() }
+        .Densities(d) => { out.spreads = d.spreads.clone(); out.spreads.len() }
+        .Trends(t) => {
+            out.fits = t.fits.clone()
+            if stat is .Smooth { list_smooth(b, u, m, mut out) }
+            out.fits.len()
+        }
+        .Ranges(means) => {
+            let keys: Vec<str> = []
+            let lines: Vec<u64> = []
+            for r in means {
+                let key = "${r.panel}\n${r.color}"
+                let n = for k in 0..keys.len() { if keys[k] == key { break k } } else { keys.len() }
+                if n == keys.len() { keys.push(key) }
+                lines.push(n)
+            }
+            let (some, listed) = chosen([k for k in 0..means.len()], lines, [r.mean for r in means], along_names)
+            out.ranges = [means[k].clone() for k in some]
+            out.listed = listed
+            if means.len() > some.len() { out.more = .Some(means.len() - some.len()) }
+            0
+        }
+    }
+    if count > MOST_VALUES {
+        out.more = .Some(count - MOST_VALUES)
+        out.arrows.truncate(MOST_VALUES)
+        out.comparisons.truncate(MOST_VALUES)
+        out.ellipses.truncate(MOST_VALUES)
+        out.regions.truncate(MOST_VALUES)
+        out.spreads.truncate(MOST_VALUES)
+        out.fits.truncate(MOST_VALUES)
+    }
+    if !(m.detail is .Nothing) { return out }
+    if u.tile {
+        list_tiles(b, u, m, mut out)
+        return out
+    }
+    let shares = layer.position is .Some(.Fill)
+    let values = if m.value.len() > 0 { m.value.clone() } else { m.y.clone() }
+    if stat is .Identity {
+        // Dates and names aren't amounts.
+        let measure = b.columns[(if u.flat { u.x } else { u.y }) ?? return out].meaning
+        if !measure.is_numeric() { return out }
+    }
+    let lines: Vec<u64> = [(if k < m.split.len() { m.split[k] } else { 0 }) * b.grid.count + m.panel_of(k) for k in 0..values.len()]
+    let (some, listed) = chosen([k for k in 0..values.len() if !values[k].is_nan() && !(values[k] == 0.0 && stat is .Bin)], lines, values, along_names)
+    for k in some {
+        let at = place_name(b, u, m, k)
+        let color = if u.color is .Some(_) { color_name(b, u, m.color[k]) } else { "" }
+        out.values.push(Worked { panel: panel_name(b.grid, m.panel_of(k)), at: at.clone(), color: if color == at { "" } else { color }, group: if k < m.split.len() { group_name(b, u, m.split[k]) } else { "" }, shape: if u.shape is .Some(s) && u.shape != u.color { label_of(b.columns[s], m.shape[k]) } else { "" }, value: if shares { m.to[k] - m.from[k] } else { values[k] }, rows: if stat is .Mean | .Median && m.count.len() == values.len() { .Some(m.count[k]) } else { .None } })
+    }
+    out.listed = listed
+    let all = [k for k in 0..values.len() if !values[k].is_nan() && !(values[k] == 0.0 && stat is .Bin)].len()
+    if all > some.len() { out.more = .Some(all - some.len()) }
+    out
+}
+
+/// The name, value or bin that a tile stands for on one axis.
+priv fn tile_side(c: Column, cut: Option<Cut>, x: f64) -> str {
+    if cut is .Some(steps) {
+        if steps.bins is .Some(w) {
+            // Bins around one whole number each are that number.
+            if w.width == 1.0 && c.meaning.is_numeric() && x == x.floor() { return label_of(c, x) }
+            let (lo, hi) = ends_at(cut, x)
+            return "${label_of(c, lo)} – ${label_of(c, hi)}"
+        }
+    }
+    label_of(c, x)
+}
+
+/// The names, date, number or bin that mark `k` belongs to.
+priv fn place_name(b: Bound, u: Uses, m: Marks, k: u64) -> str {
+    if u.tile { return "${tile_side(b.columns[u.x ?? 0], b.cut_x, m.x[k])}, ${tile_side(b.columns[u.y ?? 0], b.cut_y, m.y[k])}" }
+    let c = b.columns[if u.flat { u.y ?? 0 } else { u.x ?? 0 }].clone()
+    if m.bins is .Some(_) { return "${label_of(c, m.lo[k])} – ${label_of(c, m.hi[k])}" }
+    if m.to.len() == 0 && c.meaning.is_names() { return label_of(c, (if u.flat { m.y[k] } else { m.x[k] }).round()) }
+    label_of(c, if m.to.len() > 0 { let middle = (m.lo[k] + m.hi[k]) / 2.0; if c.meaning.is_names() { middle.round() } else { middle } } else if u.flat { m.y[k] } else { m.x[k] })
+}
+
+priv fn panel_name(g: Grid, i: u64) -> str {
+    if g.count == 1 { return "" }
+    if g.side.len() == 0 { return g.top[i % g.top.len()].clone() }
+    let row = g.side[i / g.across].clone()
+    if g.top.len() == 0 { row } else { "$row, ${g.top[i % g.across]}" }
+}

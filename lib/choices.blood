@@ -1,0 +1,208 @@
+/// What bplot chose for a plot and how it worked out what it shows, with what a caption should say about that.
+namespace bplot
+
+/// Choices that the spec left open.
+priv fn about_defaults(asked: Spec, spec: Spec, b: Bound, art: Art, mut notes: Vec<Problem>) {
+    if art.palette.ramp is .Some(r) && r.suits is .Some(.Middle) && !art.palette.names && asked.scales.color.domain is .None && art.palette.lo + art.palette.hi != 0.0 {
+        notes.push(Problem {
+            code: "middle_color", at: "scales.color.palette", message: "the middle color is halfway between the lowest and highest value, which may not mean anything"
+            suggest: "set `scales.color.domain` so that its middle is the value to compare with"
+        })
+    }
+    for i in 0..spec.layers.len() {
+        if asked.layers[i].position is .None && spec.layers[i].position is .Some(.Jitter) {
+            notes.push(Problem {
+                code: "jittered", at: "layers[$i].position"
+                message: "points are spread out around each name so they don't cover each other"
+                suggest: "set `position` to `identity` to keep them in line"
+            })
+        }
+        if b.grid.count > 1 && is_note(spec.layers[i]) && asked.layers[i].set.panel is .None {
+            notes.push(Problem {
+                code: "first_panel", at: "layers[$i].set.panel", message: "the note `${spec.layers[i].set.label ?? ""}` is only in the first panel, `${panel_name(b.grid, 0)}`"
+                suggest: "set `panel` in the layer's `set` to the panel it is about, and say in the subtitle what is true for all of them"
+            })
+        }
+        if art.marks[i].bins is .Some(w) && spec.layers[i].geom is .Bar && asked.layers[i].bins is .None && asked.layers[i].bin_width is .None {
+            let kind = if b.layers[i].flat { b.y.kind } else { b.x.kind }
+            let width = bin_label(w, kind, b.columns[b.layers[i].x ?? b.layers[i].y ?? 0])
+            notes.push(Problem { code: "chose_bins", at: "layers[$i].bins", message: "${w.count} bins, each $width", suggest: if kind is .Log | .Sqrt | .Logit { "set `bins` to change them" } else { "set `bins` or `bin_width` to change them" } })
+        }
+        if spec.layers[i].mark() is .Tile && asked.layers[i].bins is .None {
+            let said: Vec<str> = []
+            for (channel, cut, side, c) in [("x", b.cut_x.clone(), b.x, b.layers[i].x), ("y", b.cut_y.clone(), b.y, b.layers[i].y)] {
+                if cut is .Some(steps) { if steps.bins is .Some(w) { said.push("${w.count} bins on $channel, each ${bin_label(w, side.kind, b.columns[c ?? 0])}") } }
+            }
+            if said.len() > 0 { notes.push(Problem { code: "chose_bins", at: "layers[$i].bins", message: std.text.join(said, ", and "), suggest: "set `bins` to the most tiles you want along an axis" }) }
+        }
+    }
+}
+
+/// How smooth densities are.
+priv fn about_bandwidths(asked: Spec, spec: Spec, b: Bound, art: Art, mut notes: Vec<Problem>) {
+    for i in 0..spec.layers.len() {
+        let .Densities(own) = art.marks[i].detail else { continue }
+        if !(spec.layers[i].mark() is .Density) || asked.layers[i].bandwidth is .Some(_) { continue }
+        let (lo, hi) = extent(own.widths)
+        let u = b.layers[i]
+        let kind = if art.marks[i].across { b.y.kind } else { b.x.kind }
+        // On a log axis the bandwidth is a ratio, which `bandwidth` would take as log10.
+        let unit = if kind is .Time { DAY } else { 1.0 }
+        let (a, z) = (value_label(lo / unit, .Number), value_label(hi / unit, .Number))
+        notes.push(Problem {
+            code: "chose_bandwidth", at: "layers[$i].bandwidth", message: "each value is spread by ${if a == z { a } else { "$a to $z" }}${if kind is .Time { " days" } else if kind.coordinates() != "" { " on the ${kind.coordinates()} scale" } else if b.columns[u.x ?? u.y ?? 0].meaning is .Duration { " seconds" } else { "" }}"
+            suggest: "set a smaller `bandwidth` for more detail, or a larger one for a smoother curve"
+        })
+    }
+}
+
+/// What share of the points each line of a density holds.
+priv fn about_shares(spec: Spec, b: Bound, art: Art, mut warnings: Vec<Problem>, mut notes: Vec<Problem>) {
+    for i in 0..spec.layers.len() {
+        let .Regions(regions) = art.marks[i].detail else { continue }
+        let shares: Vec<str> = [percent_of(l.share) for l in regions[0].lines]
+        // Points at the same place are all inside a line, or none of them.
+        let worst: Option<(Region, SharedLine)> = .None
+        let most = 0.05
+        for g in regions {
+            for l in g.lines {
+                // One point can't be divided.
+                let off = (l.inside.to_f64() - 1.0) / g.rows.to_f64() - l.share
+                if off > most { most = off; worst = .Some((g.clone(), l)) }
+            }
+        }
+        if worst is .Some((g, l)) {
+            warnings.push(Problem { code: "tied_points", at: "layers[$i]", message: "many points are at the same place, so the line for ${percent_of(l.share)} holds ${l.inside} of ${g.rows} points${if g.color != "" { " of ${g.color}" } else if g.group != "" { " of ${g.group}" } else { "" }}${if g.panel != "" { " in ${g.panel}" } else { "" }}", suggest: if b.layers[i].color is .Some(_) { "use `tile` without `color`, which counts the rows at each place, and `facet` for the colors" } else { "use `tile`, which counts the rows at each place" } })
+        }
+        let caption = std.text.ascii_lower_str(spec.labels.caption)
+        let said = for s in shares { if !names_share(caption, s) { break false } } else { true }
+        let u = b.layers[i]
+        let each = "${if u.color is .Some(_) { " of each color" } else if u.group is .Some(_) { " of each group" } else { "" }}${if b.grid.count > 1 { " in each panel" } else { "" }}"
+        notes.push(Problem {
+            code: "shares_of_points", at: "layers[$i]", message: "the ${if shares.len() == 1 { "line holds" } else { "lines hold" }}${if worst is .Some(_) { " at least" } else { "" }} ${std.text.join(shares, ", ")} of the points$each, where they are closest together"
+            suggest: if said { "" } else { "say so in the caption" }
+        })
+    }
+}
+
+/// What ellipses are for, and whether the points suit them.
+priv fn about_ellipses(spec: Spec, b: Bound, art: Art, mut warnings: Vec<Problem>, mut notes: Vec<Problem>) {
+    for i in 0..spec.layers.len() {
+        let .Ellipses(own) = art.marks[i].detail else { continue }
+        let u = b.layers[i]
+        let each = "${if u.color is .Some(_) { " of each color" } else if u.group is .Some(_) { " of each group" } else { "" }}${if b.grid.count > 1 { " in each panel" } else { "" }}"
+        let caption = std.text.ascii_lower_str(spec.labels.caption)
+        if spec.layers[i].stat is .Some(.Mean) {
+            let percent = percent_of(spec.layers[i].confidence ?? USUAL_ELLIPSE)
+            notes.push(Problem {
+                code: "ellipse_of_mean", at: "layers[$i]", message: "the ellipses show where the mean$each can be, with $percent confidence. They don't show how far the points spread"
+                suggest: if names_ellipse(caption, percent, true) { "" } else { "say in the caption that these are $percent confidence ellipses of the mean" }
+            })
+        } else {
+            let shares: Vec<str> = [percent_of(s) for s in spec.layers[i].shares]
+            let said = for s in shares { if !names_ellipse(caption, s, false) { break false } } else { true }
+            notes.push(Problem {
+                code: "ellipse_of_points", at: "layers[$i]", message: "${if shares.len() == 1 { "each ellipse is" } else { "the ellipses are" }} made to hold ${std.text.join(shares, ", ")} of the points$each, if they are from one normal cloud. ${if shares.len() == 1 { "It doesn't" } else { "They don't" }} show how sure their mean is"
+                suggest: if said { "" } else { "say in the caption that the ellipses are for ${std.text.join(shares, ", ")} of the points" }
+            })
+        }
+        if own.odd.len() > 0 {
+            warnings.push(Problem {
+                code: "not_normal", at: "layers[$i]", message: "${if own.odd.len() == 1 && own.odd[0] == "" { "the points aren't" } else { "the points of ${std.text.join(own.odd[0..std.num.min(own.odd.len(), 5)].to_vec(), "; ")} aren't" }} like one normal cloud, so an ellipse doesn't describe them well"
+                suggest: if (for e in own.list { if e.rows >= FEWEST_PAIRS { break true } } else { false }) { "use `contour` with the `density` stat, which follows any shape" } else { "remove the ellipse, and show the points" }
+            })
+        }
+    }
+}
+
+/// How the ranges of means were worked out.
+priv fn about_ranges(spec: Spec, b: Bound, art: Art, mut notes: Vec<Problem>) {
+    for i in 0..spec.layers.len() {
+        let .Ranges(ranges) = art.marks[i].detail else { continue }
+        if !(spec.layers[i].stat is .Some(.Mean)) { continue }
+        let u = b.layers[i]
+        let percent = short((spec.layers[i].confidence ?? 0.95) * 100.0)
+        let shares = for r in ranges { if r.method is .Some(.Wilson) { break true } } else { false }
+        let means = for r in ranges { if r.method is .Some(.StudentT) { break true } } else { false }
+        let method = if u.weight is .Some(_) { "weighted t approximation with effective sample size" } else if spec.layers[i].bootstrap is .Some(n) { "percentile bootstrap, $n resamples" } else if shares && means { "Wilson for groups containing only 0 and 1, Student's t for the others" } else if shares { "Wilson's method for a share" } else { "Student's t for a mean" }
+        let caption = std.text.ascii_lower_str(spec.labels.caption)
+        notes.push(Problem {
+            code: "range_of_mean", at: "layers[$i]", message: "$percent% confidence intervals ($method) describe uncertainty in the estimate."
+            suggest: if caption.contains("confidence interval") || caption.contains("$percent% ci") { "" } else { "identify the ${if is_shaded(b, spec, u) { "shaded areas" } else { "lines" }} as $percent% confidence intervals in the caption" }
+        })
+    }
+}
+
+/// Which test the p-values are from.
+priv fn about_tests(spec: Spec, art: Art, mut notes: Vec<Problem>) {
+    for i in 0..spec.layers.len() {
+        let .Brackets(own) = art.marks[i].detail else { continue }
+        let count = own.compared.len()
+        let at = "layers[$i]"
+        if spec.layers[i].stat is .Some(.Identity) { notes.push(Problem { code: "given_result", at, message: "the bracket shows `${spec.layers[i].set.label ?? ""}` as the spec has it. Nothing was tested" }); continue }
+        let paired = spec.layers[i].stat is .Some(.PairedT)
+        let method = if paired { "the paired t-test" } else if spec.layers[i].stat is .Some(.MannWhitney) { "the Mann-Whitney test" } else { "Welch's t-test" }
+        let caption = std.text.ascii_lower_str(spec.labels.caption)
+        let named = caption.contains(if paired { "paired" } else if spec.layers[i].stat is .Some(.MannWhitney) { "mann-whitney" } else { "welch" })
+        let stars = spec.layers[i].set.stars ?? false
+        let explained = named && (count <= 1 || caption.contains("holm")) && (!stars || caption.contains("*"))
+        let fixed = if count > 1 { ", corrected for $count comparisons with Holm's method" } else { "" }
+        notes.push(Problem {
+            code: "tested_groups", at, message: if paired { "the p-values are from $method$fixed, matched by subject" } else { "the p-values are from $method$fixed. It takes every row for a separate subject, so it isn't for repeated measurements of the same ones" }
+            suggest: if !own.paired.is_empty() || explained { "" } else { "say in a caption: ${if stars { "* p < 0.05, ** p < 0.01, *** p < 0.001, " } else { "" }}$method$fixed" }
+        })
+    }
+}
+
+/// What was guessed while reading the columns that the plot has.
+priv fn about_reading(b: Bound, read_as: Vec<Problem>, mut warnings: Vec<Problem>, mut notes: Vec<Problem>) {
+    for n in read_as {
+        // Lost letters are a mistake in the picture, not a choice, but only if the picture has them.
+        if n.code == "not_utf8" {
+            if (for c in b.columns { if c.name.contains("\u{FFFD}") || (for l in c.levels { if l.contains("\u{FFFD}") { break true } } else { false }) { break true } } else { false }) { warnings.push(n.clone()) }
+            continue
+        }
+        // Notes about columns the plot doesn't use would only distract.
+        if (for c in b.columns { if n.at == "" || c.name == n.at { break true } } else { false }) { notes.push(n.clone()) }
+    }
+}
+
+/// `99.9%` from 0.999, without the noise of the last digits.
+priv fn percent_of(share: f64) -> str { "${shortest(rounded(share * 100.0, 13))}%" }
+
+/// Whether a caption says what an ellipse is for. One can be about the points and the mean, as in "95% of the points,
+/// and 95% confidence ellipses of the mean", so the words have to be in the same part.
+priv fn names_ellipse(caption: str, share: str, of_mean: bool) -> bool {
+    let plain = caption.replace("; ", ", ").replace(". ", ", ").replace(" and ", ", ")
+    let any_mean = has_word(caption, "mean") || has_word(caption, "means")
+    for part in std.text.split(plain, ", ") {
+        let about = has_word(part, "mean") || (has_word(part, "confidence") && (any_mean || !of_mean))
+        if names_share(part, share) && (of_mean == about) { return true }
+    }
+    false
+}
+
+/// Whether a text in small letters has this word, and not only inside a longer one.
+priv fn has_word(text: str, word: str) -> bool {
+    let from = 0u64
+    for i in 0..text.len() + 1 {
+        // Letters outside ASCII have only bytes from 128.
+        if i < text.len() && (text.byte(i) >= 97 && text.byte(i) <= 122 || text.byte(i) >= 128) { continue }
+        if text[from..i] == word { return true }
+        from = i + 1
+    }
+    false
+}
+
+/// Whether a text has a share such as 5%, and not only 95%.
+priv fn names_share(text: str, share: str) -> bool {
+    let parts = std.text.split(" $text", share)
+    for k in 0..parts.len() - 1 {
+        let before = parts[k]
+        if before.len() == 0 { continue }
+        let last = before.byte(before.len() - 1)
+        // After a digit or a point it is another number.
+        if !(last >= 48 && last <= 57 || last == 46) { return true }
+    }
+    false
+}
