@@ -24,24 +24,24 @@ priv fn tile_bins(rows: u64) -> u64 { if rows < 2000 { 20 } else { 40 } }
 /// Cuts the number and time axes of tiles. The tiles, and the text in them, then use a column with the
 /// middle of each row's step.
 priv fn cut_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Problems } {
-    let first: Option<u64> = for i in 0..spec.layers.len() { if spec.layers[i].geom is .Tile { break .Some(i) } } else { .None }
+    let first: Option<u64> = for i in 0..spec.layers.len() { if spec.layers[i].mark() is .Tile { break .Some(i) } } else { .None }
     let i = first ?? return
     let u = b.layers[i]
     for j in 0..b.layers.len() {
-        if spec.layers[j].geom is .Tile && b.layers[j].special != u.special {
+        if spec.layers[j].mark() is .Tile && spec.layers[j].geom != spec.layers[i].geom {
             fail one(Problem { code: "mixed_axis", at: "layers[$j]", message: "choose one bin shape per plot" })
         }
-        if b.layers[j].tile && (b.layers[j].x != u.x || b.layers[j].y != u.y || (spec.layers[j].geom is .Tile && spec.layers[j].bins != spec.layers[i].bins)) {
+        if b.layers[j].tile && (b.layers[j].x != u.x || b.layers[j].y != u.y || (spec.layers[j].mark() is .Tile && spec.layers[j].bins != spec.layers[i].bins)) {
             fail one(Problem { code: "mixed_axis", at: "layers[$j]", message: "tiles and the text in them need the same `x`, `y` and `bins`", suggest: "leave out `aes.x` and `aes.y` here" })
         }
     }
-    if u.special is .Some(.Contour) {
+    if spec.layers[i].geom is .Contour {
         let c = u.color ?? fail one(Problem { code: "missing_key", at: "aes.color", message: "contours need a numeric height column" })
         if !(b.x.holds is .Numbers && b.y.holds is .Numbers && b.columns[c].meaning.is_numeric()) {
             fail one(Problem { code: "wrong_meaning", at: "layers[$i]", message: "contours of a grid need numeric x, y and color", suggest: "set the layer's `stat` to `density` to show where points are common" })
         }
     }
-    if u.special is .Some(.Hexbin) && (!(b.x.holds is .Numbers) || !(b.y.holds is .Numbers)) {
+    if spec.layers[i].geom is .Hexbin && (!(b.x.holds is .Numbers) || !(b.y.holds is .Numbers)) {
         fail one(Problem { code: "wrong_scale", at: "layers[$i]", message: "hexbin requires two numeric axes" })
     }
     if b.x.holds is .Names && b.y.holds is .Names {
@@ -52,16 +52,16 @@ priv fn cut_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Pro
     for j in 0..b.layers.len() { if b.layers[j].tile { rows.append_copy(usable[j].drawn) } }
     let count: u64 = 0
     for r in rows { count += b.times_of(r) }
-    if u.special is .Some(.Hexbin) {
+    if spec.layers[i].geom is .Hexbin {
         let n: u64 = if spec.layers[i].bins is .Some(k) { k } else { tile_bins(count) }
         let (x, y) = hex_grid(b.columns[u.x ?? 0], b.columns[u.y ?? 0], b.x.kind, b.y.kind, rows, n)?
         b.cut_x = .Some(x)
         b.cut_y = .Some(y)
     } else {
-        if !(b.x.holds is .Names) { b.cut_x = .Some(cut_axis(b.columns[u.x ?? 0], b.x.kind, rows, count, spec.layers[i], i, "x", u.special is .Some(.Contour))?) }
-        if !(b.y.holds is .Names) { b.cut_y = .Some(cut_axis(b.columns[u.y ?? 0], b.y.kind, rows, count, spec.layers[i], i, "y", u.special is .Some(.Contour))?) }
+        if !(b.x.holds is .Names) { b.cut_x = .Some(cut_axis(b.columns[u.x ?? 0], b.x.kind, rows, count, spec.layers[i], i, "x", spec.layers[i].geom is .Contour)?) }
+        if !(b.y.holds is .Names) { b.cut_y = .Some(cut_axis(b.columns[u.y ?? 0], b.y.kind, rows, count, spec.layers[i], i, "y", spec.layers[i].geom is .Contour)?) }
     }
-    if u.special is .Some(.Contour) {
+    if spec.layers[i].geom is .Contour {
         for cut in [b.cut_x.clone(), b.cut_y.clone()] {
             if cut is .Some(s) && (s.places.len() < 2 || s.bins is .Some(_)) { fail one(Problem { code: "uneven_tiles", at: "layers[$i]", message: "contours need at least two distinct grid coordinates on each axis" }) }
         }

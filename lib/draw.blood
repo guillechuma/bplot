@@ -20,22 +20,20 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
         let unsaid: Vec<u64> = []
         let faint: Vec<bool> = []
         let spots: Vec<Spot> = []
-        match layer.geom {
+        match layer.mark() {
             .Point => {
                 let (below, outside) = draw_points(spec, art, art.marks[i], f, layer, constant, if b.layers[i].shape is .Some(c) { .Some(b.columns[c].clone()) } else { .None }, mut spots, mut shapes)
                 hidden = below
                 cut = outside
             }
-            // Already lowered to a primitive in ready().
-            .Step | .Ecdf | .Qq | .Ridgeline | .Hexbin | .Contour | .Ellipse => {}
-            .Line => cut = draw_lines(b.layers[i].special, art.palette, art.marks[i], f, layer, constant, mut spots, mut shapes)
-            .Bar | .Histogram => {
+            .Line => cut = draw_lines(art.palette, art.marks[i], f, layer, constant, mut spots, mut shapes)
+            .Bar => {
                 cut = draw_bars(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut spots, mut shapes)
                 if last_bar == .Some(i) { draw_zero(f, bars_up, bars_flat, mut shapes) }
             }
-            .Tile => if b.layers[i].special is .Some(.Contour) {
+            .Tile => if layer.geom is .Contour {
                 draw_contours(b, art.palette, art.marks[i], f, layer, mut shapes)
-            } else { cut = draw_tiles(b.layers[i].special is .Some(.Hexbin), b, art.palette, art.marks[i], f, opacity, mut shapes) }
+            } else { cut = draw_tiles(layer.geom is .Hexbin, b, art.palette, art.marks[i], f, opacity, mut shapes) }
             .Arrow => cut = draw_arrows(art.palette, f.arrows, art.marks[i], f, layer, constant, mut spots, mut shapes)
             .Dash => cut = draw_dashes(art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
             .Box => cut = draw_boxes(spec, art.palette, art.marks[i], f, layer, b.layers[i].flat, constant, mut shapes)
@@ -59,7 +57,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 let reach: Option<(f64, f64)> = .None
                 let along = b.layers[i].flat || b.y.holds is .Names
                 for l in spec.layers {
-                    let own: f64 = match l.geom { .Point => (l.set.size ?? 8.0) / 2.0, .Line | .Trend => 2.0, .Dash => dash_width(f, along) / 2.0, .Range => 6.0, _ => continue }
+                    let own: f64 = match l.mark() { .Point => (l.set.size ?? 8.0) / 2.0, .Line | .Trend => 2.0, .Dash => dash_width(f, along) / 2.0, .Range => 6.0, _ => continue }
                     let (x, y) = reach ?? (0.0, 0.0)
                     // Dashes are long one way and thin the other.
                     let thin = if l.geom is .Dash { 2.0 } else if l.geom is .Range { 0.0 } else { own }
@@ -70,7 +68,7 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 let under: Option<(Option<u32>, f64)> = .None
                 for j in 0..i {
                     let l = spec.layers[j].clone()
-                    if l.geom is .Bar | .Tile { under = .Some((if l.set.color is .Some(name) { f.look.read(name) } else { .None }, l.set.opacity ?? 1.0)) }
+                    if l.mark() is .Bar | .Tile { under = .Some((if l.set.color is .Some(name) { f.look.read(name) } else { .None }, l.set.opacity ?? 1.0)) }
                 }
                 let on_paper = !over_fills(spec.layers, i)
                 let tight = if names_medians(spec, i) { squeeze_boxes(spec, art.marks[i], f, flat) } else { squeeze(f, flat, art.marks[i].slots) }
@@ -167,7 +165,7 @@ priv fn spread(mut centers: Vec<(f64, f64)>, f: Frame) {
 // ---- Lines
 
 /// Draws one line for each panel and split. Returns how many points fall outside the panel.
-priv fn draw_lines(special: Option<Geom>, palette: Palette, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut spots: Vec<Spot>, mut shapes: Vec<Shape>) -> u64 {
+priv fn draw_lines(palette: Palette, m: Marks, f: Frame, layer: Layer, constant: Option<u32>, mut spots: Vec<Spot>, mut shapes: Vec<Shape>) -> u64 {
     let width = layer.set.size ?? 2.0
     let opacity = layer.set.opacity ?? 1.0
     let cut: u64 = 0
@@ -185,17 +183,17 @@ priv fn draw_lines(special: Option<Geom>, palette: Palette, m: Marks, f: Frame, 
                 run = []
             } else {
                 let at = f.at(panel, m.x[end], m.y[end])
-                if special is .Some(.Ecdf) && run.is_empty() {
+                if layer.geom is .Ecdf && run.is_empty() {
                     let start = f.at(panel, f.xs[panel].lo.min(m.x[end]), 0.0)
                     run.push(start)
                 }
-                if special is .Some(.Step) | .Some(.Ecdf) && !run.is_empty() { run.push((at.0, run[run.len() - 1].1)) }
+                if layer.geom is .Step | .Ecdf && !run.is_empty() { run.push((at.0, run[run.len() - 1].1)) }
                 run.push(at)
                 if !f.holds(m, end) { cut += 1 } else if f.hover { spots.push(spot_at(end, at, width * 1.25)) }
             }
             end += 1
         }
-        if special is .Some(.Ecdf) && !run.is_empty() { run.push(f.at(panel, f.xs[panel].hi.max(m.x[end - 1]), 1.0)) }
+        if layer.geom is .Ecdf && !run.is_empty() { run.push(f.at(panel, f.xs[panel].hi.max(m.x[end - 1]), 1.0)) }
         draw_run(run, f.panels[panel], width, color, dashed, mut shapes)
         i = end
     }
@@ -387,7 +385,7 @@ priv fn squeeze_boxes(spec: Spec, m: Marks, f: Frame, flat: bool) -> f64 {
     let slot = (if flat { f.panels[0].h } else { f.panels[0].w }) / (s.hi - s.lo)
     let tight = if s.kind is .Category { ((0.62 * slot).min(if m.split_bars { 160.0 } else { 80.0 }) / (BAR_SHARE * slot)).min(1.0) } else { 1.0 }
     // A box in a violin leaves its shape visible.
-    let in_violin = for l in spec.layers { if l.geom is .Density { break true } } else { false }
+    let in_violin = for l in spec.layers { if l.mark() is .Density { break true } } else { false }
     if in_violin { 0.2 * tight } else { tight }
 }
 
@@ -469,7 +467,7 @@ priv fn draw_curves(palette: Palette, m: Marks, f: Frame, layer: Layer, constant
                 let points: Vec<(f64, f64)> = [f.curve_at(c, m.across, c.place[k], c.high[k]) for k in 0..c.place.len()]
                 for k in 0..c.place.len() { let j = c.place.len() - 1 - k; points.push(f.curve_at(c, m.across, c.place[j], c.low[j])) }
                 for q in mut points { q = (q.0.max(p.x).min(p.x + p.w), q.1.max(p.y).min(p.y + p.h)) }
-                shapes.push(.Area { points: points.clone(), fill: faded(color, if layer.geom is .Trend | .Range { 0.16 } else { PALE }) })
+                shapes.push(.Area { points: points.clone(), fill: faded(color, if layer.mark() is .Trend | .Range { 0.16 } else { PALE }) })
                 if layer.geom is .Range {
                     for k in 0..c.place.len() {
                         let ends = [f.curve_at(c, m.across, c.place[k], v) for v in [c.low[k], c.high[k]]]
@@ -486,7 +484,7 @@ priv fn draw_curves(palette: Palette, m: Marks, f: Frame, layer: Layer, constant
             if c.line.len() == 0 { continue }
             let run: Vec<(f64, f64)> = [f.curve_at(c, m.across, c.place[k], c.line[k]) for k in 0..c.place.len()]
             for q in run { if !inside(q, p) { cut += 1 } }
-            draw_run(run, p, width, color, layer.geom is .Trend && palette.dashes(layer, c.color), mut shapes)
+            draw_run(run, p, width, color, layer.mark() is .Trend && palette.dashes(layer, c.color), mut shapes)
         }
     }
     cut

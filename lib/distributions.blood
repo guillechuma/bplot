@@ -2,13 +2,12 @@ namespace bplot
 
 /// Compute ranks independently within each panel and series. Keep the
 /// derived coordinate indexed by input row so color and hints stay aligned.
-priv fn rank_axis(mut b: Bound, i: u64, rows: Vec<u64>) fails { Problems } {
+priv fn rank_axis(mut b: Bound, i: u64, normal: bool, rows: Vec<u64>) fails { Problems } {
     let u = b.layers[i]
     let sample = u.x ?? 0
     if !b.columns[sample].meaning.is_numeric() {
         fail one(Problem { code: "wrong_meaning", at: "layers[$i]", message: "a distribution needs numeric observations" })
     }
-    let normal = u.special is .Some(.Qq)
     if normal && !(b.x.kind is .Linear) { fail one(Problem { code: "wrong_scale", at: "scales.x", message: "normal quantiles need a linear axis" }) }
     if !normal && !(b.y.kind is .Linear) { fail one(Problem { code: "wrong_scale", at: "scales.y", message: "cumulative probabilities need a linear axis" }) }
     let xs = b.columns[sample].values.clone()

@@ -184,9 +184,9 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     if stat is .Quartiles { return box_marks(b, layer, u, rows, i)? }
     if layer.geom is .Range { return range_marks(b, spec, u, rows, i)? }
     if layer.geom is .Bracket { return bracket_marks(b, spec, u, rows, i)? }
+    if layer.geom is .Contour { return paired_marks(b, layer, u, rows, i)? }
+    if layer.geom is .Ellipse { return ellipse_marks(b, layer, u, rows, i)? }
     if stat is .Density { return density_marks(b, spec, u, rows, i)? }
-    if u.special is .Some(.Ellipse) { return ellipse_marks(b, layer, u, rows, i)? }
-    if u.special is .Some(.Contour) { return paired_marks(b, layer, u, rows, i)? }
     if stat is .Linear | .Smooth {
         let m = trend_marks(b, layer.confidence ?? 0.95, stat, u, rows, i)?
         if !u.ends { return m }
@@ -216,7 +216,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
         }
         bins = .Some(found)
     }
-    let cells = gather(b, u, rows, positions, if stat is .Bin { .None } else { measure }, layer.geom is .Line)
+    let cells = gather(b, u, rows, positions, if stat is .Bin { .None } else { measure }, layer.mark() is .Line)
     if stat is .Identity {
         for c in cells {
             if c.values.len() > 1 {
@@ -252,7 +252,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     }
     if layer.geom is .Dash || names_medians(spec, i) { m.from = m.to.clone() }
     if u.ends { return last_points(b, u, m, rows) }
-    if m.to.len() > 0 && (layer.geom is .Point || beside_points(spec, i)) {
+    if m.to.len() > 0 && (layer.mark() is .Point || beside_points(spec, i)) {
         // Side by side like bars, but each in the middle of its place.
         let middles: Vec<f64> = [along.uneven(pulled(spec, at[k], (along.even(m.lo[k]) + along.even(m.hi[k])) / 2.0)) for k in 0..m.lo.len()]
         m.x = if u.flat { m.value.clone() } else { middles.clone() }
@@ -287,7 +287,7 @@ priv fn beside_points(spec: Spec, i: u64) -> bool {
     let found = false
     for l in spec.layers {
         if l.geom is .Bar | .Box { return false }
-        if l.geom is .Point && l.position is .Some(.Dodge) { found = true }
+        if l.mark() is .Point && l.position is .Some(.Dodge) { found = true }
     }
     found
 }
@@ -367,7 +367,7 @@ priv fn label_words(c: Column, row: u64) -> str { if c.format is .Some(f) { f.te
 priv fn plain_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>) -> Marks {
     let m = Marks.new()
     let order = rows.clone()
-    if layer.geom is .Line {
+    if layer.mark() is .Line {
         let xs = b.columns[u.x ?? 0].values.clone()
         let split: Vec<u64> = [split_of(b, u, r) for r in rows]
         let index: Vec<u64> = [k for k in 0..rows.len()]
@@ -435,7 +435,7 @@ priv fn tile_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> M
             if u.label is .Some(c) && words != label_words(b.columns[c], first) {
                 fail Problems { list: [Problem { code: "several_rows_per_mark", at: "layers[$i].aes.label", message: "the rows of one tile have different labels, such as `$words` and `${label_words(b.columns[c], first)}`", suggest: "leave out `label` to show each tile's value" }] }
             }
-            if b.worked is .None && layer.geom is .Tile {
+            if b.worked is .None && layer.mark() is .Tile {
                 let (x, y) = (b.columns[u.x ?? 0].clone(), b.columns[u.y ?? 0].clone())
                 fail Problems { list: [Problem {
                     code: "several_rows_per_mark", at: "layers[$i].stat"
@@ -462,17 +462,17 @@ priv fn tile_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> M
 /// Tiles show what they count or add up as a color, so it becomes a column of its own, with the same
 /// value in all of a tile's rows. Scales, legends and text then treat it like any other column.
 priv fn work_out_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Problems } {
-    let first: Option<u64> = for i in 0..spec.layers.len() { if spec.layers[i].geom is .Tile { break .Some(i) } } else { .None }
+    let first: Option<u64> = for i in 0..spec.layers.len() { if spec.layers[i].mark() is .Tile { break .Some(i) } } else { .None }
     let i = first ?? return
     let stat = spec.layers[i].stat ?? .Identity
     let u = b.layers[i]
     for j in i + 1..b.layers.len() {
-        if spec.layers[j].geom is .Tile && (spec.layers[j].stat != spec.layers[i].stat || b.layers[j].color != u.color) {
+        if spec.layers[j].mark() is .Tile && (spec.layers[j].stat != spec.layers[i].stat || b.layers[j].color != u.color) {
             fail one(Problem { code: "two_scales", at: "layers[$j]", message: "a plot has one `color` scale, and the tiles in layer $i already use it", suggest: "use the same `stat` and `color`, or two plots" })
         }
     }
     if stat is .Identity { return }
-    let other = for j in 0..b.layers.len() { if !b.layers[j].tile && b.layers[j].color is .Some(_) || (spec.layers[j].geom is .Tile && spec.layers[j].stat != spec.layers[i].stat) { break true } } else { false }
+    let other = for j in 0..b.layers.len() { if !b.layers[j].tile && b.layers[j].color is .Some(_) || (spec.layers[j].mark() is .Tile && spec.layers[j].stat != spec.layers[i].stat) { break true } } else { false }
     if other { fail Problems { list: [Problem { code: "two_scales", at: "layers[$i]", message: "a plot has one `color` scale, and these tiles use it for their ${name_of(stat)}", suggest: "use a constant color in the other layer's `set`" }] } }
     let place: Map<u64, u64> = Map.new()
     let groups: Vec<Vec<f64>> = []

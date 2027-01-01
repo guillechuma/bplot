@@ -6,6 +6,8 @@ GitHub come from its section here.
 ## Unreleased
 
 - **Schema.** `bplot schema` now has the limits that `bplot check` uses. It allowed 1 for `bands`, less than 100 for `bootstrap`, 0 for `bin_width` and `bandwidth`, and any two numbers for `size`, which were then errors.
+- **Errors** name the chart of the spec. One about a `ridgeline` said `density`, one about a `step` or an `ecdf` said `line`, and one about a `hexbin` or a `contour` said `tile`.
+- **White points on a `hexbin`** no longer give the warning `low_contrast`, which compared them with the background.
 
 ## 0.5.0 - 2027-01-01
 

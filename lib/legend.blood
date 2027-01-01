@@ -210,8 +210,8 @@ priv fn color_swatch(spec: Spec, b: Bound, palette: Palette) -> Swatch {
     let (out, dashes): (Swatch, bool) = (.Dot, true)
     for i in 0..b.layers.len() {
         if b.layers[i].color is .None { continue }
-        if spec.layers[i].geom is .Bar | .Tile | .Box | .Density { out = .Box }
-        if !(spec.layers[i].geom is .Line | .Dash | .Trend | .Range) && !b.layers[i].ends { dashes = false }
+        if spec.layers[i].mark() is .Bar | .Tile | .Box | .Density { out = .Box }
+        if !(spec.layers[i].mark() is .Line | .Dash | .Trend | .Range) && !b.layers[i].ends { dashes = false }
     }
     // A dot can't show which lines are dashed.
     if dashes || (out is .Dot && palette.dashed.contains(true)) { .Dash } else { out }
@@ -416,7 +416,7 @@ priv fn draw_swatch(kind: Swatch, form: Option<PointShape>, x: f64, y: f64, colo
 priv fn one_shape(spec: Spec, b: Bound) -> Option<PointShape> {
     let found: Option<PointShape> = .None
     for i in 0..b.layers.len() {
-        if !(spec.layers[i].geom is .Point) || b.layers[i].color is .None { continue }
+        if !(spec.layers[i].mark() is .Point) || b.layers[i].color is .None { continue }
         let own = spec.layers[i].set.shape?
         if (found ?? own) != own { return .None }
         found = .Some(own)

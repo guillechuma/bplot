@@ -28,7 +28,7 @@ priv fn is_yes_no(values: [f64]) -> bool { for v in values { if v != 0.0 && v !=
 /// Whether ranges are drawn as one shaded area, because a line goes through them.
 priv fn is_shaded(b: Bound, spec: Spec, u: Uses) -> bool {
     if (if u.flat { b.y.holds } else { b.x.holds }) is .Names { return false }
-    for l in spec.layers { if l.geom is .Line | .Trend { break true } } else { false }
+    for l in spec.layers { if l.mark() is .Line | .Trend { break true } } else { false }
 }
 
 priv fn range_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {
@@ -155,7 +155,7 @@ priv fn ends_at_points(spec: Spec, b: Bound, i: u64) -> bool {
     if u.low is .None { return false }
     for j in 0..spec.layers.len() {
         let value = if u.flat { b.layers[j].x } else { b.layers[j].y }
-        if spec.layers[j].geom is .Point && value is .Some(_) && (value == u.low || value == u.high) { return true }
+        if spec.layers[j].mark() is .Point && value is .Some(_) && (value == u.low || value == u.high) { return true }
     }
     false
 }

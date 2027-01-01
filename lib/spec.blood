@@ -325,6 +325,43 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
     }
 }
 
+/// The ways to work out and draw a layer. A `step` is a line with corners, and a `hexbin` has tiles with six sides.
+@derive(Copy, Eq)
+enum Mark { Point, Line, Bar, Rule, Text, Tile, Bracket, Dash, Band, Box, Density, Trend, Range, Arrow }
+
+/// How the layer is worked out and drawn. Ask for this where all geoms that share it are alike, and for `geom` where
+/// only one is meant.
+fn Layer.mark(l: Layer) -> Mark {
+    match l.geom {
+        .Point | .Qq => .Point
+        .Line | .Step | .Ecdf => .Line
+        .Bar | .Histogram => .Bar
+        .Tile | .Hexbin => .Tile
+        // Lines for each color, as a trend has, or the heights of a grid, as tiles have.
+        .Contour => if l.stat is .Some(.Density) { .Trend } else { .Tile }
+        .Trend | .Ellipse => .Trend
+        .Density | .Ridgeline => .Density
+        .Rule => .Rule
+        .Text => .Text
+        .Bracket => .Bracket
+        .Dash => .Dash
+        .Band => .Band
+        .Box => .Box
+        .Range => .Range
+        .Arrow => .Arrow
+    }
+}
+
+/// The channels that the layer takes from the plot, and the channel whose column each one shows. A distribution works
+/// out its other axis from its sample.
+fn Layer.sources(l: Layer) -> Vec<(str, str)> {
+    let alike: Geom = match l.geom { .Qq => .Point, .Ecdf => .Line, .Contour if l.stat is .Some(.Density) => .Trend, _ => l.geom }
+    [(c.clone(), if l.geom is .Qq && c == "x" { "y" } else if l.geom is .Ecdf && c == "y" { "x" } else { c.clone() }) for c in alike.channels()]
+}
+
+/// Whether the height of a curve along one axis is how common values are. A `contour` shows that for pairs of numbers.
+fn Layer.has_heights(l: Layer) -> bool { l.stat is .Some(.Density) && !(l.geom is .Contour) }
+
 pub fn Geom.settings(g: Geom) -> Vec<str> {
     match g {
         .Contour | .Arrow => ["color", "size", "opacity"]

@@ -76,3 +76,22 @@ test "contours interpolate a plane and support filled bands" {
     assert filled.scene.shapes.len() == transparent.scene.shapes.len() + 1
     assert (for s in filled.scene.shapes { if s is .Area { .. } { break true } } else { false })
 }
+
+test "errors name the chart that was asked for, and not the kind of marks that it shares with others" {
+    let rows = "x,y,z,g\n1,2,3,a\n2,3,4,b\n3,5,9,a\n"
+    for (layer, aes, chart) in [("step", "\"x\":\"x\",\"y\":\"y\",\"color\":\"z\"", "step"), ("ecdf", "\"x\":\"x\",\"color\":\"z\"", "ecdf"), ("ridgeline", "\"x\":\"x\",\"y\":\"g\",\"color\":\"z\"", "ridgeline"), ("hexbin", "\"x\":\"x\"", "hexbin"), ("contour", "\"x\":\"x\",\"color\":\"z\"", "contour"), ("ellipse", "\"x\":\"x\"", "ellipse")] {
+        let said = try {
+            let _ = plot_of("{\"data\":\"d\",\"aes\":{$aes},\"layers\":[{\"geom\":\"$layer\"}]}", rows)?
+            ""
+        } catch { Problems { list } => std.text.join([p.message.clone() for p in list], "; ") }
+        assert said.contains("`$chart`")
+    }
+}
+
+test "white points on hexagons can be seen, as on tiles" {
+    let rows = "x,y\n1,2\n2,3\n3,5\n4,4\n5,1\n"
+    for geom in ["tile", "hexbin"] {
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"y\":\"y\"},\"layers\":[{\"geom\":\"$geom\"},{\"geom\":\"point\",\"set\":{\"color\":\"#ffffff\"}}]}", rows)?
+        assert !(for w in p.report.warnings { if w.code == "low_contrast" { break true } } else { false })
+    }
+}
