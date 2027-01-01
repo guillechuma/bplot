@@ -30,6 +30,7 @@ BUGS = [
     ("lost letters give no warning", "lib/table.blood", "table", "    if table.not_utf8() is .Some(p) { table.notes.push(p) }\n", ""),
     # Refuse rather than fake
     ("an error names the kind of mark instead of the chart", "lib/bind.blood", "geometry", "each `${name_of(layer.geom)}` has one color", "each `${name_of(Geom.Line)}` has one color"),
+    ("a bracket misses the middle of wide boxes", "lib/compare.blood", "compare", "split_bars: m.split_bars, ", ""),
     ("a hexbin is taken for tiles with four sides", "lib/draw.blood", "geometry", "draw_tiles(layer.geom is .Hexbin,", "draw_tiles(false,"),
     ("several rows for one bar are drawn over each other", "lib/marks.blood", "plot", "            if c.values.len() > 1 {\n                let name", "            if false {\n                let name"),
     ("shares of negative values are drawn", "lib/marks.blood", "plot", "if position is .Fill && m.value[k] < 0.0 {", "if false {"),

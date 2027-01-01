@@ -320,7 +320,7 @@ priv fn bracket_marks(b: Bound, spec: Spec, u: Uses, rows: Vec<u64>, i: u64) -> 
             if ps.len() == 1 { own.compared[k].alone = .None }
         }
     }
-    Marks { slots: m.slots, skipped: m.skipped.clone(), detail: .Brackets(move own), ..Marks.new() }
+    Marks { slots: m.slots, split_bars: m.split_bars, skipped: m.skipped.clone(), detail: .Brackets(move own), ..Marks.new() }
 }
 
 /// The two groups, and where they are when that isn't clear.

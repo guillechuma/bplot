@@ -14,6 +14,13 @@ priv fn drawn_brackets(p: Plot) -> Vec<Vec<(f64, f64)>> {
     out
 }
 
+/// The middle of each line that shows the median of a standing box.
+priv fn median_places(p: Plot) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for s in p.scene.shapes { if s is .Line { x1, x2, y1, y2, width, .. } { if width == 3.0 && y1 == y2 { out.push((x1 + x2) / 2.0) } } }
+    out
+}
+
 /// What a test found, with a p-value that no comparison accepts if there was nothing to test.
 priv fn sure(o: Option<Outcome>) -> Outcome { o ?? Outcome { middles: (0.0, 0.0), statistic: std.f64.NAN, df: .None, p: std.f64.NAN } }
 
@@ -170,4 +177,16 @@ test "a paired test needs subjects that change differently, beyond rounding" {
     // A small real difference between subjects is still tested.
     let real = plot_of(spec, "g,v,id\nA,1.1,x\nA,1.2,y\nA,1.3000001,z\nB,0.1,x\nB,0.2,y\nB,0.3,z\n")?
     assert real.report.layers[1].comparisons.len() == 1
+}
+
+test "a bracket between colors goes from the middle of one box to the middle of the other" {
+    let p = plot_of(r#"{"data":"d","aes":{"x":"dose","y":"level","color":"sex"},"layers":[{"geom":"box"},{"geom":"bracket"}]}"#, TRIAL)?
+    // The line of a median is as wide as its box.
+    let middles: Vec<f64> = median_places(p)
+    let found = drawn_brackets(p)
+    assert middles.len() == 6 && found.len() == 3
+    // Ends are up to 3 pixels inside, so that neighbors don't touch.
+    for points in found {
+        for end in [points[0].0, points[3].0] { assert (for x in middles { if (x - end).abs() <= 3.01 { break true } } else { false }) }
+    }
 }
