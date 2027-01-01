@@ -9,6 +9,7 @@ GitHub come from its section here.
 - **Errors** name the chart of the spec. One about a `ridgeline` said `density`, one about a `step` or an `ecdf` said `line`, and one about a `hexbin` or a `contour` said `tile`.
 - **White points on a `hexbin`** no longer give the warning `low_contrast`, which compared them with the background.
 - **Shares on a log axis.** A `text` with the `fill` position on a `log` axis could use all the memory of the computer, and on a `logit` axis the plot made no sense. Both are now the error `wrong_scale`, as they were for bars.
+- **Names of cumulative curves.** A `text` after an `ecdf` writes the name of each curve where it ends. The names were left out, with a warning about their size.
 - **Names of ellipses and densities.** A `text` after an `ellipse`, or after a `contour` with the `density` stat, writes the name of each group beside its outline. After a `contour` with `color`, it drew nothing and there was no legend either. After an `ellipse`, names were at a point of the data, sometimes closer to another ellipse.
 
 ## 0.5.0 - 2027-01-01

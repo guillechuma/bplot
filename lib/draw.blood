@@ -75,7 +75,12 @@ priv fn draw_layers(spec: Spec, b: Bound, art: Art, f: Frame, bars_up: bool, bar
                 let first = shapes.len()
                 unsaid = if b.layers[i].names is .Some(j) && spec.layers[j].is_closed() {
                     draw_outline_names(art.palette, art.marks[i], art.marks[j], f, layer, constant, pieces(shapes[under_all..shapes.len()]), mut boxes, mut shapes)
-                } else if b.layers[i].names is .Some(_) { draw_names(art.palette, art.marks[i], f, layer, constant, mut boxes, mut shapes) } else { draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, reach, b.layers[i].tile, tight, under, on_paper, mut faint, bars, mut boxes, mut shapes) }
+                } else if b.layers[i].names is .Some(j) {
+                    let ends = art.marks[i].clone()
+                    // A cumulative curve goes on to the end of the axis.
+                    if spec.layers[j].geom is .Ecdf { for k in 0..ends.x.len() { ends.x[k] = ends.x[k].max(f.xs[ends.panel_of(k)].hi) } }
+                    draw_names(art.palette, ends, f, layer, constant, mut boxes, mut shapes)
+                } else { draw_words(art.palette, art.marks[i], f, art.sizes, layer, b.layers[i].flat, constant, own_color, reach, b.layers[i].tile, tight, under, on_paper, mut faint, bars, mut boxes, mut shapes) }
                 if is_note(layer) { for s in shapes[first..shapes.len()] { if words_box(s) is .Some(p) { notes.push(Note { layer: i, panel: art.marks[i].panel_of(0), box: p }) } } }
             }
         }

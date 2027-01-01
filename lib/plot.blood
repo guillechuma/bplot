@@ -101,8 +101,8 @@ priv fn ready_from(asked: Spec, move columns: ReadColumns, facts: Vec<Fact>) -> 
     check_constants(spec, b)?
     let usable: Vec<UsableRows> = [usable_rows(b, i, spec.layers[i], count) for i in 0..spec.layers.len()]
     for i in 0..usable.len() {
-        // Names of closed lines are about the same rows as the lines.
-        if b.layers[i].names is .Some(j) && spec.layers[j].is_closed() { usable[i] = usable[j].clone() }
+        // These names are about the same rows as their lines, whose places aren't those of the rows.
+        if b.layers[i].names is .Some(j) && (spec.layers[j].is_closed() || spec.layers[j].geom is .Ecdf) { usable[i] = usable[j].clone() }
     }
     for i in 0..usable.len() {
         if spec.layers[i].missing is .Some(.Gap) && !(spec.layers[i].mark() is .Line && spec.layers[i].stat is .Some(.Identity)) {
@@ -130,6 +130,9 @@ priv fn ready_from(asked: Spec, move columns: ReadColumns, facts: Vec<Fact>) -> 
     }
     for i in 0..b.layers.len() {
         if spec.layers[i].geom is .Ecdf | .Qq { rank_axis(mut b, i, spec.layers[i].geom is .Qq, usable[i].drawn)? }
+    }
+    for i in 0..b.layers.len() {
+        if b.layers[i].names is .Some(j) { b.layers[i].y = b.layers[j].y }
     }
     cut_tiles(mut b, spec, usable)?
     work_out_tiles(mut b, spec, usable)?

@@ -95,3 +95,16 @@ test "white points on hexagons can be seen, as on tiles" {
         assert !(for w in p.report.warnings { if w.code == "low_contrast" { break true } } else { false })
     }
 }
+
+test "the name of a cumulative curve is where the curve ends, at the edge of the panel" {
+    for more in ["", ",\"aes\":{\"label\":\"g\"}"] {
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"x\",\"color\":\"g\"},\"layers\":[{\"geom\":\"ecdf\"},{\"geom\":\"text\"$more}]}", "x,g\n1,one\n2,one\n3,one\n5,two\n6,two\n9,two\n")?
+        let edge: f64 = 0.0
+        for s in p.scene.shapes { if s is .Path { points, .. } { edge = edge.max(points[points.len() - 1].0) } }
+        let names: Vec<(f64, f64)> = []
+        for s in p.scene.shapes { if s is .Text { x, y, text, .. } && (text == "one" || text == "two") { names.push((x, y)) } }
+        assert names.len() == 2 && names[0].1 != names[1].1
+        for (x, _) in names { assert x > edge && x < edge + 12.0 }
+        assert p.report.warnings.is_empty()
+    }
+}
