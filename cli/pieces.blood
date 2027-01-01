@@ -12,6 +12,9 @@ priv const LEAST_IN_GROUPS: u64 = 1 << 19
 /// How much of a gzip file is unpacked at a time. It can hold up to a thousand times as much, but rarely more than ten.
 priv const PACKED_PIECE: u64 = 1 << 17
 
+/// How many times larger than itself a gzip file is taken to be at most, before it is unpacked. Tables rarely shrink more.
+priv const MOST_PACKED: u64 = 16
+
 /// A few megabytes of gzip can hold more cells than fit in memory. With more than this, the file is read whole, which
 /// refuses more than [[LARGEST_DATA]].
 priv const MOST_KEPT: u64 = 1 << 31
@@ -32,7 +35,9 @@ priv fn kept(words: Vec<str>, path: str, base: str) -> Option<bplot.Table> needs
     let (size, packed) = try {
         let file = open_file(path, base)? ?? return .None
         defer std.sys.Fs.close(move file) ?? ()
-        (std.sys.Fs.stat_fd(file)?.len, is_packed(file)?)
+        let size = std.sys.Fs.stat_fd(file)?.len
+        // A damaged file can say that it unpacks to gigabytes, and memory is asked for by this.
+        (std.num.min(unpacked_size(file, size)?, MOST_PACKED * size), is_packed(file)?)
     } catch { std.sys.IoError { .. } => return .None }
     let k = bplot.Keeper.new(words.clone(), size)
     if in_pieces(path, base, { piece => let step = k.push(piece); if packed && k.held() > MOST_KEPT { .GiveUp } else { step } }) { .Some(k.table()) } else { .None }
