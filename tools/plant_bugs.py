@@ -32,6 +32,8 @@ BUGS = [
     ("an error names the kind of mark instead of the chart", "lib/bind.blood", "geometry", "each `${name_of(layer.geom)}` has one color", "each `${name_of(Geom.Line)}` has one color"),
     ("a density is named at its rows instead of its lines", "lib/marks.blood", "outlines", "if spec.layers[j].is_closed() { return", "if false { return"),
     ("the name of an outline is written over another line", "lib/outlines.blood", "outlines", "for d in drawn { if crosses(d, around) { cost += d.cost } }", ""),
+    # Not for log as well, which would use all the memory.
+    ("shares go on a logit axis", "lib/bind.blood", "hostile", "(bars || heights || shares) {", "(bars || heights || (shares && kind is .Log)) {"),
     ("a bracket misses the middle of wide boxes", "lib/compare.blood", "compare", "split_bars: m.split_bars, ", ""),
     ("a hexbin is taken for tiles with four sides", "lib/draw.blood", "geometry", "draw_tiles(layer.geom is .Hexbin,", "draw_tiles(false,"),
     ("several rows for one bar are drawn over each other", "lib/marks.blood", "plot", "            if c.values.len() > 1 {\n                let name", "            if false {\n                let name"),

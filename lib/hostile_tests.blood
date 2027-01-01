@@ -217,6 +217,16 @@ test "heights that start at zero refuse a log scale" {
     }
 }
 
+test "shares refuse a scale without zero, instead of using all the memory for its ticks" {
+    for kind in ["log", "logit"] {
+        let said = try {
+            let _ = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"k\",\"y\":\"v\"},\"layers\":[{\"geom\":\"point\"},{\"geom\":\"text\",\"stat\":\"sum\",\"position\":\"fill\"}],\"scales\":{\"y\":{\"type\":\"$kind\"}}}", "k,v\na,0.1\nb,0.2\nc,0.3\n")?
+            ""
+        } catch { Problems { list } => "${list[0].code} ${list[0].at} ${list[0].message}" }
+        assert said == "wrong_scale scales.y.type shares of a whole start at zero, and a $kind scale has no zero"
+    }
+}
+
 test "numbers too large to draw are refused by name" {
     let found = try { let _ = plot_of(r#"{"data":"d","aes":{"x":"x","y":"y"},"layers":[{"geom":"point"}]}"#, "x,y\n1,2\n2,1e200\n")?; "" } catch { Problems { list } => "${list[0].code} ${list[0].message}" }
     assert found == "too_large `y` has numbers above 10¹⁰⁰, which can't be drawn"

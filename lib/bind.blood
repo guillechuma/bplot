@@ -851,12 +851,13 @@ priv fn Binder.side(mut k: Binder, layers: Vec<Uses>, spec: Spec, is_x: bool) ->
     let holds: Option<Holds> = .None
     let names: Option<u64> = .None
     let first = ""
-    let (bars, heights) = (false, false)
+    let (bars, heights, shares) = (false, false, false)
     let meaning: Meaning = .Number
     for i in 0..layers.len() {
         let u = layers[i]
         let along = u.flat == is_x
         if spec.layers[i].geom is .Bar && along { bars = true }
+        if spec.layers[i].position is .Some(.Fill) && along { shares = true }
         let column = if is_x { u.x } else { u.y }
         let counted = column is .None && spec.layers[i].stat is .Some(.Count) | .Some(.Bin) | .Some(.Density) && (u.x is .Some(_) || u.y is .Some(_))
         if counted { heights = true }
@@ -878,9 +879,9 @@ priv fn Binder.side(mut k: Binder, layers: Vec<Uses>, spec: Spec, is_x: bool) ->
     let fits = match kind { .Linear | .Log | .Symlog | .Sqrt | .Logit => holds is .Numbers, .Time => holds is .Times, .Category => holds is .Names }
     if !fits { k.add(Problem { code: "wrong_scale", at: "$at.type", message: "$first holds ${holds.name()}", suggest: if kind is .Category { "set its `fields` entry to `category`" } else { "leave out `type`" } }) }
     if kind is .Logit && fits && meaning is .Percent { k.add(Problem { code: "wrong_scale", at: "$at.type", message: "$first is in percent, and a logit scale needs shares from 0 to 1", suggest: "divide it by 100.0 in `query`, and give it a name without percent, such as `share`" }) }
-    if kind is .Log | .Logit && (bars || heights) {
+    if kind is .Log | .Logit && (bars || heights || shares) {
         let some = for l in spec.layers { if l.geom is .Bar && !(l.stat is .Some(.Bin)) { break true } } else { false }
-        k.add(Problem { code: "wrong_scale", at: "$at.type", message: "${if bars && some { "bars" } else { "counts and densities" }} start at zero, and a ${if kind is .Logit { "logit" } else { "log" }} scale has no zero", suggest: if bars && some { "use `point` instead of `bar`" } else { "leave out `type`" } })
+        k.add(Problem { code: "wrong_scale", at: "$at.type", message: "${if bars && some { "bars" } else if bars || heights { "counts and densities" } else { "shares of a whole" }} start at zero, and a ${if kind is .Logit { "logit" } else { "log" }} scale has no zero", suggest: if bars && some { "use `point` instead of `bar`" } else { "leave out `type`" } })
     }
     if axis.domain is .Some(_) && holds is .Names { k.add(Problem { code: "wrong_scale", at: "$at.domain", message: "$first holds names, so it has no range" }) }
     if axis.sort is .Some(_) {
