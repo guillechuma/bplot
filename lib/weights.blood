@@ -4,7 +4,7 @@ priv fn weighted_summary(stat: Stat, xs: [f64], weights: [f64]) -> f64 {
     let total = sum_of(weights)
     if stat is .Median {
         let order: Vec<u64> = [i for i in 0..xs.len()]
-        order.sort_by({ (i: u64, j: u64) -> std.Ordering => xs[i].cmp(xs[j]) })
+        order.sort_by_key({ (i: u64) -> f64 => xs[i] })
         let running: f64 = 0.0
         // Adding weights like 0.1 misses half of the total by a few last digits.
         let rounding = std.f64.EPSILON * total * xs.len().to_f64()

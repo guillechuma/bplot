@@ -1,12 +1,16 @@
 """Exercise the installed-style CLI in an isolated working directory."""
+import fcntl
 import gzip
 import json
 import math
 import os
+import pty
 import shutil
 import statistics
+import struct
 import subprocess
 import tempfile
+import termios
 import unittest
 from pathlib import Path
 from xml.etree import ElementTree
@@ -397,6 +401,29 @@ class Contract(unittest.TestCase):
         plots = [{k: v for k, v in histogram.items() if k != "data"}, {"aes": {"x": "kind"}, "layers": [{"geom": "bar"}]}]
         figure = json.loads(self.cli("check", "-", stdin=json.dumps({"data": "large.csv", "plots": plots})))
         self.assertEqual([p["rows"]["drawn"] for p in figure["plots"]], [600_000] * 2)
+
+    def in_terminal(self, columns, rows):
+        """The lines that `show` writes in a terminal of this size."""
+        child, terminal = pty.fork()
+        if child == 0:
+            fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+            plain = {**os.environ, "TERM": "xterm", "NO_COLOR": "1"}
+            os.execve(BINARY, [BINARY, "show", str(ROOT / "examples/lines.json"), "--style", "characters"], plain)
+        written = b""
+        try:
+            while part := os.read(terminal, 65536):
+                written += part
+        except OSError:
+            pass  # Linux says that the program closed its end with an error.
+        os.close(terminal)
+        self.assertEqual(os.waitpid(child, 0)[1], 0, written[-500:])
+        return written.decode().splitlines()
+
+    def test_show_fits_the_terminal(self):
+        narrow, wide = self.in_terminal(60, 24), self.in_terminal(90, 40)
+        # Only the plot has dots, and its lines go nearly to the edge. Without a size, it would be 100 wide.
+        widest = [max(len(line) for line in lines if any("⠀" < c <= "⣿" for c in line)) for lines in (narrow, wide)]
+        self.assertTrue(50 < widest[0] <= 60 and 80 < widest[1] <= 90, widest)
 
     def test_help_and_pipes(self):
         self.assertEqual(self.cli("help", "draw"), self.cli("draw", "--help"))

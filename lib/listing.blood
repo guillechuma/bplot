@@ -129,7 +129,7 @@ priv fn list_tiles(b: Bound, u: Uses, m: Marks, mut out: LayerReport) {
     let order: Vec<u64> = [k for k in 0..m.value.len() if !m.value[k].is_nan()]
     let n = order.len()
     if n > MOST_VALUES {
-        order.sort_by({ (p: u64, q: u64) -> std.Ordering => m.value[p].cmp(m.value[q]) })
+        order.sort_by_key({ (p: u64) -> f64 => m.value[p] })
         order = [order[k] for k in 0..n if k < EXTREMES || k >= n - EXTREMES]
         out.listed = "the $EXTREMES lowest and the $EXTREMES highest values"
         out.more = .Some(n - order.len())

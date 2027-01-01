@@ -320,7 +320,7 @@ priv fn trend_marks(b: Bound, level: f64, stat: Stat, u: Uses, rows: Vec<u64>, i
 priv fn smooth_curve(b: Bound, level: f64, across: [f64], up: [f64], mut curve: Curve) -> bool {
     let (kx, ky) = (b.x.kind, b.y.kind)
     let order: Vec<u64> = [j for j in 0..across.len()]
-    order.sort_by({ (p: u64, q: u64) -> std.Ordering => across[p].cmp(across[q]) })
+    order.sort_by_key({ (p: u64) -> f64 => across[p] })
     let (xs, ys): (Vec<f64>, Vec<f64>) = ([across[j] for j in order], [up[j] for j in order])
     let n = xs.len()
     let different: u64 = 1

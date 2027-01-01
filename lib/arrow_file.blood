@@ -10,7 +10,7 @@ priv const ARROW_LIMITS: arrow.IpcReadOptions = arrow.IpcReadOptions { max_decom
 /// Only the columns that are among `words`, if there are any. The others still have to be ones that the package can read.
 pub fn Table.from_arrow(data: [u8], words: Option<Vec<str>> = .None) -> Table fails { Problem } {
     if data.starts_with(b"ARROW1") {
-        let file = arrow.FileReader.with_options(data, ARROW_LIMITS) catch { e => fail arrow_problem(e) }
+        let file = arrow.FileReader.new(data, ARROW_LIMITS) catch { e => fail arrow_problem(e) }
         let columns = ArrowColumns.new(file.schema())
         let table = typed_table(columns.names.clone())?
         columns.choose(mut table, words)
@@ -21,7 +21,7 @@ pub fn Table.from_arrow(data: [u8], words: Option<Vec<str>> = .None) -> Table fa
         table.finish_typed(columns.kinds, columns.zoned, columns.left_out)
         return table
     }
-    let stream = arrow.StreamReader.with_options(data, ARROW_LIMITS) catch { e => fail arrow_problem(e) }
+    let stream = arrow.StreamReader.new(data, ARROW_LIMITS) catch { e => fail arrow_problem(e) }
     let columns = ArrowColumns.new(stream.schema())
     let table = typed_table(columns.names.clone())?
     columns.choose(mut table, words)

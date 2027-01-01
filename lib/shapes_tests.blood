@@ -14,7 +14,7 @@ priv fn forms_in(p: Plot) -> Vec<(PointShape, u32)> {
         if s is .Circle { x, fill, .. } { found.push((x, .Circle, fill >> 8)) }
         if s is .Marker { x, form, fill, .. } { found.push((x, form, fill >> 8)) }
     }
-    found.sort_by({ (a: (f64, PointShape, u32), b: (f64, PointShape, u32)) -> std.Ordering => a.0.cmp(b.0) })
+    found.sort_by_key({ (a: (f64, PointShape, u32)) -> f64 => a.0 })
     [(f.1, f.2) for f in found]
 }
 

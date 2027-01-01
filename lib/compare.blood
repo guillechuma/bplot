@@ -131,7 +131,7 @@ priv fn mann_whitney(a: [f64], b: [f64]) -> Option<Outcome> {
     let all: Vec<f64> = a.to_vec()
     for v in b { all.push(v) }
     let order: Vec<u64> = [i for i in 0..all.len()]
-    order.sort_by({ (i: u64, j: u64) -> std.Ordering => all[i].cmp(all[j]) })
+    order.sort_by_key({ (i: u64) -> f64 => all[i] })
     // Equal values share the average of their ranks.
     let (above, ties): (f64, f64) = (0.0, 0.0)
     let from: u64 = 0
@@ -222,7 +222,7 @@ priv fn away_from_zero(x: f64) -> f64 { if x.abs() < 1.0e-300 { 1.0e-300 } else 
 /// one.
 priv fn holm(ps: Vec<f64>) -> Vec<f64> {
     let order: Vec<u64> = [i for i in 0..ps.len()]
-    order.sort_by({ (i: u64, j: u64) -> std.Ordering => ps[i].cmp(ps[j]) })
+    order.sort_by_key({ (i: u64) -> f64 => ps[i] })
     let out = ps.clone()
     let least: f64 = 0.0
     for k in 0..order.len() {

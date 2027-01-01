@@ -246,7 +246,7 @@ priv fn read_names(mut column: Column, t: Table, at: u64, fixed: bool) {
     if !fixed && numbers {
         let order = [i for i in 0..column.levels.len()]
         let sizes: Vec<f64> = [std.num.parse_f64(l) ?? 0.0 for l in column.levels]
-        order.sort_by({ (a: u64, b: u64) -> std.Ordering => sizes[a].cmp(sizes[b]) })
+        order.sort_by_key({ (a: u64) -> f64 => sizes[a] })
         column.reorder(order)
     }
 }

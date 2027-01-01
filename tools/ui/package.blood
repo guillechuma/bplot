@@ -1,7 +1,7 @@
 /// Pins the version of `ui` that the window is built with. `tools/view.sh` fetches it from here.
 Package {
     name: "bplot_ui_version"
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }

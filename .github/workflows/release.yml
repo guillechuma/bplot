@@ -52,8 +52,8 @@ jobs:
       - if: matrix.container != ''
         run: |
           apt-get update -qq
-          apt-get install -y -qq clang-16 lld-16 binutils curl ca-certificates git python3
-          echo /usr/lib/llvm-16/bin >> "$GITHUB_PATH"
+          apt-get install -y -qq clang-19 lld-19 binutils curl ca-certificates git python3
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false

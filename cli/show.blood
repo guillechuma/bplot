@@ -28,16 +28,16 @@ pub struct Terminal {
 }
 
 /// The terminal that standard output goes to.
-priv fn terminal() -> Terminal needs { std.sys.Env, std.sys.Stdio, std.sys.Tty } {
+priv fn terminal() -> Terminal needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty } {
     let term = std.sys.Env.var("TERM") ?? ""
     let split = for name in ["TMUX", "ZELLIJ", "STY"] { if std.sys.Env.var_non_empty(name) is .Some(_) { break true } } else { false }
     let out = Terminal { images: shows_images(term, std.sys.Env.var("TERM_PROGRAM") ?? "", split) }
     if !std.sys.Stdio.is_tty(1) { return out }
     out.colors = colors_of(term, std.sys.Env.var("COLORTERM") ?? "", std.sys.Env.var_non_empty("NO_COLOR") is .Some(_))
-    let stdout: std.os.Fd = std.os.from_raw(1i32)
-    // Borrowed, so it stays open.
-    defer { let _ = std.os.into_raw(move stdout) }
-    let size = try { std.sys.Tty.winsize(stdout)? } catch { std.sys.IoError { .. } => return out }
+    // The terminal by its name, because taking over descriptor 1 needs the right to call C.
+    let tty = try { std.sys.Fs.open("/dev/tty", .Read)? } catch { std.sys.IoError { .. } => return out }
+    defer { std.sys.close_quiet(move tty) }
+    let size = try { std.sys.Tty.winsize(tty)? } catch { std.sys.IoError { .. } => return out }
     if size.cols > 0 && size.rows > 0 {
         out.columns = size.cols.to_u64()
         out.rows = size.rows.to_u64()
