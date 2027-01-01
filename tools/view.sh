@@ -42,7 +42,8 @@ if ! cmp -s tools/ui/package.lock target/view/pkg/copied.lock; then
             rsync -a --chmod=u+w "$packages/$hash/" "target/view/$path/"
         done
     sed -i.bak 's/Dep { name: "color" }/Dep { name: "color", source: .Blood }/' target/view/pkg/ui/package.blood
-    rm target/view/pkg/ui/package.blood.bak
+    # On a Mac the copy can't be written to, and without -f `rm` would ask about it and wait.
+    rm -f target/view/pkg/ui/package.blood.bak
     cp tools/ui/package.lock target/view/pkg/copied.lock
 fi
 
