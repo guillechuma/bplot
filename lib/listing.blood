@@ -51,6 +51,13 @@ priv fn group_name(b: Bound, u: Uses, split: u64) -> str {
     if split % (n + 1) == n { "No value" } else { b.columns[c].levels[split % (n + 1)].clone() }
 }
 
+/// The names of a cell: its color, its group, and its panel if it isn't the only one.
+priv fn who(b: Bound, u: Uses, c: Cell) -> str {
+    let own = std.text.join([w.clone() for w in [color_name(b, u, c.color), group_name(b, u, c.split)] if w != ""], ", ")
+    let panel = panel_name(b.grid, c.panel)
+    if own != "" && panel != "" { "$own in $panel" } else { "$own$panel" }
+}
+
 /// The name of a cell's color. Points with a number as their color are in one cell, so it has none.
 priv fn cell_color(b: Bound, u: Uses, c: Cell) -> str {
     let at = u.color ?? return ""

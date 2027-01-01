@@ -35,6 +35,8 @@ milliseconds to seconds. Set limits and reference marks in the display unit.
   recipes `volcano`, `agreement`, `both-errors` and `stems`.
 - Use `hexbin` for dense point clouds. Use `contour` with x, y and numeric color
   for a sampled grid. Set `filled` to shade bands.
+- To show where points of two numbers are common, use `contour` with `"stat": "density"` after `point`. Each
+  line holds a share of the points. Name the shares in the caption.
 - Use `paired_by` with a subject ID for repeated measurements. Check the returned
   differences, degrees of freedom and adjusted p-values. State the method in the caption.
 - A mean range accepts `confidence` and either `bootstrap` or `weight`. Use

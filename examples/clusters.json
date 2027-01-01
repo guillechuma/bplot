@@ -1,0 +1,25 @@
+{
+  "data": "penguins.csv",
+  "aes": {
+    "x": "bill_length_mm",
+    "y": "bill_depth_mm",
+    "color": "species"
+  },
+  "layers": [
+    {
+      "geom": "point",
+      "set": {
+        "opacity": 0.35
+      }
+    },
+    {
+      "geom": "contour",
+      "stat": "density"
+    }
+  ],
+  "labels": {
+    "title": "Each species has a bill of its own shape",
+    "caption": "Lines hold 25%, 50% and 75% of the penguins of each species"
+  },
+  "legend": "top"
+}

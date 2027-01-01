@@ -86,6 +86,7 @@ Keys in **bold** are required. Anything not listed here is an error.
 - `bootstrap`: Number of deterministic percentile bootstrap resamples for a mean range (at least 100)
 - `weight`: Nonnegative weights for a sum, mean, median or mean range
 - `missing`: Use drop to remove incomplete rows, error to refuse them or gap for breaks in lines. One of `drop`, `error`, `gap`
+- `shares`: For a `contour` with the `density` stat: how much of the points each line holds, such as `[0.5, 0.95]`. Left out, 0.25, 0.5 and 0.75
 - `bands`: Number of color bands divided by contour lines, from 2 to 100
 - `filled`: Fill the bands between contour levels
 - `bandwidth`: How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail
@@ -192,6 +193,6 @@ Keys in **bold** are required. Anything not listed here is an error.
 | `qq` | `y`, `color` | `color`, `size`, `opacity`, `shape` | `identity` | `identity` |
 | `ridgeline` | `x`, `y`, `color` | `color`, `opacity` | `density` | `identity` |
 | `hexbin` | `x`, `y`, `color` | `opacity` | `count`, `mean`, `median`, `sum` | `identity` |
-| `contour` | `x`, `y`, `color` | `opacity` | `identity` | `identity` |
+| `contour` | `x`, `y`, `color` | `color`, `size`, `opacity` | `identity`, `density` | `identity` |
 
 `histogram` takes the same `aes`, `set` and `position` as `bar`, plus `bins` or `bin_width`.

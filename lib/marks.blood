@@ -46,6 +46,7 @@ struct Marks {
     /// For the report.
     spreads: Vec<Spread>
     fits: Vec<Fit>
+    regions: Vec<Region>
     means: Vec<MeanRange>
     /// Brackets only: where they go, and what they compare.
     versus: Vec<Versus>
@@ -89,7 +90,7 @@ fn Marks.new() -> Marks {
     Marks {
         x: [], y: [], panel: [], split: [], color: [], size: [], shape: [], lo: [], hi: [], from: [], to: []
         value: [], count: [], words: [], row: [], bins: .None, split_bars: false, slots: 1
-        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], means: [], versus: [], compared: [], paired: [], past: [], skipped: [], bare: []
+        low: [], high: [], outliers: [], curves: [], across: false, widths: [], spreads: [], fits: [], regions: [], means: [], versus: [], compared: [], paired: [], past: [], skipped: [], bare: []
     }
 }
 
@@ -176,6 +177,7 @@ priv fn build_marks(b: Bound, spec: Spec, i: u64, rows: Vec<u64>) -> Marks fails
     if layer.geom is .Range { return range_marks(b, spec, u, rows, i)? }
     if layer.geom is .Bracket { return bracket_marks(b, spec, u, rows, i)? }
     if stat is .Density { return density_marks(b, spec, u, rows, i)? }
+    if u.special is .Some(.Contour) { return paired_marks(b, layer, u, rows, i)? }
     if stat is .Linear | .Smooth {
         let m = trend_marks(b, layer.confidence ?? 0.95, stat, u, rows, i)?
         if !u.ends { return m }

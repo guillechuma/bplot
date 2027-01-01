@@ -72,6 +72,11 @@ priv fn read_columns(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared
     for i in 0..spec.layers.len() {
         match asked.layers[i].geom {
             .Contour => {
+                // Lines for each color, as a trend has. See [[paired_marks]].
+                if spec.layers[i].stat is .Some(.Density) { spec.layers[i].geom = .Trend; continue }
+                if spec.aes.color is .None && (if spec.layers[i].aes is .Some(a) { a.color is .None } else { true }) {
+                    fail Problems { list: [Problem { code: "missing_key", at: "aes.color", message: "a `contour` of a grid needs a number column as `color`, for the height", suggest: "set the layer's `stat` to `density` to show where points are common" }] }
+                }
                 spec.layers[i].geom = .Tile
                 spec.layers[i].stat = .Some(.Identity)
             }
@@ -101,6 +106,8 @@ priv fn read_columns(asked: Spec, table: Table, facts: Vec<Fact>, shared: Shared
         }
     }
     let b = bind(mut spec, table, shared)?
+    // Once checked. Elsewhere, a density is a height along one axis.
+    for l in mut spec.layers { if l.geom is .Trend && l.stat is .Some(.Density) { l.stat = .Some(.Smooth) } }
     b.tallies = table.tallies.clone()
     b.wholes = table.wholes.clone()
     b.points = table.points.clone()
@@ -210,6 +217,10 @@ priv fn finished(move r: Ready, placed: Placed) -> (Report, Spec) {
             spec.layers[i].aes = r.asked.layers[i].aes.clone()
             spec.layers[i].geom = g
             report.layers[i].geom = g
+            if g is .Contour && r.spec.layers[i].geom is .Trend {
+                spec.layers[i].stat = .Some(.Density)
+                report.layers[i].stat = .Density
+            }
         }
         if r.b.layers[i].ends {
             spec.layers[i].stat = .None
@@ -284,7 +295,8 @@ priv fn usable_rows(b: Bound, i: u64, layer: Layer, rows: u64) -> UsableRows {
     let out: Vec<Dropped> = []
     if layer.geom is .Rule | .Band || (u.x is .None && u.y is .None) { return UsableRows { drawn: move drawn, dropped: move out } }
     // The ends of a value axis don't remove rows from a sum or a line: that would change the result.
-    let computed = layer.geom is .Bar | .Range | .Bracket || !(layer.stat is .Some(.Identity)) || layer.position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill)
+    // Lines around points say how many are inside, and only points that are shown can be counted.
+    let computed = if u.special is .Some(.Contour) { false } else { layer.geom is .Bar | .Range | .Bracket || !(layer.stat is .Some(.Identity)) || layer.position is .Some(.Stack) | .Some(.Dodge) | .Some(.Fill) }
     let line = layer.geom is .Line || u.ends
     for row in 0..rows {
         let (why, column) = ("", "")
@@ -594,7 +606,8 @@ priv fn resolve(mut spec: Spec, b: Bound, marks: Vec<Marks>) {
                 if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("ink") }
             }
             .Trend => {
-                if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(2.5) }
+                if b.layers[i].special is .Some(.Contour) && spec.layers[i].shares.is_empty() { spec.layers[i].shares = USUAL_SHARES.to_vec() }
+                if spec.layers[i].set.size is .None { spec.layers[i].set.size = .Some(if b.layers[i].special is .Some(.Contour) { 1.5 } else { 2.5 }) }
                 if spec.layers[i].set.color is .None && b.layers[i].color is .None { spec.layers[i].set.color = .Some("ink") }
             }
             .Range => {
@@ -882,6 +895,31 @@ priv fn report_on(asked: Spec, spec: Spec, b: Bound, art: Art, placed: Placed, u
         })
     }
     for i in 0..spec.layers.len() {
+        if art.marks[i].regions.is_empty() { continue }
+        let shares: Vec<str> = ["${short(l.share * 100.0)}%" for l in art.marks[i].regions[0].lines]
+        // Points at the same place are all inside a line, or none of them.
+        let worst: Option<(Region, SharedLine)> = .None
+        let most = 0.05
+        for g in art.marks[i].regions {
+            for l in g.lines {
+                // One point can't be divided.
+                let off = (l.inside.to_f64() - 1.0) / g.rows.to_f64() - l.share
+                if off > most { most = off; worst = .Some((g.clone(), l)) }
+            }
+        }
+        if worst is .Some((g, l)) {
+            warnings.push(Problem { code: "tied_points", at: "layers[$i]", message: "many points are at the same place, so the line for ${short(l.share * 100.0)}% holds ${l.inside} of ${g.rows} points${if g.color != "" { " of ${g.color}" } else if g.group != "" { " of ${g.group}" } else { "" }}${if g.panel != "" { " in ${g.panel}" } else { "" }}", suggest: if b.layers[i].color is .Some(_) { "use `tile` without `color`, which counts the rows at each place, and `facet` for the colors" } else { "use `tile`, which counts the rows at each place" } })
+        }
+        let caption = std.text.ascii_lower_str(spec.labels.caption)
+        let said = for s in shares { if !names_share(caption, s) { break false } } else { true }
+        let u = b.layers[i]
+        let each = "${if u.color is .Some(_) { " of each color" } else if u.group is .Some(_) { " of each group" } else { "" }}${if b.grid.count > 1 { " in each panel" } else { "" }}"
+        notes.push(Problem {
+            code: "shares_of_points", at: "layers[$i]", message: "the ${if shares.len() == 1 { "line holds" } else { "lines hold" }}${if worst is .Some(_) { " at least" } else { "" }} ${std.text.join(shares, ", ")} of the points$each, where they are closest together"
+            suggest: if said { "" } else { "say so in the caption" }
+        })
+    }
+    for i in 0..spec.layers.len() {
         if !(spec.layers[i].geom is .Range) || !(spec.layers[i].stat is .Some(.Mean)) { continue }
         let u = b.layers[i]
         let ranges = art.marks[i].means
@@ -1043,7 +1081,7 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> 
     let layer = spec.layers[i].clone()
     let u = b.layers[i]
     let stat = layer.stat ?? .Identity
-    let out = LayerReport { weight: layer.weight.clone(), confidence: if layer.geom is .Trend || (layer.geom is .Range && stat is .Mean) { .Some(layer.confidence ?? 0.95) } else { .None }, geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.geom is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [], comparisons: [] }
+    let out = LayerReport { weight: layer.weight.clone(), confidence: if (layer.geom is .Trend && !(u.special is .Some(.Contour))) || (layer.geom is .Range && stat is .Mean) { .Some(layer.confidence ?? 0.95) } else { .None }, geom: layer.geom, stat, marks: if layer.geom is .Rule | .Band { 1 } else if layer.geom is .Line { [y for y in m.y if !y.is_nan()].len() } else { m.len() }, values: [], clouds: [], spreads: [], fits: [], ranges: [], comparisons: [] }
     if layer.geom is .Bracket {
         out.comparisons = m.compared[0..std.num.min(m.compared.len(), MOST_VALUES)].to_vec()
         if m.compared.len() > MOST_VALUES { out.more = .Some(m.compared.len() - MOST_VALUES) }
@@ -1065,6 +1103,11 @@ priv fn layer_report(spec: Spec, b: Bound, m: Marks, i: u64, rows: Vec<u64>) -> 
         out.ranges = [m.means[k].clone() for k in some]
         out.listed = listed
         if m.means.len() > some.len() { out.more = .Some(m.means.len() - some.len()) }
+        return out
+    }
+    if m.regions.len() > 0 {
+        out.regions = m.regions[0..std.num.min(m.regions.len(), MOST_VALUES)].to_vec()
+        if m.regions.len() > MOST_VALUES { out.more = .Some(m.regions.len() - MOST_VALUES) }
         return out
     }
     if m.spreads.len() + m.fits.len() > 0 || m.curves.len() > 0 {
@@ -1136,6 +1179,19 @@ priv fn panel_name(g: Grid, i: u64) -> str {
     if g.top.len() == 0 { row } else { "$row, ${g.top[i % g.across]}" }
 }
 
+/// Whether a text has a share such as 5%, and not only 95%.
+priv fn names_share(text: str, share: str) -> bool {
+    let parts = std.text.split(" $text", share)
+    for k in 0..parts.len() - 1 {
+        let before = parts[k]
+        if before.len() == 0 { continue }
+        let last = before.byte(before.len() - 1)
+        // After a digit or a point it is another number.
+        if !(last >= 48 && last <= 57 || last == 46) { return true }
+    }
+    false
+}
+
 /// Whether points have shapes, which nobody can tell apart when they are small.
 priv fn has_shapes(b: Bound, layer: Layer, i: u64) -> bool { b.layers[i].shape is .Some(_) || layer.set.shape is .Some(_) }
 
@@ -1196,7 +1252,7 @@ priv fn layer_warnings(spec: Spec, b: Bound, m: Marks, placed: Placed, i: u64, m
         }
     }
     if layer.geom is .Trend && m.skipped.len() > 0 {
-        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "group has" } else { "groups have" }} too few different places for a trend: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
+        warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "group has" } else { "groups have" }} too few ${if b.layers[i].special is .Some(.Contour) { "different pairs for a density" } else { "different places for a trend" }}: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })
     }
     if layer.geom is .Range && m.skipped.len() > 0 {
         warnings.push(Problem { code: "too_few_rows", at: at.clone(), message: "${m.skipped.len()} ${if m.skipped.len() == 1 { "mean has" } else { "means have" }} only one observation and no interval: ${std.text.join(m.skipped[0..std.num.min(m.skipped.len(), 5)].to_vec(), ", ")}" })

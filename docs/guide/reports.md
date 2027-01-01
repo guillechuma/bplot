@@ -15,7 +15,7 @@ to get the report with the image. Piping either command also selects JSON.
    `values` and `ranges` have the numbers behind bars, lines, tiles, means and up to 30 points, so quote those
    instead of reading them off the image. More points than that are summed up in `clouds`, one for each color, shape
    and panel: the lowest, median and highest `x` and `y`, and the correlation `r`. Beside names, `spreads` has their
-   quartiles per panel, color and shape instead. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
+   quartiles per panel, color and shape instead. `regions` has the lines around points, with how many are inside each. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
    `comparisons` has the computed p-values behind brackets. JSON statistics keep the computed
    precision, so values may have more digits than in earlier reports. Display labels still round.
    `rows` is how many rows a mean or median stands for.

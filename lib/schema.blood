@@ -39,6 +39,7 @@ pub enum KeyType {
     TextList
     /// Two names for each item.
     Pairs
+    Shares
 }
 
 pub struct Key {
@@ -130,6 +131,7 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("bootstrap", .Whole { lo: 1, hi: 100000 }, "Number of deterministic percentile bootstrap resamples for a mean range (at least 100)")
             key("weight", .Column, "Nonnegative weights for a sum, mean, median or mean range")
             key("missing", .Names { names: spec_names<MissingPolicy>() }, "Use drop to remove incomplete rows, error to refuse them or gap for breaks in lines")
+            key("shares", .Shares, "For a `contour` with the `density` stat: how much of the points each line holds, such as `[0.5, 0.95]`. Left out, 0.25, 0.5 and 0.75")
             key("bands", .Whole { lo: 1, hi: 100 }, "Number of color bands divided by contour lines, from 2 to 100")
             key("filled", .Bool, "Fill the bands between contour levels")
             key("bandwidth", .Number { lo: 0.0, hi: std.f64.INFINITY }, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. Smaller shows more detail")
@@ -246,6 +248,7 @@ priv fn key_schema(k: Key) -> str {
         .Palette => "{\"anyOf\":[{\"enum\":${std.json.encode(palette_names())}},{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"minItems\":1}],$about}"
         .Theme => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"},${schema_of("theme")}],$about}"
         .ThemeName => "{\"anyOf\":[{\"enum\":${std.json.encode(theme_names())}},{\"type\":\"string\",\"pattern\":\"[.]json$$\"}],$about}"
+        .Shares => "{\"type\":\"array\",\"items\":{\"type\":\"number\",\"exclusiveMinimum\":0,\"exclusiveMaximum\":1},\"minItems\":1,\"maxItems\":$MOST_SHARES,\"uniqueItems\":true,$about}"
         .Pairs => "{\"type\":\"array\",\"items\":{\"type\":\"array\",\"items\":{\"type\":[\"string\",\"number\"]},\"minItems\":2,\"maxItems\":2},$about}"
         .TextList => "{\"type\":\"array\",\"items\":{\"type\":\"string\"},$about}"
     }

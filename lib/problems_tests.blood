@@ -33,6 +33,8 @@ test "each mistake and each hint is found" {
         ("range_of_mean", r#""aes":{"x":"g","y":"v"},"layers":[{"geom":"range"}]"#, "g,v\nA,1\nA,2\nB,3\nB,5\n")
         ("set_twice", r#""aes":{"x":"v","y":"v"},"layers":[{"geom":"point","aes":{"color":"g"},"set":{"color":"ink"}}]"#, "g,v\nA,1\nB,2\n")
         ("several_values_per_x", r#""aes":{"x":"a","y":"b"},"layers":[{"geom":"line"}]"#, "a,b\n1,1\n1,5\n2,2\n2,6\n")
+        ("shares_of_points", r#""aes":{"x":"a","y":"b"},"layers":[{"geom":"contour","stat":"density"}]"#, numbered("a,b", "#.5,1#", 20))
+        ("tied_points", r#""aes":{"x":"a","y":"b"},"layers":[{"geom":"contour","stat":"density"}]"#, "${numbered("a,b", "1,1", 15)}2,2\n3,1\n1,4\n5,2\n4,4\n")
         ("theme_not_read", "\"aes\":{\"x\":\"v\",\"y\":\"v\"},\"theme\":\"mine.json\",$points", "v\n1\n2\n")
         ("too_many_panels", "\"aes\":{\"x\":\"v\",\"y\":\"v\"},\"facet\":{\"wrap\":\"g\"},$points", numbered("g,v", "name #,#", 200))
         ("two_scales", r#""aes":{"x":"v","y":"v"},"layers":[{"geom":"point","aes":{"color":"g"}},{"geom":"line","aes":{"color":"h"}}]"#, "g,h,v\nA,X,1\nB,Y,2\n")

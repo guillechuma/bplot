@@ -38,7 +38,7 @@ priv fn cut_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Pro
     if u.special is .Some(.Contour) {
         let c = u.color ?? fail one(Problem { code: "missing_key", at: "aes.color", message: "contours need a numeric height column" })
         if !(b.x.holds is .Numbers && b.y.holds is .Numbers && b.columns[c].meaning.is_numeric()) {
-            fail one(Problem { code: "wrong_meaning", at: "layers[$i]", message: "contours need numeric x, y and color" })
+            fail one(Problem { code: "wrong_meaning", at: "layers[$i]", message: "contours of a grid need numeric x, y and color", suggest: "set the layer's `stat` to `density` to show where points are common" })
         }
     }
     if u.special is .Some(.Hexbin) && (!(b.x.holds is .Numbers) || !(b.y.holds is .Numbers)) {
@@ -58,8 +58,8 @@ priv fn cut_tiles(mut b: Bound, spec: Spec, usable: Vec<UsableRows>) fails { Pro
         b.cut_x = .Some(x)
         b.cut_y = .Some(y)
     } else {
-        if !(b.x.holds is .Names) { b.cut_x = .Some(cut_axis(b.columns[u.x ?? 0], b.x.kind, rows, count, spec.layers[i], i, "x")?) }
-        if !(b.y.holds is .Names) { b.cut_y = .Some(cut_axis(b.columns[u.y ?? 0], b.y.kind, rows, count, spec.layers[i], i, "y")?) }
+        if !(b.x.holds is .Names) { b.cut_x = .Some(cut_axis(b.columns[u.x ?? 0], b.x.kind, rows, count, spec.layers[i], i, "x", u.special is .Some(.Contour))?) }
+        if !(b.y.holds is .Names) { b.cut_y = .Some(cut_axis(b.columns[u.y ?? 0], b.y.kind, rows, count, spec.layers[i], i, "y", u.special is .Some(.Contour))?) }
     }
     if u.special is .Some(.Contour) {
         for cut in [b.cut_x.clone(), b.cut_y.clone()] {
@@ -84,7 +84,7 @@ priv fn Bound.stepped(mut b: Bound, c: u64, cut: Cut, rows: Vec<u64>) -> u64 {
 }
 
 /// `count` is how many rows of the file `rows` stand for. See [[Reducer]].
-priv fn cut_axis(c: Column, kind: ScaleKind, rows: Vec<u64>, count: u64, layer: Layer, i: u64, channel: str) -> Cut fails { Problems } {
+priv fn cut_axis(c: Column, kind: ScaleKind, rows: Vec<u64>, count: u64, layer: Layer, i: u64, channel: str, lines: bool) -> Cut fails { Problems } {
     let positions: Vec<f64> = [kind.even(c.values[r]) for r in rows]
     let steps = positions.clone()
     std.slice.sort_f64(mut steps)
@@ -97,7 +97,7 @@ priv fn cut_axis(c: Column, kind: ScaleKind, rows: Vec<u64>, count: u64, layer: 
         if !worked {
             fail one(Problem {
                 code: "uneven_tiles", at: "aes.$channel", message: "the values of `${c.name}` aren't evenly spaced, so tiles on them would leave gaps or overlap"
-                suggest: "set `bins` to 30 and `stat` to `mean` in this layer"
+                suggest: if lines { "set the layer's `stat` to `density` to show where points are common, or give a row for each place on a grid" } else { "set `bins` to 30 and `stat` to `mean` in this layer" }
             })
         }
     }

@@ -68,6 +68,16 @@ A `format` with `e` writes powers of ten: `{.2e}` shows 1500000 as 1.50×10⁶, 
 - A range that ends at the points of another layer, as in a stem plot, has no short strokes at its ends.
 - The errors of x were drawn on the y axis without a word when the range had both `x` and `y`. That is now an error, `wrong_axis`, which says how to write it. It comes when another layer shows `y`, every `x` is between the ends and most of `y` isn't.
 
+### Where points are common
+
+A `contour` with `"stat": "density"` draws lines around the places where the points of two number columns are closest together, for each color and panel. Each line holds a share of the points: 25%, 50% and 75%, or the ones in `shares`, such as `[0.5, 0.95]`. The report counts the points that really are inside each line. See the recipe `clusters`.
+
+- The spread of each point follows the correlation of the two columns, so the lines also fit narrow diagonal clouds. It is narrower when the points are in parts, such as separate clouds or a ring.
+- The lines stop at zero when the whole column has no negative numbers, and at 100%.
+- Each group needs 10 rows. Groups with fewer have no lines, and a warning names them.
+- When many points are at the same place, a line can hold much more than its share. A warning says how much.
+- A `trend` that leaves out groups with too few places now names them by color, `group` and panel. With `aes.group`, the warning had no name.
+
 ### Ticks that a format would round
 
 With a `format` such as `{.0f}`, an axis with ticks at 0, 2.5, 5, 7.5 and 10 said 0, 3, 5, 8 and 10. Now an axis has fewer ticks when the format would write some as another number: 0, 5 and 10. If fewer than two are left, as from 0.2 to 0.8, the ticks get the digits that they need. So do ticks on a log axis, such as 0.01, 0.1 and 1, and ticks that the spec chooses, unless they are only rounded a little.

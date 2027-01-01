@@ -1,0 +1,342 @@
+namespace bplot
+
+/// From -0.5 to 0.5, in steps that add up without rounding.
+priv fn even_number(mut state: u64) -> f64 {
+    state = (state * 1103515245 + 12345) % 2147483648
+    (state / 65536 % 1024).to_f64() / 1024.0 - 0.5
+}
+
+/// Pairs around two places, the second with a third of them. `seed` moves them.
+priv fn cloud(seed: u64, n: u64, tilt: f64) -> (Vec<f64>, Vec<f64>) {
+    let state = seed
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([], [])
+    for i in 0..n {
+        // Sums of uniform numbers are nearly normal.
+        let (a, b): (f64, f64) = (0.0, 0.0)
+        for _ in 0..6 { a += even_number(mut state); b += even_number(mut state) }
+        let off = if i % 3 == 0 { 5.0 } else { 0.0 }
+        xs.push(a + off)
+        ys.push(tilt * a + (1.0 - tilt * tilt).sqrt() * b + off)
+    }
+    (xs, ys)
+}
+
+/// Whether a place is inside closed lines: a ray from it crosses them an odd number of times.
+priv fn within_lines(lines: Vec<Vec<(f64, f64)>>, x: f64, y: f64) -> bool {
+    let odd = false
+    for line in lines {
+        for k in 1..line.len() {
+            let (p, q) = (line[k - 1], line[k])
+            if (p.1 > y) != (q.1 > y) && x < p.0 + (y - p.1) / (q.1 - p.1) * (q.0 - p.0) { odd = !odd }
+        }
+    }
+    odd
+}
+
+test "a line has as many points inside as its share says" {
+    for (seed, n, tilt) in [(1u64, 30u64, 0.0f64), (2, 200, 0.9), (3, 400, -0.97), (4, 1000, 0.5)] {
+        let (xs, ys) = cloud(seed, n, tilt)
+        let s = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+        let falling: Vec<f64> = [0.0 - s.height(xs[i], ys[i]) for i in 0..n]
+        std.slice.sort_f64(mut falling)
+        for h in mut falling { h = 0.0 - h }
+        for share in [0.1f64, 0.5, 0.9] {
+            let (z, count) = level_for(falling, share)
+            let lines = s.lines(z)
+            for line in lines { assert line[0] == line[line.len() - 1] }
+            assert [i for i in 0..n if within_lines(lines, xs[i], ys[i])].len() == count
+            assert count == (share * n.to_f64()).round().to_u64()
+        }
+    }
+}
+
+test "the surface is the sum of tilted bumps on the points" {
+    let (xs, ys) = cloud(5, 60, 0.8)
+    let s = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    let sums: Vec<f64> = []
+    for (x, y) in [(0.2f64, 0.1f64), (5.5, 4.6)] {
+        let total = 0.0
+        for i in 0..xs.len() {
+            let (a, b) = ((x - xs[i]) / s.wide, (y - ys[i]) / s.tall)
+            total += std.f64.exp((a * a - 2.0 * s.tilt * a * b + b * b) / (-2.0 * (1.0 - s.tilt * s.tilt)))
+        }
+        sums.push(total)
+    }
+    assert ((s.height(5.5, 4.6) / s.height(0.2, 0.1)) / (sums[1] / sums[0]) - 1.0).abs() < 0.02
+}
+
+test "lines move and grow with the points" {
+    let (xs, ys) = cloud(6, 100, 0.55)
+    let a = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    let b: Surface = surface_of([1000.0 + 64.0 * x for x in xs], [0.25 * y - 3.0 for y in ys], Limits {}, Limits {}) ?? { assert false; return }
+    assert (a.tilt - b.tilt).abs() < 1.0e-9 && (64.0 * a.wide / b.wide - 1.0).abs() < 1.0e-9 && (0.25 * a.tall / b.tall - 1.0).abs() < 1.0e-9
+    assert (a.height(0.3, 0.4) / b.height(1019.2, -2.9) - 1.0).abs() < 1.0e-6
+}
+
+test "a point far away hardly tilts or widens the density" {
+    let (all_x, all_y) = cloud(7, 300, 0.0)
+    // Only the first of the two places.
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([all_x[i] for i in 0..300 if i % 3 != 0], [all_y[i] for i in 0..300 if i % 3 != 0])
+    let before = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    xs.push(40.0)
+    ys.push(40.0)
+    let after = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    assert (after.tilt - before.tilt).abs() < 0.05 && (after.wide * after.bump / before.wide - 1.0).abs() < 0.05
+}
+
+test "pairs that share a rank get its average" {
+    assert ranks_of([3.0, 1.0, 3.0, 2.0, 3.0]) == [3.0, 0.0, 3.0, 1.0, 3.0]
+}
+
+priv fn contour_of(data: str, more: str = "") -> Plot fails { Problems } {
+    plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"a\",\"y\":\"b\"},\"layers\":[{\"geom\":\"contour\",\"stat\":\"density\"$more}]}", data)?
+}
+
+priv fn pairs_csv(xs: [f64], ys: [f64]) -> str { "a,b\n${std.text.join(["${xs[i]},${ys[i]}\n" for i in 0..xs.len()], "")}" }
+
+test "lines of numbers that can't be negative stop at zero" {
+    // Opposite ways, so what zero mirrors is tilted against the points.
+    let (xs, ys) = cloud(8, 400, -0.9)
+    let (up, down) = ([std.f64.exp(x / 2.0) for x in xs], [std.f64.exp(y / 2.0) for y in ys])
+    let zero = Limits { lo: 0.0 }
+    let s = surface_of(up, down, zero, zero) ?? { assert false; return }
+    let falling: Vec<f64> = [0.0 - s.height(up[i], down[i]) for i in 0..up.len()]
+    std.slice.sort_f64(mut falling)
+    let lines = within(within(s.lines(0.0 - falling[360]), zero, false), zero, true)
+    assert lines.len() > 0
+    for line in lines {
+        for p in line { assert p.0 >= 0.0 && p.1 >= 0.0 }
+        // No straight line across the plot joins two ends at zero.
+        for k in 1..line.len() { assert (line[k].0 - line[k - 1].0).abs() < s.wide && (line[k].1 - line[k - 1].1).abs() < s.tall * 2.0 }
+    }
+    let p = contour_of(pairs_csv(up, down), ",\"shares\":[0.9]")?
+    assert p.report.layers[0].regions[0].lines == [SharedLine { share: 0.9, inside: 360 }]
+}
+
+test "the report says what the lines hold, and a caption can settle it" {
+    let (xs, ys) = cloud(9, 40, 0.3)
+    let data = pairs_csv(xs, ys)
+    let p = contour_of(data)?
+    let l = p.report.layers[0].clone()
+    assert l.geom is .Contour && l.stat is .Density && l.confidence is .None
+    assert [s.inside for s in l.regions[0].lines] == [10, 20, 30] && l.regions[0].rows == 40
+    assert p.resolved.layers[0].shares == [0.25, 0.5, 0.75] && p.resolved.layers[0].geom is .Contour && p.resolved.layers[0].stat is .Some(.Density)
+    let note = [n.clone() for n in p.report.notes if n.code == "shares_of_points"]
+    assert note.len() == 1 && note[0].message.contains("25%, 50%, 75%") && note[0].suggest != ""
+    let said = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"a\",\"y\":\"b\"},\"layers\":[{\"geom\":\"contour\",\"stat\":\"density\"}],\"labels\":{\"caption\":\"Lines hold 25%, 50% and 75% of the points\"}}", data)?
+    assert (for n in said.report.notes { if n.code == "shares_of_points" { break n.suggest == "" } } else { false })
+}
+
+test "points at the same place aren't said to be a share" {
+    let p = contour_of("${numbered("a,b", "1,1", 15)}2,2\n3,1\n1,4\n5,2\n4,4\n")?
+    let tied = [w.clone() for w in p.report.warnings if w.code == "tied_points"]
+    assert tied.len() == 1 && tied[0].message.contains("the line for 25% holds 15 of 20 points")
+    assert (for n in p.report.notes { if n.code == "shares_of_points" { break n.message.contains("at least 25%") } } else { false })
+}
+
+test "groups with too few pairs are named, and none at all is an error" {
+    let data = "a,b,g\n"
+    for i in 0..12 { data.push("$i,${i * i % 7},many\n") }
+    for i in 0..9 { data.push("$i,${i * i % 5},few\n") }
+    let p = plot_of(r#"{"data":"d","aes":{"x":"a","y":"b","color":"g"},"layers":[{"geom":"contour","stat":"density"}]}"#, data)?
+    assert [r.color.clone() for r in p.report.layers[0].regions] == ["many"]
+    assert (for w in p.report.warnings { if w.code == "too_few_rows" { break w.message.contains("few") } } else { false })
+    for rows in [numbered("a,b", "#,1#", 9), numbered("a,b", "#,3", 50), numbered("a,b", "3,4", 50)] {
+        assert (try { let _ = contour_of(rows)?; "" } catch { Problems { list } => list[0].code.clone() }) == "too_few_rows"
+    }
+}
+
+test "a contour of a density takes its own keys only" {
+    let data = numbered("a,b", "#,1#", 20)
+    for (more, code) in [(",\"filled\":true", "not_for_stat"), (",\"bands\":4", "not_for_stat"), (",\"bandwidth\":2", "not_for_geom"), (",\"confidence\":0.9", "not_for_geom"), (",\"shares\":[50]", "out_of_range"), (",\"shares\":[]", "out_of_range"), (",\"shares\":[0.5,0.5]", "out_of_range"), (",\"shares\":[0.5,1]", "out_of_range")] {
+        let found = try { let _ = contour_of(data, more)?; "" } catch { Problems { list } => list[0].code.clone() }
+        assert found == code
+    }
+    for layer in [r#"{"geom":"contour","shares":[0.5]}"#, r#"{"geom":"trend","shares":[0.5]}"#, r#"{"geom":"contour","set":{"size":3}}"#] {
+        assert (try { let _ = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"a\",\"y\":\"b\",\"color\":\"b\"},\"layers\":[$layer]}", data)?; "" } catch { Problems { list } => list[0].code.clone() }) != ""
+    }
+}
+
+test "the lines fit each of several clouds, and a single one keeps the usual width" {
+    let (all_x, all_y) = cloud(10, 300, 0.0)
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([all_x[i] + if i % 3 == 0 { 20.0 } else { 0.0 } for i in 0..300], [all_y[i] + if i % 3 == 0 { 20.0 } else { 0.0 } for i in 0..300])
+    let s = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    // One is far up and to the right of the other, and neither is tilted.
+    assert s.wide < 0.3 * pair_width(xs) && s.tilt == 0.0 && tilt_of(ranks_of(xs), ranks_of(ys)) > 0.6
+    let (one_x, one_y): (Vec<f64>, Vec<f64>) = ([all_x[i] for i in 0..300 if i % 3 != 0], [all_y[i] for i in 0..300 if i % 3 != 0])
+    let one = surface_of(one_x, one_y, Limits {}, Limits {}) ?? { assert false; return }
+    assert one.wide > 0.95 * pair_width(one_x)
+}
+
+test "rounded numbers don't make the density narrow" {
+    // All pairs are in the data many times. Each other time isn't a neighbor.
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([], [])
+    for i in 0..600 { xs.push((i % 5 + i % 3).to_f64()); ys.push((i % 4 + i % 7 / 2).to_f64()) }
+    let s = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    assert s.wide == pair_width(xs)
+    assert times_of_pairs(ranks_of([1.0, 1.0, 2.0, 1.0]), ranks_of([5.0, 5.0, 5.0, 6.0])).0 == [2.0, 2.0, 1.0, 1.0]
+}
+
+test "a line goes around points at the same place" {
+    let (xs, ys) = cloud(11, 60, 0.0)
+    for _ in 0..30 { xs.push(0.0); ys.push(0.0) }
+    let s = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    let falling: Vec<f64> = [0.0 - s.height(xs[i], ys[i]) for i in 0..xs.len()]
+    std.slice.sort_f64(mut falling)
+    for h in mut falling { h = 0.0 - h }
+    let here = s.height(0.0, 0.0)
+    for k in 1..20 {
+        let (z, count) = level_for(falling, k.to_f64() / 20.0)
+        assert here > z * 1.0000001 || here < z * 0.9999999
+        assert [h for h in falling if h > z].len() == count
+    }
+}
+
+test "lines near zero are closed, or end at zero" {
+    let zero = Limits { lo: 0.0 }
+    for tilt in [-0.97f64, 0.97] {
+        // Many are next to zero on x, and none on y. What zero mirrors there is far from all points.
+        let (xs, ys) = cloud(20, 400, tilt)
+        let (up, down): (Vec<f64>, Vec<f64>) = ([x.abs() for x in xs], [if xs[i] < 0.0 { 30.0 - ys[i] } else { 30.0 + ys[i] } for i in 0..400])
+        let s = surface_of(up, down, zero, zero) ?? { assert false; return }
+        let falling: Vec<f64> = [0.0 - s.height(up[i], down[i]) for i in 0..up.len()]
+        std.slice.sort_f64(mut falling)
+        for h in mut falling { h = 0.0 - h }
+        for share in [0.25f64, 0.5, 0.75, 0.95] {
+            for line in within(within(s.lines(level_for(falling, share).0), zero, false), zero, true) {
+                let (first, last) = (line[0], line[line.len() - 1])
+                assert first == last || (first.0.min(first.1) < 1.0e-9 && last.0.min(last.1) < 1.0e-9)
+            }
+        }
+    }
+}
+
+test "the whole column decides where lines stop, and 100% is the end on a log axis too" {
+    let data = "a,b,g\n"
+    let (xs, ys) = cloud(12, 60, 0.0)
+    for i in 0..60 { data.push("${std.f64.exp(xs[i] / 3.0) / 4.0},${ys[i]},over\n${-3.0 - std.f64.exp(xs[i] / 3.0)},${ys[i]},under\n") }
+    let spec = Spec.parse(r#"{"data":"d","aes":{"x":"a","y":"b","color":"g"},"layers":[{"geom":"contour","stat":"density"}]}"#)?
+    let p = draw(spec, Table.parse(std.bytes.of_str(data)) ?? { assert false; return })?
+    let closed: u64 = 0
+    for s in p.scene.shapes { if s is .Path { points, width, .. } && width == 1.5 && points.len() > 10 { assert points[0] == points[points.len() - 1]; closed += 1 } }
+    assert closed >= 6
+    let plain = Table.parse(std.bytes.of_str("a\n0.5\n0.9\n-3.0\n")) ?? { assert false; return }
+    let numbers = plain.column(0, Field { levels: [] })
+    assert limits_of(numbers, .Linear, [0, 1]).lo == 0.0 && limits_of(numbers, .Linear, [0, 1, 2]).lo == std.f64.NEG_INFINITY && limits_of(numbers, .Log, [0, 1]).lo == std.f64.NEG_INFINITY
+    let table = Table.parse(std.bytes.of_str("a\n0.5\n0.9\n1.0\n")) ?? { assert false; return }
+    let share = Column { meaning: .Fraction, ..table.column(0, Field { levels: [] }) }
+    assert limits_of(share, .Linear, [0, 1, 2]).hi == 1.0 && limits_of(share, .Log, [0, 1, 2]).hi == 0.0
+}
+
+test "only points that are shown count, whichever axis has a domain" {
+    let (xs, ys) = cloud(13, 90, 0.0)
+    xs.push(0.0)
+    ys.push(50000.0)
+    let data = pairs_csv(xs, ys)
+    let ends = "{\"domain\":[-3,3]}"
+    for axis in ["x", "y"] {
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"a\",\"y\":\"b\"},\"layers\":[{\"geom\":\"contour\",\"stat\":\"density\"}],\"scales\":{\"$axis\":$ends}}", data)?
+        let r = p.report.layers[0].regions[0].clone()
+        assert r.rows <= 61 && r.rows > 50
+        if axis == "y" { assert r.bandwidth[1] < 1.0 }
+    }
+}
+
+test "the report gives dates in days, and names groups" {
+    let data = "day,v,who\n"
+    for i in 0..20 { data.push("2024-01-${10 + i},${i * i % 7},ann\n2024-01-${10 + i},${i * i % 5},bob\n") }
+    for i in 0..5 { data.push("2024-01-${10 + i},$i,cleo\n") }
+    let p = plot_of(r#"{"data":"d","aes":{"x":"day","y":"v","group":"who"},"layers":[{"geom":"contour","stat":"density"}]}"#, data)?
+    let regions = p.report.layers[0].regions.clone()
+    assert [r.group.clone() for r in regions] == ["ann", "bob"]
+    assert regions[0].bandwidth[0] > 0.5 && regions[0].bandwidth[0] < 10.0
+    assert (for w in p.report.warnings { if w.code == "too_few_rows" { break w.message.ends_with(": cleo") } } else { false })
+    assert (for n in p.report.notes { if n.code == "shares_of_points" { break n.message.contains("of each group") } } else { false })
+}
+
+test "a share in a caption is the whole number" {
+    assert names_share("5% and 95%", "5%") && names_share("Lines hold 95% and 5%", "5%") && names_share("25%", "25%")
+    assert !names_share("Lines hold 95%", "5%") && !names_share("n = 125% of", "25%") && !names_share("2.5%", "5%") && !names_share("", "5%")
+}
+
+test "contours without the density stat say how to get it" {
+    let data = "a,b,g\n"
+    for i in 0..20 { data.push("${i.to_f64().sqrt()},${i * i % 7}.25,${["x", "y"][i % 2]}\n") }
+    for aes in [r#"{"x":"a","y":"b"}"#, r#"{"x":"a","y":"b","color":"g"}"#, r#"{"x":"a","y":"b","color":"b"}"#] {
+        let found = try { let _ = plot_of("{\"data\":\"d\",\"aes\":$aes,\"layers\":[{\"geom\":\"contour\"}]}", data)?; "" } catch { Problems { list } => list[0].suggest.clone() }
+        assert found.contains("`stat` to `density`")
+    }
+}
+
+test "points at a limit don't tilt the others" {
+    let (xs, ys) = cloud(14, 300, 0.0)
+    let (ax, ay): (Vec<f64>, Vec<f64>) = ([xs[i] for i in 0..300 if i % 3 != 0], [ys[i] for i in 0..300 if i % 3 != 0])
+    for _ in 0..100 { ax.push(-3.0); ay.push(-3.0) }
+    let s = surface_of(ax, ay, Limits {}, Limits {}) ?? { assert false; return }
+    assert s.tilt == 0.0 && tilt_of(ranks_of(ax), ranks_of(ay)) > 0.5
+    // Also when they are so near that the width is the usual one.
+    let (bx, by): (Vec<f64>, Vec<f64>) = ([xs[i] for i in 0..300 if i % 3 != 0], [ys[i] for i in 0..300 if i % 3 != 0])
+    for _ in 0..100 { bx.push(-1.5); by.push(-1.5) }
+    let near = surface_of(bx, by, Limits {}, Limits {}) ?? { assert false; return }
+    assert near.wide > IN_PARTS * pair_width(bx) && near.tilt == 0.0
+}
+
+test "very small numbers have the same lines as others" {
+    let (xs, ys) = cloud(15, 100, 0.55)
+    let a = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    let b = surface_of([x * 1.0e-250 for x in xs], ys, Limits {}, Limits {}) ?? { assert false; return }
+    assert (b.wide / a.wide / 1.0e-250 - 1.0).abs() < 1.0e-9 && (b.tilt - a.tilt).abs() < 1.0e-9
+}
+
+test "subjects that are measured twice aren't clouds of their own" {
+    let (one_x, one_y) = cloud(16, 300, 0.0)
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([], [])
+    let state: u64 = 17
+    for i in 0..300 {
+        if i % 3 == 0 { continue }
+        for _ in 0..2 { xs.push(one_x[i] + 0.1 * even_number(mut state)); ys.push(one_y[i] + 0.1 * even_number(mut state)) }
+    }
+    let s = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    assert s.wide > 0.9 * pair_width(xs)
+}
+
+test "a tilt that suits the points stays, with many at a limit or in bands" {
+    let (all_x, all_y) = cloud(18, 600, 0.95)
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([all_x[i] for i in 0..600 if i % 3 != 0], [all_y[i] for i in 0..600 if i % 3 != 0])
+    let (ax, ay) = (xs.clone(), ys.clone())
+    for _ in 0..60 { ax.push(-2.0); ay.push(-2.0) }
+    let at_limit = surface_of(ax, ay, Limits {}, Limits {}) ?? { assert false; return }
+    assert at_limit.tilt > 0.9
+    let alone = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    assert alone.tilt > 0.9
+    let bands = surface_of(xs, [ys[i] + if i % 2 == 0 { 1.5 } else { 0.0 } for i in 0..xs.len()], Limits {}, Limits {}) ?? { assert false; return }
+    assert bands.tilt > 0.3
+}
+
+test "the order of rows doesn't change the lines" {
+    let (xs, ys) = cloud(19, 1500, 0.4)
+    let a = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    let b = surface_of([xs[1499 - i] for i in 0..1500], [ys[1499 - i] for i in 0..1500], Limits {}, Limits {}) ?? { assert false; return }
+    assert (a.wide / b.wide - 1.0).abs() < 1.0e-9 && (a.tilt - b.tilt).abs() < 1.0e-9
+}
+
+test "clouds that are tilted the same way keep their tilt and have a smaller width" {
+    let (all_x, all_y) = cloud(21, 450, 0.9)
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([all_x[i] + if i % 2 == 0 { 20.0 } else { 0.0 } for i in 0..450 if i % 3 != 0], [all_y[i] + if i % 2 == 0 { 20.0 } else { 0.0 } for i in 0..450 if i % 3 != 0])
+    let s = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    assert s.tilt > 0.9 && s.wide < 0.5 * pair_width(xs)
+}
+
+test "points at a limit don't make the lines around the others narrow" {
+    // Counts that have nothing to do with each other, and as many pairs of zeros.
+    let (all_x, all_y) = cloud(22, 750, 0.0)
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([(8.0 + 4.0 * all_x[i]).round() for i in 0..750 if i % 3 != 0], [(8.0 + 4.0 * all_y[i]).round() for i in 0..750 if i % 3 != 0])
+    for _ in 0..500 { xs.push(0.0); ys.push(0.0) }
+    let s = surface_of(xs, ys, Limits {}, Limits {}) ?? { assert false; return }
+    assert s.tilt == 0.0 && s.wide > 0.9 * pair_width(xs)
+    let (gx, gy): (Vec<f64>, Vec<f64>) = ([], [])
+    for i in 0..324 { gx.push((6 + i % 9).to_f64()); gy.push((6 + i / 9 % 9).to_f64()) }
+    for _ in 0..324 { gx.push(0.0); gy.push(0.0) }
+    let grid = surface_of(gx, gy, Limits {}, Limits {}) ?? { assert false; return }
+    assert grid.tilt == 0.0 && grid.wide > 0.6 * pair_width(gx)
+}

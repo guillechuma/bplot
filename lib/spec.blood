@@ -49,7 +49,7 @@ pub enum Stat {
     Bin
     /// For `box`.
     Quartiles
-    /// For `density`.
+    /// For `density` and `contour`.
     Density
     /// A straight line, for `trend`.
     Linear
@@ -165,6 +165,8 @@ pub struct Layer {
     @std.Json(omit_empty) pub bandwidth: Option<Width> = .None
     /// The groups that a bracket compares, two by two.
     @std.Json(omit_empty) pub pairs: Vec<Vec<str>>
+    /// How much of the points each line of a density holds, from 0 to 1.
+    @std.Json(omit_empty) pub shares: Vec<f64> = []
 }
 
 /// A layer with nothing but a geom. A histogram is written out as the bars it stands for.
@@ -314,7 +316,7 @@ pub fn Geom.channels(g: Geom) -> Vec<str> {
 
 pub fn Geom.settings(g: Geom) -> Vec<str> {
     match g {
-        .Contour => ["opacity"]
+        .Contour => ["color", "size", "opacity"]
         .Hexbin => ["opacity"]
         .Ridgeline => ["color", "opacity"]
         .Qq => ["color", "size", "opacity", "shape"]
@@ -334,7 +336,7 @@ pub fn Geom.settings(g: Geom) -> Vec<str> {
 
 pub fn Geom.stats(g: Geom) -> Vec<Stat> {
     match g {
-        .Contour => [.Identity]
+        .Contour => [.Identity, .Density]
         .Hexbin => [.Count, .Mean, .Median, .Sum]
         .Ridgeline => [.Density]
         .Qq => [.Identity]
@@ -861,6 +863,25 @@ priv fn Reader.levels(mut r: Reader, node: std.json.DocNode, at: str) -> Vec<str
     out
 }
 
+/// Reads the shares that lines hold, and puts them in order.
+priv fn Reader.shares(mut r: Reader, list: std.json.DocNode, at: str) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let good = list.is_array() && list.len() > 0 && list.len() <= MOST_SHARES
+    if good {
+        let items = list.elems()
+        while items.next(list) is .Some(item) {
+            let x = item.as_f64() ?? 0.0
+            if !(x > 0.0 && x < 1.0) || out.contains(x) { good = false } else { out.push(x) }
+        }
+    }
+    if !good { r.problems.push(Problem { code: "out_of_range", at: at.clone(), message: "this must be a list of 1 to $MOST_SHARES different numbers between 0 and 1, such as 0.5 for the line with half of the points inside", suggest: "[0.5, 0.95]" }); return [] }
+    std.slice.sort_f64(mut out)
+    out
+}
+
+/// More lines than this can't be told apart.
+priv const MOST_SHARES: u64 = 10
+
 priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
     if !node.is_array() || node.len() == 0 {
         r.problems.push(Problem { code: "wrong_type", at: "layers", message: "this must be a list with at least one layer", suggest: LAYERS_EXAMPLE.clone() })
@@ -913,8 +934,15 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         layer.bin_width = r.width(item, at, "bin_width")
         layer.bandwidth = r.width(item, at, "bandwidth")
         if layer.bandwidth is .Some(_) {
-            if !(geom is .Density | .Ridgeline) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bandwidth", message: "`bandwidth` is for `density`" }) }
+            if !(geom is .Density | .Ridgeline) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bandwidth", message: if geom is .Contour { "the density of pairs chooses its own width for each axis" } else { "`bandwidth` is for `density`" } }) }
         }
+        if item.get("shares") is .Some(list) { layer.shares = r.shares(list, "$at.shares") }
+        if geom is .Contour {
+            let density = layer.stat is .Some(.Density)
+            if density && (layer.bands is .Some(_) || layer.filled is .Some(_)) { r.problems.push(Problem { code: "not_for_stat", at: at.clone(), message: "a density has lines, which `shares` places. `bands` and `filled` are for a column of heights", suggest: "\"shares\": [0.5, 0.95]" }) }
+            if !density && (layer.set.color is .Some(_) || layer.set.size is .Some(_)) { r.problems.push(Problem { code: "not_for_stat", at: "$at.set", message: "the color of these contours shows their height, so only a density can have a `color` or `size`", suggest: "set `stat` to `density`, or `scales.color.palette`" }) }
+        }
+        if layer.shares.len() > 0 && !(geom is .Contour && layer.stat is .Some(.Density)) { r.problems.push(Problem { code: "not_for_geom", at: "$at.shares", message: "`shares` is for a `contour` with the `density` stat" }) }
         if item.get("pairs") is .Some(list) {
             layer.pairs = r.pairs(list, "$at.pairs")
             if !(geom is .Bracket) { r.problems.push(Problem { code: "not_for_geom", at: "$at.pairs", message: "`pairs` is for `bracket`" }) }
@@ -922,7 +950,7 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         if geom is .Tile | .Hexbin {
             if layer.bin_width is .Some(_) { r.problems.push(Problem { code: "not_for_geom", at: "$at.bin_width", message: "tiles have two axes, so they have no single `bin_width`", suggest: "use `bins`" }) }
         } else if (layer.bins is .Some(_) || layer.bin_width is .Some(_)) && !(layer.stat is .Some(.Bin)) {
-            r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "`bins` is for histograms and tiles, and `bin_width` for histograms", suggest: "set `geom` to `histogram`" })
+            r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "`bins` is for histograms and tiles, and `bin_width` for histograms", suggest: if geom is .Contour { "choose the lines with `shares`, such as [0.5, 0.95]" } else { "set `geom` to `histogram`" } })
         } else if layer.bins is .Some(_) && layer.bin_width is .Some(_) {
             r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "give `bins` or `bin_width`, not both" })
         }

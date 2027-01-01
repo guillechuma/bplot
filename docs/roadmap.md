@@ -26,8 +26,8 @@ A figure that takes too long moves to the next version.
   gzip, Parquet and Arrow. What step 2 made for CSV also works with Parquet, one group of rows at a time.
 - [x] **4. Scientific notation** in `format`, such as `{.2e}`. Recipes for stem plots, x and y errors, volcano plots and
   Bland–Altman plots, which mostly need no new feature.
-- [ ] **5. Density of paired points,** as `contour` with `"stat": "density"`. It says whether a level is a density or
-  the share of points inside it.
+- [x] **5. Density of paired points,** as `contour` with `"stat": "density"`. A line always stands for the share of the
+  points inside it, never for a density, and the report counts them.
 - [ ] **6. Ellipses,** for the data or for the mean. The report always says which.
 - [ ] **7. Quiver.** A reference arrow says how long a unit is. Arrows point the right way on reversed axes.
 - [ ] **8. Square root and logit axes.**

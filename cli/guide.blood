@@ -182,6 +182,7 @@ priv const CHARTS: str = """
 | Normal quantiles against observations | `qq` with y |
 | Densities stacked by category | `ridgeline` with numeric x and categorical y |
 | Dense clouds of points | `hexbin` with x, y and optional numeric color |
+| Where points of two numbers are common | `contour` with x, y and `"stat": "density"`, after `point`. Each line holds a share of the points. See the recipe `clusters` |
 | Interpolated levels on a grid | `contour` with x, y and numeric color. Set `filled` for bands |
 | How two numbers relate | `point` |
 | The trend in points | `trend` after `point`. It is straight, or bends with `"stat": "smooth"`. Both default to a 95% band |
@@ -261,6 +262,7 @@ priv const STATS: str = """
 - **Symlog** axes use `"type":"symlog"`. Values from −1 to 1 stay linear, then each decade adds one unit of distance. Fits use transformed coordinates.
 - **Hexagonal bins** use `"geom":"hexbin"` on numeric x and y. Choose grid resolution with `bins`. Cells count rows or summarize a color column with mean, median or sum.
 - **Contours** use `"geom":"contour"` with x and y grid coordinates and numeric color for height. Set `bands` (default 8) and `"filled":true` for shaded bands. Missing grid corners leave holes.
+- **Density of pairs** uses `"geom":"contour"` with `"stat":"density"` on numeric x and y, with one set of lines for each color and panel. Each line holds a share of the points, where they are closest together. Choose them with `"shares":[0.5,0.95]`. Left out, they hold 25%, 50% and 75%. Name them in the caption. Each group needs 10 rows. Rows outside a `domain` don't count. The report has `regions`, with how many points are inside each line, and `bandwidth`, how far each point was spread along x and y: in the column's units, days for dates, and steps of the axis on log and symlog axes. It is chosen from the data, and smaller when they are in separate clouds. `tilt` is the correlation of that spread.
 - **Step lines** use `"geom":"step"` to hold each value until the next x.
 - **Paired tests** use `"paired_by":"subject_id"` on a bracket. Each subject must occur once per group. The paired t-test uses within-subject differences.
 - **Effects** follow pair order. Welch reports `mean_difference` (first minus second), Mann–Whitney reports `rank_biserial` from −1 to 1.
@@ -499,7 +501,7 @@ to get the report with the image. Piping either command also selects JSON.
    `values` and `ranges` have the numbers behind bars, lines, tiles, means and up to 30 points, so quote those
    instead of reading them off the image. More points than that are summed up in `clouds`, one for each color, shape
    and panel: the lowest, median and highest `x` and `y`, and the correlation `r`. Beside names, `spreads` has their
-   quartiles per panel, color and shape instead. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
+   quartiles per panel, color and shape instead. `regions` has the lines around points, with how many are inside each. For long lines, they hold the first, lowest, highest and last value, and `more` counts the others.
    `comparisons` has the computed p-values behind brackets. JSON statistics keep the computed
    precision, so values may have more digits than in earlier reports. Display labels still round.
    `rows` is how many rows a mean or median stands for.
@@ -524,7 +526,7 @@ pub struct Recipe {
 }
 
 /// Complete specs. The tests draw each one with the data in `examples/`.
-pub const RECIPES: [Recipe; 50] = [
+pub const RECIPES: [Recipe; 51] = [
     Recipe { name: "scatter", about: "Two numbers, colored by a name", spec: r##"{
   "data": "penguins.csv",
   "aes": {"x": "flipper_length_mm", "y": "body_mass_g", "color": "species"},
@@ -741,6 +743,19 @@ pub const RECIPES: [Recipe; 50] = [
     "x": "Mean of both (mg/dL)", "y": "Meter minus lab (mg/dL)",
     "caption": "Illustrative data · The band is the mean difference ± 1.96 standard deviations"
   }
+}"## }
+    Recipe { name: "clusters", about: "Where the points of each color are common: lines that hold a quarter, half and three quarters of them", spec: r##"{
+  "data": "penguins.csv",
+  "aes": {"x": "bill_length_mm", "y": "bill_depth_mm", "color": "species"},
+  "layers": [
+    {"geom": "point", "set": {"opacity": 0.35}},
+    {"geom": "contour", "stat": "density"}
+  ],
+  "labels": {
+    "title": "Each species has a bill of its own shape",
+    "caption": "Lines hold 25%, 50% and 75% of the penguins of each species"
+  },
+  "legend": "top"
 }"## }
     Recipe { name: "stems", about: "A stem plot: a line from zero to each value. With names instead of numbers, it is a lollipop chart", spec: r##"{
   "data": "echo.csv",

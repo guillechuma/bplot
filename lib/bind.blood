@@ -547,7 +547,7 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
             return false
         }
         for (channel, column) in [("x", u.x), ("y", u.y)] {
-            if column is .None { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `${name_of(layer.geom)}` needs both `x` and `y`${if layer.geom is .Range { ", or one of them with `low` and `high`" } else { "" }}", suggest: if layer.geom is .Point { "one of ${listed(k.names)}. For one column, use `histogram` or `bar`" } else { example.clone() } }) }
+            if column is .None { k.add(Problem { code: "missing_key", at: "aes.$channel", message: "a `${if layer.geom is .Trend && stat is .Density { "contour" } else { name_of(layer.geom) }}` needs both `x` and `y`${if layer.geom is .Range { ", or one of them with `low` and `high`" } else { "" }}", suggest: if layer.geom is .Point { "one of ${listed(k.names)}. For one column, use `histogram` or `bar`" } else { example.clone() } }) }
         }
         return false
     }
@@ -558,13 +558,13 @@ priv fn Binder.settle(mut k: Binder, i: u64, u: Uses, mut spec: Spec) -> bool {
         for (channel, meaning, c) in [("x", x, u.x ?? 0), ("y", y, u.y ?? 0)] {
             if meaning.is_numeric() || (meaning.is_time() && channel == "x") { continue }
             let name = k.columns[c].name.clone()
-            k.add(Problem { code: "wrong_meaning", at: "aes.$channel", message: "a trend needs ${if channel == "x" { "numbers or dates on x" } else { "numbers on y" }}, and `$name` holds ${holds_of(meaning).name()}", suggest: "use `line`" })
+            k.add(Problem { code: "wrong_meaning", at: "aes.$channel", message: "${if stat is .Density { "the density of pairs" } else { "a trend" }} needs ${if channel == "x" { "numbers or dates on x" } else { "numbers on y" }}, and `$name` holds ${holds_of(meaning).name()}", suggest: if stat is .Density { if meaning.is_names() { "use `density` with the names on one axis" } else if x.is_time() { "use `point`, which takes dates on both axes" } else { "put the dates on x" } } else { "use `line`" } })
         }
         return false
     }
     if layer.geom is .Density {
         if x.is_names() == y.is_names() {
-            k.add(Problem { code: "wrong_meaning", at: "aes", message: "a `density` shows one number. With both `x` and `y`, one of them has to hold names, and makes a violin for each", suggest: "remove `y`" })
+            k.add(Problem { code: "wrong_meaning", at: "aes", message: "a `density` shows one number. With both `x` and `y`, one of them has to hold names, and makes a violin for each", suggest: if x.is_names() { "remove `y`" } else { "remove `y`, or show where the pairs are common with a `contour` with `\"stat\": \"density\"`" } })
         } else if u.color is .Some(c) {
             if u.x != .Some(c) && u.y != .Some(c) { k.add(Problem { code: "not_for_geom", at: "aes.color", message: "violins at the same name would cover each other", suggest: "use the same column for `color` and the names, and `facet` for the other one" }) }
         }
@@ -743,7 +743,7 @@ priv fn Binder.check_color(mut k: Binder, layers: Vec<Uses>, spec: Spec) {
         if layers[i].tile { continue }
         let splits = layer.geom is .Line || !(layer.stat is .Some(.Identity))
         if splits && !meaning.is_names() {
-            k.add(Problem { code: "wrong_meaning", at: "aes.color", message: "`$name` holds ${if meaning.is_time() { "times" } else { "numbers" }}, and each `${name_of(layer.geom)}` has one color", suggest: "set `fields.$name` to `category`, or use `aes.group` for lines" })
+            k.add(Problem { code: "wrong_meaning", at: "aes.color", message: "`$name` holds ${if meaning.is_time() { "times" } else { "numbers" }}, and each `${if layer.geom is .Trend && layer.stat is .Some(.Density) { "contour" } else { name_of(layer.geom) }}` has one color", suggest: "set `fields.$name` to `category`, or use `aes.group` for lines" })
         }
     }
     let scale = spec.scales.color.clone()

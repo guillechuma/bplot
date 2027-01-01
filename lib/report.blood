@@ -159,6 +159,30 @@ pub struct Fit {
     @std.Json(omit_empty) pub r2: Option<f64> = .None
 }
 
+/// Where the points of one color and panel are common.
+@derive(Eq, Show, std.Json)
+pub struct Region {
+    @std.Json(omit_empty) pub panel: str = ""
+    @std.Json(omit_empty) pub color: str = ""
+    @std.Json(omit_empty) pub group: str = ""
+    pub rows: u64
+    /// How far each point is spread along x and y, in the columns' units: days for dates, seconds for durations. On a
+    /// log or symlog axis it is in the axis' own units, such as log10.
+    pub bandwidth: Vec<f64>
+    /// The correlation of that spread: the one of the ranks, or 0 where no tilt suits the points better.
+    pub tilt: f64
+    pub lines: Vec<SharedLine>
+}
+
+/// A line with a share of the points inside. It can have several parts.
+@derive(Copy, Eq, Show, std.Json)
+pub struct SharedLine {
+    /// What the spec asks for.
+    pub share: f64
+    /// How many points really are inside.
+    pub inside: u64
+}
+
 @derive(Eq, Show, std.Json)
 pub struct LayerReport {
     @std.Json(omit_empty) pub weight: Option<str> = .None
@@ -175,6 +199,7 @@ pub struct LayerReport {
     @std.Json(omit_empty) pub clouds: Vec<Cloud>
     @std.Json(omit_empty) pub spreads: Vec<Spread>
     @std.Json(omit_empty) pub fits: Vec<Fit>
+    @std.Json(omit_empty) pub regions: Vec<Region> = []
     @std.Json(omit_empty) pub ranges: Vec<MeanRange>
     @std.Json(omit_empty) pub comparisons: Vec<Comparison>
     /// Which values are listed, when it isn't simply the first ones.

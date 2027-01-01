@@ -190,6 +190,11 @@ These tell a story, with titles that take their numbers from the data.
 **stems** · [spec](stems.json)<br>A stem plot: a line from zero to each value. With names instead of numbers, it is a lollipop chart
 
 </td>
+<td width="33%" valign="top"><a href="clusters.png"><img src="clusters.png" alt="clusters"></a><br>
+
+**clusters** · [spec](clusters.json)<br>Where the points of each color are common: lines that hold a quarter, half and three quarters of them
+
+</td>
 </tr>
 </table>
 

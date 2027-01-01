@@ -1,0 +1,450 @@
+/// Where pairs of numbers are common: lines with a share of the points inside.
+namespace bplot
+
+/// The lines of a density when a spec has none.
+const USUAL_SHARES: [f64; 3] = [0.25, 0.5, 0.75]
+/// Fewer pairs have no shape to speak of.
+priv const FEWEST_PAIRS: u64 = 10
+/// Between two places of the surface, as a share of the width of its bumps.
+priv const PAIR_FINENESS: f64 = 0.25
+/// The most places along each side of the surface.
+priv const MOST_PLACES: f64 = 600.0
+/// How far a bump reaches, and the surface goes past the points, in widths.
+priv const PAST: f64 = 4.5
+/// From here on, pairs are on a line, and bumps along it would have no width.
+priv const MOST_TILT: f64 = 0.99
+
+/// The lowest and highest value that can exist.
+@derive(Copy)
+struct Limits { lo: f64 = std.f64.NEG_INFINITY, hi: f64 = std.f64.INFINITY }
+
+/// The sum of a bump on each point, all tilted in the same way. Its places are evenly spaced in coordinates where
+/// these bumps are round, so a narrow cloud along a diagonal costs as little as a round one.
+priv struct Surface {
+    /// The widths of a bump along x and y, and how tilted it is, as a correlation.
+    wide: f64
+    tall: f64
+    tilt: f64
+    x0: f64
+    y0: f64
+    /// The lowest place along each side, how many there are, and how far apart.
+    u0: f64
+    v0: f64
+    across: u64
+    up: u64
+    step: f64
+    /// The width of a bump in units of `wide` and `tall`: 1, or more when the steps are wider.
+    bump: f64
+    heights: Vec<f64>
+}
+
+/// The values as their place in the order. Equal ones share the average.
+priv fn ranks_of(values: [f64]) -> Vec<f64> {
+    let order: Vec<u64> = [i for i in 0..values.len()]
+    order.sort_by_key({ (i: u64) -> f64 => values[i] })
+    let out = Vec.filled<f64>(values.len(), 0.0)
+    let from: u64 = 0
+    while from < order.len() {
+        let to = from + 1
+        while to < order.len() && values[order[to]] == values[order[from]] { to += 1 }
+        for k in from..to { out[order[k]] = (from + to - 1).to_f64() / 2.0 }
+        from = to
+    }
+    out
+}
+
+/// The correlation of ranks, as that of a normal cloud with the same one. A few points far away hardly change it.
+priv fn tilt_of(a: [f64], b: [f64]) -> f64 {
+    let middle = (a.len() - 1).to_f64() / 2.0
+    let (aa, bb, ab) = (Tally {}, Tally {}, Tally {})
+    for i in 0..a.len() { let (p, q) = (a[i] - middle, b[i] - middle); aa.add(p * p); bb.add(q * q); ab.add(p * q) }
+    let size = (aa.total() * bb.total()).sqrt()
+    if !(size > 0.0) { return 0.0 }
+    (2.0 * (std.f64.PI / 6.0 * ab.total() / size).sin()).max(0.0 - MOST_TILT).min(MOST_TILT)
+}
+
+/// The width of bumps along one axis. It is the one for a single column, which shrinks a little slower with more rows
+/// in two directions. Zero when all values are the same.
+priv fn pair_width(values: [f64]) -> f64 {
+    let sorted = values.to_vec()
+    std.slice.sort_f64(mut sorted)
+    let (lo, size) = (sorted[0], sorted[sorted.len() - 1] - sorted[0])
+    if size == 0.0 { return 0.0 }
+    // From 0 to 1, because the squares of very small numbers are zero.
+    for x in mut sorted { x = (x - lo) / size }
+    size * bandwidth_for(sorted) * std.f64.pow(sorted.len().to_f64(), 1.0 / 5.0 - 1.0 / 6.0)
+}
+
+priv fn Surface.turned(s: Surface, x: f64, y: f64) -> (f64, f64) {
+    let u = (x - s.x0) / s.wide
+    (u, ((y - s.y0) / s.tall - s.tilt * u) / (1.0 - s.tilt * s.tilt).sqrt())
+}
+
+priv fn Surface.back(s: Surface, u: f64, v: f64) -> (f64, f64) {
+    (s.x0 + u * s.wide, s.y0 + (s.tilt * u + (1.0 - s.tilt * s.tilt).sqrt() * v) * s.tall)
+}
+
+/// How often each pair is in the data, from the places of its two numbers in their order. Then one row for each
+/// different pair, in the order of x and y.
+priv fn times_of_pairs(a: [f64], b: [f64]) -> (Vec<f64>, Vec<u64>) {
+    let wide = 2 * a.len()
+    let keys: Vec<u64> = [(2.0 * a[i]).to_u64() * wide + (2.0 * b[i]).to_u64() for i in 0..a.len()]
+    let order: Vec<u64> = [i for i in 0..keys.len()]
+    order.sort_by_key({ (i: u64) -> u64 => keys[i] })
+    let (out, places) = (Vec.filled<f64>(keys.len(), 1.0), Vec.new<u64>())
+    let from: u64 = 0
+    while from < order.len() {
+        let to = from + 1
+        while to < order.len() && keys[order[to]] == keys[order[from]] { to += 1 }
+        for k in from..to { out[order[k]] = (to - from).to_f64() }
+        places.push(order[from])
+        from = to
+    }
+    (out, places)
+}
+
+/// The surface over the points, or nothing when they are too few or all on one line along an axis.
+///
+/// The usual width and tilt suit a single cloud, and hide the gaps between several. So the width is smaller when points
+/// are closer to their neighbors than in a single cloud, and without a tilt if that suits them better. For 19 known
+/// shapes with 20 to 500 points, some measured two or three times, this was at most 10% further from the truth than the
+/// usual width and tilt. For separate clouds it was 47% to 92% closer from 100 points on.
+priv fn surface_of(xs: [f64], ys: [f64], lx: Limits, ly: Limits) -> Option<Surface> {
+    if xs.len() < FEWEST_PAIRS { return .None }
+    let (wide, tall) = (pair_width(xs), pair_width(ys))
+    if !(wide > 0.0 && tall > 0.0 && wide.is_finite() && tall.is_finite()) { return .None }
+    let (a, b) = (ranks_of(xs), ranks_of(ys))
+    let (tilt, (times, places)) = (tilt_of(a, b), times_of_pairs(a, b))
+    let usual = Surface { wide, tall, tilt, x0: extent(xs).0, y0: extent(ys).0, u0: 0.0, v0: 0.0, across: 0, up: 0, step: 0.0, bump: 0.0, heights: [] }
+    // A cloud with a width of 1 has bumps this wide.
+    let part = (usual.crowding(xs, ys, places) * 0.9 * std.f64.pow(xs.len().to_f64(), -1.0 / 6.0)).min(1.0)
+    let best = raised(xs, ys, lx, ly, wide * part, tall * part, tilt)
+    // Always trying no tilt would let a few points far away decide.
+    if tilt != 0.0 && (part < IN_PARTS || extent(times).1 > MANY_TIED * xs.len().to_f64()) {
+        let most = best.telling(xs, ys, times)
+        // As wide, or with bumps of the same area.
+        for narrower in [1.0f64, std.f64.pow(1.0 - tilt * tilt, 0.25)] {
+            let s = raised(xs, ys, lx, ly, wide * part * narrower, tall * part * narrower, 0.0)
+            let found = s.telling(xs, ys, times)
+            if found > most { most = found; best = move s }
+        }
+    }
+    best.fold(lx, ly)
+    .Some(best)
+}
+
+/// With a width below this share of the usual one, points are in several parts, and one tilt may not suit all.
+priv const IN_PARTS: f64 = 0.75
+/// With more than this share of the points at one place, such as the limit of a detector, ranks may not tell how the
+/// others are tilted.
+priv const MANY_TIED: f64 = 0.1
+/// The most places that are compared with each other.
+priv const MOST_MEASURED: u64 = 500
+/// The fewest neighbors to look at. Fewer could be the same subject, measured again.
+priv const FEWEST_NEIGHBORS: f64 = 10.0
+/// How far the nearest 10%, 20%, … 60% of a round normal cloud reach, from a place as far out as half of its points. In
+/// widths of the cloud.
+priv const REACHES: [f64; 6] = [0.643, 0.9271, 1.1612, 1.3766, 1.5879, 1.8069]
+
+/// The width of a single normal cloud whose points would be as close to their neighbors as these, in widths of the
+/// bumps. Infinite when there are too few places to tell.
+priv fn Surface.crowding(s: Surface, xs: [f64], ys: [f64], places: [u64]) -> f64 {
+    if places.len() < 20 { return std.f64.INFINITY }
+    let n = std.num.min(places.len(), MOST_MEASURED)
+    let some: Vec<(f64, f64)> = []
+    for k in 0..n { let i = places[k * places.len() / n]; some.push(s.turned(xs[i], ys[i])) }
+    let near = (0.1 * n.to_f64()).round().max(FEWEST_NEIGHBORS)
+    let reaches: Vec<f64> = []
+    for p in some {
+        let off: Vec<f64> = [(p.0 - q.0) * (p.0 - q.0) + (p.1 - q.1) * (p.1 - q.1) for q in some]
+        std.slice.sort_f64(mut off)
+        // The first is the place itself.
+        reaches.push(off[near.to_u64()].sqrt())
+    }
+    std.slice.sort_f64(mut reaches)
+    let at = near / (n - 1).to_f64() * 10.0 - 1.0
+    let k = std.num.min(at.max(0.0).floor().to_u64(), REACHES.len() - 2)
+    quantile(reaches, 0.5) / (REACHES[k] + (at - k.to_f64()) * (REACHES[k + 1] - REACHES[k]))
+}
+
+/// The bumps on all points, added up.
+priv fn raised(xs: [f64], ys: [f64], lx: Limits, ly: Limits, wide: f64, tall: f64, tilt: f64) -> Surface {
+    let s = Surface { wide, tall, tilt, x0: extent(xs).0, y0: extent(ys).0, u0: 0.0, v0: 0.0, across: 0, up: 0, step: 0.0, bump: 0.0, heights: [] }
+    let places: Vec<(f64, f64)> = [s.turned(xs[i], ys[i]) for i in 0..xs.len()]
+    let ((u0, u1), (v0, v1)) = (extent([p.0 for p in places]), extent([p.1 for p in places]))
+    // What a limit mirrors is tilted the other way, so it goes further up and down.
+    let mirrored = near(xs, wide, lx) || near(ys, tall, ly)
+    let more = if mirrored { PAST * (1.0 + 2.0 * s.tilt.abs() / (1.0 - s.tilt * s.tilt).sqrt()) } else { PAST }
+    s.step = PAIR_FINENESS.max((u1 - u0 + 2.0 * PAST).max(v1 - v0 + 2.0 * more) / MOST_PLACES)
+    // Bumps can't be narrower than the steps. That happens when the points go so far that a page can't show more.
+    let even = s.step.max(1.0)
+    s.bump = even
+    s.u0 = u0 - PAST * even - 2.0 * s.step
+    s.v0 = v0 - more * even - 2.0 * s.step
+    s.across = ((u1 + PAST * even - s.u0) / s.step).ceil().to_u64() + 3
+    s.up = ((v1 + more * even - s.v0) / s.step).ceil().to_u64() + 3
+    s.heights = Vec.filled<f64>(s.across * s.up, 0.0)
+    for p in places {
+        let (i, a) = s.cell(p.0 - s.u0, s.across)
+        let (j, b) = s.cell(p.1 - s.v0, s.up)
+        let (k, parts) = (j * s.across + i, shared(a, b))
+        s.heights[k] += parts[0]
+        s.heights[k + 1] += parts[1]
+        s.heights[k + s.across] += parts[2]
+        s.heights[k + s.across + 1] += parts[3]
+    }
+    let reach = (PAST * even / s.step).ceil().to_u64()
+    let kernel: Vec<f64> = [s.fallen(d.to_f64()) for d in 0..reach + 1]
+    s.heights = smeared(s.heights, kernel, s.across, s.up, 1, s.across)
+    s.heights = smeared(s.heights, kernel, s.up, s.across, s.across, 1)
+    s
+}
+
+/// The height of a bump so many steps from its middle.
+priv fn Surface.fallen(s: Surface, steps: f64) -> f64 {
+    let off = steps * s.step / s.bump
+    std.f64.exp(-0.5 * off * off)
+}
+
+/// How a point shares its weight between the corners of its square: the lower two, then the upper two.
+priv fn shared(a: f64, b: f64) -> [f64; 4] { [(1.0 - a) * (1.0 - b), a * (1.0 - b), (1.0 - a) * b, a * b] }
+
+/// How much each corner says about the height inside a square. It is four triangles that meet in its middle, as in
+/// [[Surface.lines]], so that a point is above a height exactly when it is inside the line.
+priv fn weights_at(a: f64, b: f64) -> [f64; 4] {
+    let (dx, dy) = (a - 0.5, b - 0.5)
+    let far = dx.abs().max(dy.abs())
+    let middle = (1.0 - 2.0 * far) / 4.0
+    let out: [f64; 4] = [middle, middle, middle, middle]
+    if far == 0.0 { return out }
+    let (from, to, along): (u64, u64, f64) = if dx.abs() >= dy.abs() { if dx > 0.0 { (1, 3, dy) } else { (0, 2, dy) } } else if dy > 0.0 { (2, 3, dx) } else { (0, 1, dx) }
+    let part = 0.5 + along / (2.0 * far)
+    out[from] += 2.0 * far * (1.0 - part)
+    out[to] += 2.0 * far * part
+    out
+}
+
+/// How well the surface tells where points are: the mean log of the density at each point from those elsewhere.
+/// Each place counts once, or the limit of a detector would decide for all others.
+priv fn Surface.telling(s: Surface, xs: [f64], ys: [f64], times: [f64]) -> f64 {
+    let beside = s.fallen(1.0)
+    // By how many steps along x and y two corners differ.
+    let near: [f64; 3] = [1.0, beside, beside * beside]
+    let steps: [[u64; 4]; 4] = [[0, 1, 1, 2], [1, 0, 2, 1], [1, 2, 0, 1], [2, 1, 1, 0]]
+    let (sum, places) = (Tally {}, Tally {})
+    for i in 0..xs.len() {
+        let (u, v) = s.turned(xs[i], ys[i])
+        let ((_, a), (_, b)) = (s.cell(u - s.u0, s.across), s.cell(v - s.v0, s.up))
+        let (gives, reads) = (shared(a, b), weights_at(a, b))
+        let own = 0.0
+        for p in 0..4 { for q in 0..4 { own += gives[p] * reads[q] * near[steps[p][q]] } }
+        sum.add(std.f64.ln((s.height(xs[i], ys[i]) - times[i] * own).max(LONELY)) / times[i])
+        places.add(1.0 / times[i])
+    }
+    // A bump with more area is lower.
+    sum.total() / places.total() - std.f64.ln(s.wide * s.bump) - std.f64.ln(s.tall * s.bump) - 0.5 * std.f64.ln(1.0 - s.tilt * s.tilt)
+}
+
+/// The height where a point has no others around it, about that at the end of a bump.
+priv const LONELY: f64 = 0.0001
+
+/// Whether bumps on the values reach over a limit.
+priv fn near(values: [f64], width: f64, limits: Limits) -> bool {
+    let (lo, hi) = extent(values)
+    lo - PAST * width < limits.lo || hi + PAST * width > limits.hi
+}
+
+/// The place below a distance from the first one, and how far it is to the next, from 0 to 1.
+priv fn Surface.cell(s: Surface, off: f64, count: u64) -> (u64, f64) {
+    let at = (off / s.step).max(0.0).min((count - 1).to_f64())
+    let i = std.num.min(at.floor().to_u64(), count - 2)
+    (i, at - i.to_f64())
+}
+
+/// Spreads each value along lines of `count` places that are `next` apart. There are `lines` of them, `line` apart.
+priv fn smeared(values: [f64], kernel: [f64], count: u64, lines: u64, next: u64, line: u64) -> Vec<f64> {
+    let out = Vec.filled<f64>(values.len(), 0.0)
+    for l in 0..lines {
+        for i in 0..count {
+            let x = values[l * line + i * next]
+            if x == 0.0 { continue }
+            let (from, to) = (if i + 1 > kernel.len() { i + 1 - kernel.len() } else { 0 }, std.num.min(count, i + kernel.len()))
+            for j in from..to { out[l * line + j * next] += x * kernel[if j > i { j - i } else { i - j }] }
+        }
+    }
+    out
+}
+
+/// What the surface has beyond the limits goes back inside, as in a mirror. Otherwise it would be too low beside them.
+priv fn Surface.fold(mut s: Surface, lx: Limits, ly: Limits) {
+    let (xs, ys): (Vec<f64>, Vec<f64>) = ([m for m in [lx.lo, lx.hi] if m.is_finite()], [m for m in [ly.lo, ly.hi] if m.is_finite()])
+    if xs.is_empty() && ys.is_empty() { return }
+    let out = s.heights.clone()
+    for j in 0..s.up {
+        for i in 0..s.across {
+            let (x, y) = s.back(s.u0 + i.to_f64() * s.step, s.v0 + j.to_f64() * s.step)
+            let more = 0.0
+            for m in xs { more += s.height(2.0 * m - x, y) }
+            for n in ys {
+                more += s.height(x, 2.0 * n - y)
+                for m in xs { more += s.height(2.0 * m - x, 2.0 * n - y) }
+            }
+            out[j * s.across + i] += more
+        }
+    }
+    s.heights = move out
+}
+
+/// The height at a place, or zero past the ends.
+fn Surface.height(s: Surface, x: f64, y: f64) -> f64 {
+    let (u, v) = s.turned(x, y)
+    let (p, q) = (u - s.u0, v - s.v0)
+    if !(p >= 0.0 && q >= 0.0 && p <= (s.across - 1).to_f64() * s.step && q <= (s.up - 1).to_f64() * s.step) { return 0.0 }
+    let (i, a) = s.cell(p, s.across)
+    let (j, b) = s.cell(q, s.up)
+    let (k, w) = (j * s.across + i, weights_at(a, b))
+    w[0] * s.heights[k] + w[1] * s.heights[k + 1] + w[2] * s.heights[k + s.across] + w[3] * s.heights[k + s.across + 1]
+}
+
+/// The height with a share of the points above it, and how many points are. Points at the same place are all above
+/// it, or it would go through them.
+priv fn level_for(falling: [f64], share: f64) -> (f64, u64) {
+    let n = falling.len()
+    let k = std.num.min(std.num.max((share * n.to_f64() - 0.000000001).ceil().to_u64(), 1), n)
+    while k < n && falling[k] >= falling[k - 1] * 0.999999999 { k += 1 }
+    (if k == n { falling[n - 1] * 0.999999 } else { (falling[k - 1] + falling[k]) / 2.0 }, k)
+}
+
+/// The places where the surface has the height `z`, as lines. They are closed, except beyond a limit, where the
+/// mirrored part can go on past the ends of the surface.
+fn Surface.lines(s: Surface, z: f64) -> Vec<Vec<(f64, f64)>> {
+    // A line goes from edge to edge of the triangles. Each place has six edges: to the right, up, and from each corner
+    // of its square to the middle.
+    let spots: Map<u64, u64> = Map.new()
+    let places: Vec<(f64, f64)> = []
+    let next: Vec<(u64, u64)> = []
+    let none = std.u64.MAX
+    for j in 0..s.up - 1 {
+        for i in 0..s.across - 1 {
+            let k = j * s.across + i
+            let corners: [(f64, f64, f64); 4] = [(0.0, 0.0, s.heights[k]), (1.0, 0.0, s.heights[k + 1]), (1.0, 1.0, s.heights[k + s.across + 1]), (0.0, 1.0, s.heights[k + s.across])]
+            let above: u64 = 0
+            for c in corners { if c.2 >= z { above += 1 } }
+            if above == 0 || above == 4 { continue }
+            let middle: (f64, f64, f64) = (0.5, 0.5, (corners[0].2 + corners[1].2 + corners[2].2 + corners[3].2) / 4.0)
+            let sides: [u64; 4] = [k * 6, (k + 1) * 6 + 1, (k + s.across) * 6, k * 6 + 1]
+            for t in 0..4 {
+                let (a, b) = (corners[t], corners[(t + 1) % 4])
+                let ends: Vec<u64> = []
+                for (edge, p, q) in [(sides[t], a, b), (k * 6 + 2 + t, a, middle), (k * 6 + 2 + (t + 1) % 4, b, middle)] {
+                    if (p.2 >= z) == (q.2 >= z) { continue }
+                    let spot = spots.lookup(edge) ?? {
+                        let part = (z - p.2) / (q.2 - p.2)
+                        places.push((i.to_f64() + p.0 + part * (q.0 - p.0), j.to_f64() + p.1 + part * (q.1 - p.1)))
+                        next.push((none, none))
+                        spots.insert(edge, places.len() - 1)
+                        places.len() - 1
+                    }
+                    ends.push(spot)
+                }
+                if ends.len() != 2 { continue }
+                for (one, other) in [(ends[0], ends[1]), (ends[1], ends[0])] { if next[one].0 == none { next[one].0 = other } else { next[one].1 = other } }
+            }
+        }
+    }
+    let out: Vec<Vec<(f64, f64)>> = []
+    let seen = Vec.filled<bool>(places.len(), false)
+    // Open lines first, from one of their ends.
+    let starts: Vec<u64> = [k for k in 0..places.len() if next[k].1 == none]
+    for k in 0..places.len() { if next[k].1 != none { starts.push(k) } }
+    for first in starts {
+        if seen[first] { continue }
+        let line: Vec<(f64, f64)> = []
+        let (at, from) = (first, none)
+        while !seen[at] {
+            seen[at] = true
+            line.push(s.back(s.u0 + places[at].0 * s.step, s.v0 + places[at].1 * s.step))
+            let (a, b) = next[at]
+            let to = if a != from { a } else { b }
+            if to == none { break }
+            from = at
+            at = to
+        }
+        if next[first].1 != none { line.push(line[0]) }
+        out.push(move line)
+    }
+    out
+}
+
+/// The parts of lines that are within the limits along x, or along y.
+priv fn within(lines: Vec<Vec<(f64, f64)>>, limits: Limits, along_y: bool) -> Vec<Vec<(f64, f64)>> {
+    let out = lines.clone()
+    for (edge, sign) in [(limits.lo, 1.0f64), (limits.hi, -1.0f64)] {
+        if !edge.is_finite() { continue }
+        let kept: Vec<Vec<(f64, f64)>> = []
+        for line in out {
+            let run: Vec<(f64, f64)> = []
+            let first = kept.len()
+            for k in 0..line.len() {
+                let off = sign * ((if along_y { line[k].1 } else { line[k].0 }) - edge)
+                if k > 0 {
+                    let before = sign * ((if along_y { line[k - 1].1 } else { line[k - 1].0 }) - edge)
+                    if (off >= 0.0) != (before >= 0.0) {
+                        let part = before / (before - off)
+                        let (p, q) = (line[k - 1], line[k])
+                        run.push(if along_y { (p.0 + part * (q.0 - p.0), edge) } else { (edge, p.1 + part * (q.1 - p.1)) })
+                        if off < 0.0 { kept.push(std.mem.take(mut run)) }
+                    }
+                }
+                if off >= 0.0 { run.push(line[k]) }
+            }
+            // A closed line can start anywhere, so its last part goes on with its first.
+            if kept.len() > first && run.len() > 1 && line[0] == line[line.len() - 1] && kept[first][0] == line[0] {
+                for k in 1..kept[first].len() { run.push(kept[first][k]) }
+                kept[first] = move run
+            } else if run.len() > 1 { kept.push(move run) }
+        }
+        out = move kept
+    }
+    out
+}
+
+/// The values that a column can have, when a density may not show others. The whole column decides, not one color.
+priv fn limits_of(c: Column, kind: ScaleKind, rows: Vec<u64>) -> Limits {
+    if kind is .Time || c.meaning is .Delta { return Limits {} }
+    let (lo, hi) = c.extent(rows)
+    let end = if c.meaning is .Fraction { 1.0 } else if c.meaning is .Percent { 100.0 } else { std.f64.INFINITY }
+    // Zero is infinitely far away on a log axis.
+    Limits { lo: if lo >= 0.0 && !(kind is .Log) { 0.0 } else { std.f64.NEG_INFINITY }, hi: if hi <= end && end.is_finite() { kind.even(end) } else { std.f64.INFINITY } }
+}
+
+priv fn paired_marks(b: Bound, layer: Layer, u: Uses, rows: Vec<u64>, i: u64) -> Marks fails { Problems } {
+    let zero = Vec.filled<f64>(rows.len(), 0.0)
+    let (across, up) = (gather(b, u, rows, zero, u.x, false), gather(b, u, rows, zero, u.y, false))
+    let shares = if layer.shares.is_empty() { USUAL_SHARES.to_vec() } else { layer.shares.clone() }
+    let (lx, ly) = (limits_of(b.columns[u.x ?? 0], b.x.kind, rows), limits_of(b.columns[u.y ?? 0], b.y.kind, rows))
+    let m = Marks.new()
+    for k in 0..across.len() {
+        let c = across[k].clone()
+        let (color, panel) = (color_name(b, u, c.color), panel_name(b.grid, c.panel))
+        let xs: Vec<f64> = [b.x.kind.even(x) for x in c.values]
+        let ys: Vec<f64> = [b.y.kind.even(y) for y in up[k].values]
+        let s = surface_of(xs, ys, lx, ly) ?? { m.skipped.push(who(b, u, c)); continue }
+        let falling: Vec<f64> = [0.0 - s.height(xs[j], ys[j]) for j in 0..xs.len()]
+        std.slice.sort_f64(mut falling)
+        for h in mut falling { h = 0.0 - h }
+        let found: Vec<SharedLine> = []
+        for share in shares {
+            let (z, inside) = level_for(falling, share)
+            found.push(SharedLine { share, inside })
+            for line in within(within(s.lines(z), lx, false), ly, true) {
+                m.curves.push(Curve { panel: c.panel, split: c.split, color: c.color, place: [b.x.kind.uneven(p.0) for p in line], low: [], high: [], line: [b.y.kind.uneven(p.1) for p in line] })
+            }
+        }
+        m.regions.push(Region { panel, color, group: group_name(b, u, c.split), rows: xs.len(), bandwidth: [s.wide * s.bump / (if b.x.kind is .Time { DAY } else { 1.0 }), s.tall * s.bump], tilt: s.tilt, lines: move found })
+    }
+    if m.regions.is_empty() {
+        fail one(Problem { code: "too_few_rows", at: "layers[$i]", message: "the density of pairs needs at least $FEWEST_PAIRS rows, with different numbers on x and on y", suggest: "use `point` instead" })
+    }
+    m
+}

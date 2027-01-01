@@ -291,7 +291,7 @@ priv fn trend_marks(b: Bound, level: f64, stat: Stat, u: Uses, rows: Vec<u64>, i
         let c = across[k].clone()
         let curve = Curve { panel: c.panel, split: c.split, color: c.color, place: [], low: [], high: [], line: [] }
         let color = color_name(b, u, c.color)
-        let who = if color != "" { color.clone() } else { panel_name(b.grid, c.panel) }
+        let who = who(b, u, c)
         let xs: Vec<f64> = [b.x.kind.even(x) for x in c.values]
         let ys: Vec<f64> = [b.y.kind.even(y) for y in up[k].values]
         if stat is .Smooth {
