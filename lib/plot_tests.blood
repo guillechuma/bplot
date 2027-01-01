@@ -176,6 +176,62 @@ test "the schema and the reader know the same keys" {
     }
 }
 
+/// A spec with this key in this part.
+priv fn spec_with(part: str, key: str) -> str {
+    let plot = "\"aes\":{\"x\":\"a\"},\"layers\":[{\"geom\":\"bar\"}]"
+    match part {
+        "spec" => "{\"data\":\"d\",$plot,$key}"
+        "plot" => "{\"data\":\"d\",\"plots\":[{$plot,$key}]}"
+        "layer" => "{\"data\":\"d\",\"aes\":{\"x\":\"a\"},\"layers\":[{\"geom\":\"bar\",$key}]}"
+        "set" => "{\"data\":\"d\",\"aes\":{\"x\":\"a\"},\"layers\":[{\"geom\":\"point\",\"set\":{$key}}]}"
+        "facet" => "{\"data\":\"d\",$plot,\"facet\":{\"wrap\":\"b\",$key}}"
+        // A part with its first number needs a line here.
+        _ => "no spec with a number in $part"
+    }
+}
+
+/// Whether the reader says that the number at the end of `place` is too small or too large.
+priv fn is_outside(spec: str, place: str) -> bool {
+    try { let _ = Spec.parse(spec)?; false } catch { Problems { list } => for p in list { if p.code == "bad_json" || (p.code == "out_of_range" && p.at.ends_with(place)) { break true } } else { false } }
+}
+
+test "the reader takes the numbers that the schema allows, and no others" {
+    let all = std.json.Value.parse(schema()) ?? .Null
+    let nothing: std.json.Value = .Null
+    let parts = all.get_view("$$defs") ?? nothing
+    let seen: u64 = 0
+    let wrong: Vec<str> = []
+    for part in PARTS {
+        for k in keys_of(part) {
+            let about = ((parts.get_view(part) ?? nothing).get_view("properties") ?? nothing).get_view(k.name) ?? nothing
+            let kind = (about.get_view("type") ?? nothing).as_str() ?? ""
+            if kind != "number" && kind != "integer" { continue }
+            seen += 1
+            let hi = (about.get_view("maximum") ?? nothing).as_f64() ?? std.f64.NAN
+            let open = about.get_view("exclusiveMinimum") is .Some(_)
+            let lo = (about.get_view(if open { "exclusiveMinimum" } else { "minimum" }) ?? nothing).as_f64() ?? std.f64.NAN
+            let step = if kind == "integer" { 1.0 } else { 0.0001 }
+            let inside = [if open { lo + step } else { lo }, hi]
+            let outside = [if open { lo } else { lo - step }, hi * 2.0]
+            for (xs, expected) in [(inside, false), (outside, true)] {
+                for x in xs {
+                    let written = if kind == "integer" { "${x.to_u64()}" } else { "$x" }
+                    if is_outside(spec_with(part, "\"${k.name}\":$written"), k.name) != expected { wrong.push("$part.${k.name} $written") }
+                }
+            }
+        }
+    }
+    assert seen >= 10 && wrong == []
+}
+
+test "the schema has the limits of a size in pixels" {
+    let sides = "{\"type\":\"array\",\"prefixItems\":[{\"type\":\"number\",\"minimum\":240,\"maximum\":4000},{\"type\":\"number\",\"minimum\":180,\"maximum\":4000}]"
+    assert std.json.encode(std.json.Value.parse(schema()) ?? .Null).contains(sides)
+    for (size, outside) in [("[240,180]", false), ("[4000,4000]", false), ("[239,180]", true), ("[240,179]", true), ("[4001,180]", true), ("[240,4001]", true)] {
+        assert is_outside(spec_with("spec", "\"size\":$size"), "size") == outside
+    }
+}
+
 /// The value axis share where each bar starts and ends, for vertical bars.
 test "bars start at zero and stacks add up" (seed: u64, mut random: std.Tape) {
     let data = "a,b,v\n"

@@ -557,20 +557,23 @@ priv fn seconds_for(v: std.json.DocNode) -> str {
     if x.is_nan() { "" } else { "${number_label(x, step_decimals(x), .Year)}, because durations count in seconds here" }
 }
 
-priv fn Reader.number(mut r: Reader, node: std.json.DocNode, at: str, key: str, lo: f64, hi: f64) -> Option<f64> {
+priv fn Reader.number(mut r: Reader, node: std.json.DocNode, at: str, part: str, key: str) -> Option<f64> {
     let value = node.get(key)?
+    let (lo, hi) = number_limits(part, key)
     if value.as_f64() is .Some(x) {
         if x >= lo && x <= hi { return .Some(x) }
         r.problems.push(Problem { code: "out_of_range", at: child(at, key), message: "this must be from $lo to $hi", suggest: "${x.max(lo).min(hi)}" })
-    } else {
-        r.problems.push(Problem { code: "wrong_type", at: child(at, key), message: "this must be a number", suggest: seconds_for(value) })
-    }
+    } else { r.not_a_number(value, child(at, key)) }
     .None
+}
+
+priv fn Reader.not_a_number(mut r: Reader, value: std.json.DocNode, at: str) {
+    r.problems.push(Problem { code: "wrong_type", at: at.clone(), message: "this must be a number", suggest: seconds_for(value) })
 }
 
 priv fn Reader.width(mut r: Reader, node: std.json.DocNode, at: str, key: str) -> Option<Width> {
     let value = node.get(key)?
-    let x = value.as_f64() ?? { let _ = r.number(node, at, key, 0.0, LARGEST); return .None }
+    let x = value.as_f64() ?? { r.not_a_number(value, child(at, key)); return .None }
     if Width.check(x) is .Some(width) { return .Some(width) }
     r.problems.push(Problem { code: "out_of_range", at: child(at, key), message: if x > 1.0 { "numbers can't be above 10¹⁰⁰" } else { "this must be above zero" } })
     .None
@@ -600,10 +603,11 @@ priv fn Reader.bool(mut r: Reader, node: std.json.DocNode, at: str, key: str) ->
     .None
 }
 
-priv fn Reader.whole(mut r: Reader, node: std.json.DocNode, at: str, key: str, hi: u64) -> Option<u64> {
+priv fn Reader.whole(mut r: Reader, node: std.json.DocNode, at: str, part: str, key: str) -> Option<u64> {
     let value = node.get(key)?
-    if value.as_u64() is .Some(x) { if x >= 1 && x <= hi { return .Some(x) } }
-    r.problems.push(Problem { code: "out_of_range", at: child(at, key), message: "this must be a whole number from 1 to $hi" })
+    let (lo, hi) = number_limits(part, key)
+    if value.as_u64() is .Some(x) { if x.to_f64() >= lo && x.to_f64() <= hi { return .Some(x) } }
+    r.problems.push(Problem { code: "out_of_range", at: child(at, key), message: "this must be a whole number from ${lo.to_u64()} to ${hi.to_u64()}" })
     .None
 }
 
@@ -714,7 +718,7 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode, part: str) -> Spec {
             r.problems.push(Problem { code: "wrong_type", at: "facet", message: "this must be an object", suggest: "{\"wrap\": ${node.encode()}}" })
         } else if r.object(node, "facet", "facet") {
             let facet = Facet {
-                wrap: r.text(node, "facet", "wrap"), columns: r.whole(node, "facet", "columns", 20)
+                wrap: r.text(node, "facet", "wrap"), columns: r.whole(node, "facet", "facet", "columns")
                 rows: r.text(node, "facet", "rows"), cols: r.text(node, "facet", "cols"), scales: r.facet_scales(node)
             }
             let grid = facet.rows is .Some(_) || facet.cols is .Some(_)
@@ -738,7 +742,7 @@ priv fn Reader.spec(mut r: Reader, root: std.json.DocNode, part: str) -> Spec {
     // The theme of a plot in a figure is the figure's.
     if part == "plot" { spec.theme = .Null } else if root.get("theme") is .Some(node) { r.theme(node, "theme", true); spec.theme = node.to_value() }
     spec.legend = r.choice<LegendPlace>(root, "", "legend")
-    spec.aspect = r.number(root, "", "aspect", 0.01, 100.0)
+    spec.aspect = r.number(root, "", part, "aspect")
     if root.get("size") is .Some(node) && part == "spec" { spec.size = r.size(node) }
     spec
 }
@@ -918,16 +922,14 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
         let geom = r.choice<Geom>(item, at, "geom") ?? continue
         let layer = Layer.new(geom)
         layer.filled = r.bool(item, at, "filled")
-        layer.bands = r.whole(item, at, "bands", 100)
-        if layer.bands == .Some(1) { r.problems.push(Problem { code: "out_of_range", at: "$at.bands", message: "choose 2 to 100 contour bands" }) }
+        layer.bands = r.whole(item, at, "layer", "bands")
         layer.missing = r.choice<MissingPolicy>(item, at, "missing")
         if !(geom is .Contour) && (layer.bands is .Some(_) || layer.filled is .Some(_)) { r.problems.push(Problem { code: "not_for_geom", at: at.clone(), message: "bands and filled require contour" }) }
         layer.weight = r.text(item, at, "weight")
-        layer.bootstrap = r.whole(item, at, "bootstrap", 100000)
-        if layer.bootstrap is .Some(n) && n < 100 { r.problems.push(Problem { code: "out_of_range", at: "$at.bootstrap", message: "use at least 100 resamples" }) }
+        layer.bootstrap = r.whole(item, at, "layer", "bootstrap")
         layer.paired_by = r.text(item, at, "paired_by")
         if layer.paired_by is .Some(_) && !(geom is .Bracket) { r.problems.push(Problem { code: "not_for_geom", at: "$at.paired_by", message: "only brackets compare pairs" }) }
-        layer.confidence = r.number(item, at, "confidence", 0.001, 0.9999)
+        layer.confidence = r.number(item, at, "layer", "confidence")
         if item.get("aes") is .Some(aes) {
             layer.aes = .Some(r.aes(aes, "$at.aes"))
             r.fits(aes, "$at.aes", geom, geom.channels())
@@ -949,7 +951,7 @@ priv fn Reader.layers(mut r: Reader, node: std.json.DocNode, mut spec: Spec) {
             }
             layer.position = .Some(position)
         }
-        if r.whole(item, at, "bins", 500) is .Some(n) { layer.bins = BinCount.check(n) }
+        if r.whole(item, at, "layer", "bins") is .Some(n) { layer.bins = BinCount.check(n) }
         layer.bin_width = r.width(item, at, "bin_width")
         layer.bandwidth = r.width(item, at, "bandwidth")
         if layer.bandwidth is .Some(_) {
@@ -1027,9 +1029,9 @@ priv fn Reader.settings(mut r: Reader, node: std.json.DocNode, at: str) -> Setti
     let out = Settings {}
     if !r.object(node, at, "set") { return out }
     out.color = r.text(node, at, "color")
-    out.size = r.number(node, at, "size", 0.5, 100.0)
+    out.size = r.number(node, at, "set", "size")
     out.shape = r.choice<PointShape>(node, at, "shape")
-    out.opacity = r.number(node, at, "opacity", 0.0, 1.0)
+    out.opacity = r.number(node, at, "set", "opacity")
     out.x = r.place(node, at, "x")
     out.y = r.place(node, at, "y")
     out.label = one_line(r.text(node, at, "label"))
@@ -1205,8 +1207,9 @@ priv fn Reader.size(mut r: Reader, node: std.json.DocNode) -> Option<std.json.Va
     }
     let ends = r.pair(node, "size")?
     let (w, h) = (ends[0], ends[1])
-    if w < 240.0 || h < 180.0 || w > 4000.0 || h > 4000.0 {
-        r.problems.push(Problem { code: "out_of_range", at: "size", message: "width must be 240 to 4000 and height 180 to 4000", suggest: "[${w.max(240.0).min(4000.0)}, ${h.max(180.0).min(4000.0)}]" })
+    let (least_w, least_h) = (PIXELS_LEAST[0], PIXELS_LEAST[1])
+    if w < least_w || h < least_h || w > PIXELS_MOST || h > PIXELS_MOST {
+        r.problems.push(Problem { code: "out_of_range", at: "size", message: "width must be ${short(least_w)} to ${short(PIXELS_MOST)} and height ${short(least_h)} to ${short(PIXELS_MOST)}", suggest: "[${w.max(least_w).min(PIXELS_MOST)}, ${h.max(least_h).min(PIXELS_MOST)}]" })
         return .None
     }
     .Some(pixels_of(w, h))
@@ -1225,6 +1228,10 @@ priv fn Reader.length(mut r: Reader, text: str, at: str, side: u64) -> Option<f6
     }
     .Some(mm)
 }
+
+/// The smallest width and height in pixels, and the largest of either.
+priv const PIXELS_LEAST: [f64; 2] = [240.0, 180.0]
+priv const PIXELS_MOST: f64 = 4000.0
 
 /// The smallest width and height on paper in mm, and the largest of either.
 priv const PAPER_LEAST: [f64; 2] = [50.0, 40.0]

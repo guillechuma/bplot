@@ -1,5 +1,5 @@
-/// Every key a spec can have. The reader, the JSON Schema and the guide all use this list, so they
-/// can't disagree.
+/// Every key a spec can have, with the limits of its numbers. The reader, the JSON Schema and the guide all use this
+/// list, so they can't disagree.
 namespace bplot
 
 pub enum KeyType {
@@ -9,6 +9,8 @@ pub enum KeyType {
     Color
     Number { lo: f64, hi: f64 }
     Whole { lo: u64, hi: u64 }
+    /// A [[Width]].
+    Width
     Bool
     /// A column's name.
     Column
@@ -127,16 +129,16 @@ pub fn keys_of(name: str) -> Vec<Key> {
             key("stat", .Names { names: spec_names<Stat>() }, "What to work out before drawing")
             key("position", .Names { names: spec_names<Position>() }, "What to do with marks in the same place")
             key("bins", .Whole { lo: 1, hi: 500 }, "How many equal bins, for a histogram. A value on an edge is in the bin that starts there. For a `tile`, the most bins along each axis of numbers or dates")
-            key("bin_width", .Number { lo: 0.0, hi: std.f64.INFINITY }, "Width of each bin instead, in the column's units: days for dates, seconds for durations. Not on `log`, `sqrt` and `logit` axes")
+            key("bin_width", .Width, "Width of each bin instead, in the column's units: days for dates, seconds for durations. Not on `log`, `sqrt` and `logit` axes")
             key("confidence", .Number { lo: 0.001, hi: 0.9999 }, "Two-sided confidence level for mean ranges and trends, default 0.95")
             key("paired_by", .Column, "Subject identifier for a paired t-test on a bracket")
-            key("bootstrap", .Whole { lo: 1, hi: 100000 }, "Number of deterministic percentile bootstrap resamples for a mean range (at least 100)")
+            key("bootstrap", .Whole { lo: 100, hi: 100000 }, "Number of deterministic percentile bootstrap resamples for a mean range (at least 100)")
             key("weight", .Column, "Nonnegative weights for a sum, mean, median or mean range")
             key("missing", .Names { names: spec_names<MissingPolicy>() }, "Use drop to remove incomplete rows, error to refuse them or gap for breaks in lines")
             key("shares", .Shares, "For a `contour` with the `density` stat: how much of the points each line holds, such as `[0.5, 0.95]`. Left out, 0.25, 0.5 and 0.75. For an `ellipse`: the share of the points of a normal cloud that each holds, 0.95 if left out")
-            key("bands", .Whole { lo: 1, hi: 100 }, "Number of color bands divided by contour lines, from 2 to 100")
+            key("bands", .Whole { lo: 2, hi: 100 }, "Number of color bands divided by contour lines, from 2 to 100")
             key("filled", .Bool, "Fill the bands between contour levels")
-            key("bandwidth", .Number { lo: 0.0, hi: std.f64.INFINITY }, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. On `log`, `symlog`, `sqrt` and `logit` axes, in steps of the axis, such as 0.3 of a power of ten. Smaller shows more detail")
+            key("bandwidth", .Width, "How smooth a `density` is, in the column's units: days for dates, seconds for durations. On `log`, `symlog`, `sqrt` and `logit` axes, in steps of the axis, such as 0.3 of a power of ten. Smaller shows more detail")
             key("pairs", .Pairs, "Which groups each `bracket` compares: `[[\"Control\", \"Drug A\"], [\"Control\", \"Drug B\"]]`. All pairs if left out, for up to 4 groups")
         ]
         "set" => [
@@ -211,6 +213,21 @@ pub fn keys_of(name: str) -> Vec<Key> {
     }
 }
 
+/// The least and the most that a number can be, for a key of `part` that holds one.
+priv fn number_limits(part: str, name: str) -> (f64, f64) {
+    for k in keys_of(part) {
+        if k.name != name { continue }
+        match k.holds {
+            .Number { lo, hi } => return (lo, hi)
+            .Whole { lo, hi } => return (lo.to_f64(), hi.to_f64())
+            _ => {}
+        }
+    }
+    // Only a mistake in the reader gets here, and a test reads every number.
+    assert false
+    (0.0, 0.0)
+}
+
 /// JSON Schema for a spec, which is one plot or a figure of several.
 pub fn schema() -> str {
     let body = "{\"$$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"title\":\"bplot spec\",\"if\":{\"required\":[\"plots\"]},\"then\":${schema_of("figure")},\"else\":${schema_of("spec")},\"$$defs\":{${spec_definitions()}}}"
@@ -228,6 +245,9 @@ priv fn object_schema(part: str, head: str) -> str {
     "{$head\"type\":\"object\",\"additionalProperties\":false,\"properties\":{${std.text.join(fields, ",")}}$required}"
 }
 
+/// The width or height of a plot in pixels.
+priv fn side_schema(side: u64) -> str { "{\"type\":\"number\",\"minimum\":${short(PIXELS_LEAST[side])},\"maximum\":${short(PIXELS_MOST)}}" }
+
 priv fn key_schema(k: Key) -> str {
     let about = "\"description\":${std.json.encode(k.about)}"
     let length = "{\"type\":\"string\",\"pattern\":\"^[0-9.]+ ?(mm|cm|in)$$\"}"
@@ -236,13 +256,14 @@ priv fn key_schema(k: Key) -> str {
         .Text | .Color | .Column => "{\"type\":\"string\",$about}"
         .Data => "{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"object\",\"additionalProperties\":{\"type\":\"string\"},\"minProperties\":1}],$about}"
         .Bool => "{\"type\":\"boolean\",$about}"
-        .Number { lo, hi } => "{\"type\":\"number\",\"minimum\":$lo${if hi.is_finite() { ",\"maximum\":$hi" } else { "" }},$about}"
+        .Number { lo, hi } => "{\"type\":\"number\",\"minimum\":$lo,\"maximum\":$hi,$about}"
         .Whole { lo, hi } => "{\"type\":\"integer\",\"minimum\":$lo,\"maximum\":$hi,$about}"
+        .Width => "{\"type\":\"number\",\"exclusiveMinimum\":0,\"maximum\":1e100,$about}"
         .Names { names } => "{\"enum\":${std.json.encode(names)},$about}"
         .Place => "{\"anyOf\":[$place,{\"type\":\"array\",\"items\":$place,\"minItems\":2,\"maxItems\":2}],$about}"
         .Places => "{\"type\":\"array\",\"items\":$place,$about}"
         .Ends => "{\"type\":\"array\",\"items\":$place,\"minItems\":2,\"maxItems\":2,$about}"
-        .Size => "{\"anyOf\":[{\"enum\":[\"small\",\"medium\",\"wide\"]},{\"type\":\"array\",\"items\":{\"type\":\"number\"},\"minItems\":2,\"maxItems\":2},$length,{\"type\":\"array\",\"items\":$length,\"minItems\":2,\"maxItems\":2}],$about}"
+        .Size => "{\"anyOf\":[{\"enum\":[\"small\",\"medium\",\"wide\"]},{\"type\":\"array\",\"prefixItems\":[${side_schema(0)},${side_schema(1)}],\"minItems\":2,\"maxItems\":2},$length,{\"type\":\"array\",\"items\":$length,\"minItems\":2,\"maxItems\":2}],$about}"
         .Part { part } => "{\"$$ref\":\"#/$$defs/$part\",$about}"
         .PartList { part } => "{\"type\":\"array\",\"minItems\":1,\"items\":${schema_of(part)},$about}"
         .Fields => "{\"type\":\"object\",\"additionalProperties\":{\"anyOf\":[{\"enum\":${std.json.encode(spec_names<Meaning>())}},${schema_of("field")}]},$about}"

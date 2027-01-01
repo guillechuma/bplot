@@ -5,6 +5,8 @@ GitHub come from its section here.
 
 ## Unreleased
 
+- **Schema.** `bplot schema` now has the limits that `bplot check` uses. It allowed 1 for `bands`, less than 100 for `bootstrap`, 0 for `bin_width` and `bandwidth`, and any two numbers for `size`, which were then errors.
+
 ## 0.5.0 - 2027-01-01
 
 bplot 0.5.0 draws files that are larger than memory, and adds figures for science: density lines, ellipses, arrows, and square root and logit axes.
