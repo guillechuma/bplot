@@ -2,7 +2,7 @@
 
 A bug that no test notices is a hole in the tests. So is a bug whose line is gone: move it to where the rule lives
 now. The gallery's pictures don't count, because tools/update_examples.sh would draw them again with the bug.
-Run from anywhere: python3 tools/plant_bugs.py [-k PART_OF_A_NAME] [--jobs N]
+Run from anywhere: python3 tools/plant_bugs.py [-k PART_OF_A_NAME] [--jobs N] [--part 1/3]
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -315,10 +315,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("-k", default="", metavar="TEXT", help="only bugs with this in their name")
     parser.add_argument("--jobs", type=int, default=4, help="how many bugs to try at the same time")
+    parser.add_argument("--part", default="1/1", metavar="N/OF", help="only this part of the bugs, so that several computers can share them")
     args = parser.parse_args()
     bugs = [bug for bug in BUGS if args.k in bug[0]]
+    part = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", args.part)
+    if not part or int(part[1]) > int(part[2]):
+        parser.error(f"`{args.part}` isn't a part, such as 1/3")
+    bugs = bugs[int(part[1]) - 1::int(part[2])]
     if not bugs:
-        parser.error(f"no bug has `{args.k}` in its name")
+        parser.error(f"no bug has `{args.k}` in its name, or this part has none of them")
     workers = max(1, (os.cpu_count() or 2) // (args.jobs + 1))
     # Tests that fail anyway would catch every bug.
     picked, failed, output = tests(ROOT, workers, "lib")

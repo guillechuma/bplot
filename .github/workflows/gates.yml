@@ -15,6 +15,12 @@ concurrency:
 
 jobs:
   planted-bugs:
+    # All of them take about half an hour on one computer.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    name: planted-bugs ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -23,7 +29,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/blood
       - run: blood pkg fetch
-      - run: python3 tools/plant_bugs.py --jobs 2
+      - run: python3 tools/plant_bugs.py --jobs 2 --part ${{ matrix.part }}
   speed:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
