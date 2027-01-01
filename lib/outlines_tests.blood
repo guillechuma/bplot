@@ -61,3 +61,23 @@ test "a name goes to another side of its outline if a line of another group is b
         }
     }
 }
+
+test "a name isn't inside or on the outline of another group if there is another place" {
+    for (slope, right, down) in [(0.1f64, 10.0f64, 4.0f64), (0.3, 10.0, 2.0), (0.3, 8.0, 4.0)] {
+        let rows: Vec<str> = []
+        for (name, x, y) in [("low", 0.0f64, 0.0f64), ("mid", right, 0.0), ("top", right, -down)] {
+            for i in 0..40 { let a = (i * 7 % 11).to_f64(); rows.push("${x + a},${y + a * slope + (i * 5 % 13).to_f64() * 0.2},$name") }
+        }
+        let p = plot_of("{\"data\":\"d\",\"aes\":{\"x\":\"a\",\"y\":\"b\",\"color\":\"c\"},\"layers\":[{\"geom\":\"ellipse\"},{\"geom\":\"text\"}],\"size\":[360,240]}", "a,b,c\n${std.text.join(rows, "\n")}\n")?
+        let names = name_boxes(p)
+        assert names.len() == 3
+        for s in p.scene.shapes {
+            if s is .Path { points, .. } && points.len() > 20 {
+                for (box, _) in names {
+                    assert !goes_around(points, box.x + box.w / 2.0, box.y + box.h / 2.0)
+                    for k in 1..points.len() { assert !crosses(Piece { x1: points[k - 1].0, y1: points[k - 1].1, x2: points[k].0, y2: points[k].1, cost: 1.0 }, box) }
+                }
+            }
+        }
+    }
+}

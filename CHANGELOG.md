@@ -11,7 +11,7 @@ bplot 0.5.1 fixes a plot that could use all the memory of the computer, and writ
 
 ### Check these charts from 0.5.0
 
-- **Names of ellipses and densities.** A `text` after an `ellipse`, or after a `contour` with the `density` stat, writes the name of each group beside its outline. After a `contour` with `color`, it drew nothing and there was no legend either. After an `ellipse`, names were at a point of the data, sometimes closer to another ellipse.
+- **Names of ellipses and densities.** A `text` after an `ellipse`, or after a `contour` with the `density` stat, writes the name of each group beside its outline, and outside the others if there is room. After a `contour` with `color`, it drew nothing and there was no legend either. After an `ellipse`, names were at a point of the data, sometimes closer to another ellipse.
 - **Names of cumulative curves.** A `text` after an `ecdf` writes the name of each curve where it ends. The names were left out, with a warning about their size.
 - **Shares on a log or logit axis.** A `text` with the `fill` position on a `log` axis could use all the memory of the computer, and on a `logit` axis the plot made no sense. Both are now the error `wrong_scale`, as they were for bars.
 

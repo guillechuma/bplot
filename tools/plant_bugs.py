@@ -31,7 +31,8 @@ BUGS = [
     # Refuse rather than fake
     ("an error names the kind of mark instead of the chart", "lib/bind.blood", "geometry", "each `${name_of(layer.geom)}` has one color", "each `${name_of(Geom.Line)}` has one color"),
     ("a density is named at its rows instead of its lines", "lib/marks.blood", "outlines", "if spec.layers[j].is_closed() { return", "if false { return"),
-    ("the name of an outline is written over another line", "lib/outlines.blood", "outlines", "for d in drawn { if crosses(d, around) { cost += d.cost } }", ""),
+    ("the name of an outline is written over another line", "lib/outlines.blood", "outlines", "if crosses(d, around) { cost += d.cost }", ""),
+    ("the name of an outline is inside another one", "lib/outlines.blood", "outlines", "{ cost += INSIDE }", "{}"),
     # Not for log as well, which would use all the memory.
     ("shares go on a logit axis", "lib/bind.blood", "hostile", "(bars || heights || shares) {", "(bars || heights || (shares && kind is .Log)) {"),
     ("names of cumulative curves are at their last value", "lib/draw.blood", "geometry", "ends.x[k].max(f.xs[ends.panel_of(k)].hi)", "ends.x[k]"),

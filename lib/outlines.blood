@@ -29,6 +29,48 @@ priv fn outline_marks(b: Bound, u: Uses, lines: Marks, rows: Vec<u64>) -> Marks 
 /// The sides of an outline to try for its name, best first, as steps to the right and down.
 priv const SIDES_OF_OUTLINE: [(f64, f64); 8] = [(1.0, 0.0), (0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (-1.0, 1.0)]
 
+/// How many places along an outline to try on each side, if its ends aren't free.
+priv const ALONG_OUTLINE: u64 = 40
+
+/// What it costs to write a name inside an outline, where it would pass for the name of that group. More than covering
+/// marks, so it only happens without any other place, as when one group is inside another.
+priv const INSIDE: f64 = 100000.0
+
+/// A closed line on the page, and the box it is in.
+priv struct Outline {
+    line: Vec<(f64, f64)>
+    box: Panel
+}
+
+priv fn Outline.new(move line: Vec<(f64, f64)>) -> Outline {
+    let ((left, right), (top, bottom)) = (extent([at.0 for at in line]), extent([at.1 for at in line]))
+    Outline { line: move line, box: Panel { x: left, y: top, w: right - left, h: bottom - top } }
+}
+
+/// Whether a closed line goes around a place.
+priv fn goes_around(line: [(f64, f64)], x: f64, y: f64) -> bool {
+    let within = false
+    for k in 0..line.len() {
+        let (a, b) = (line[k], line[(k + 1) % line.len()])
+        if (a.1 > y) != (b.1 > y) && x < a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1) { within = !within }
+    }
+    within
+}
+
+/// What a name costs there: outlines around it, and what it covers. Stops at `most`, which is too much.
+priv fn cost_at(spot: Panel, outlines: Vec<Outline>, drawn: Vec<Piece>, most: f64) -> f64 {
+    let around = Panel { x: spot.x - 3.0, y: spot.y - 3.0, w: spot.w + 6.0, h: spot.h + 6.0 }
+    let cost: f64 = 0.0
+    for o in outlines {
+        if touching(o.box, spot) && goes_around(o.line, spot.x + spot.w / 2.0, spot.y + spot.h / 2.0) { cost += INSIDE }
+    }
+    for d in drawn {
+        if cost >= most { break }
+        if crosses(d, around) { cost += d.cost }
+    }
+    cost
+}
+
 /// Writes each name beside its `lines`. `drawn` is what it should stay clear of. Returns the marks whose names have no
 /// place.
 priv fn draw_outline_names(palette: Palette, m: Marks, lines: Marks, f: Frame, layer: Layer, constant: Option<u32>, drawn: Vec<Piece>, mut boxes: Vec<Panel>, mut shapes: Vec<Shape>) -> Vec<u64> {
@@ -40,22 +82,31 @@ priv fn draw_outline_names(palette: Palette, m: Marks, lines: Marks, f: Frame, l
         let p = f.panels[m.panel_of(i)]
         let wide = font.text_width(m.words[i], size, .Regular)
         let places: Vec<(f64, f64)> = []
+        let outlines: Vec<Outline> = []
         for c in lines.curves {
-            if c.panel != m.panel_of(i) || c.split != m.split[i] { continue }
-            for k in 0..c.place.len() { let at = f.at(c.panel, c.place[k], c.line[k]); if inside(at, p) { places.push(at) } }
+            if c.panel != m.panel_of(i) { continue }
+            let line: Vec<(f64, f64)> = [f.at(c.panel, c.place[k], c.line[k]) for k in 0..c.place.len()]
+            if c.split == m.split[i] { for at in line { if inside(at, p) { places.push(at) } } }
+            outlines.push(Outline.new(move line))
         }
-        let (best, least): (Option<Panel>, f64) = (.None, std.f64.INFINITY)
-        for (right, down) in SIDES_OF_OUTLINE {
-            if places.is_empty() { break }
+        if places.is_empty() { unsaid.push(i); continue }
+        // The end of the outline on each side, and then the places between them.
+        let tries: Vec<((f64, f64), (f64, f64))> = []
+        for side in SIDES_OF_OUTLINE {
             let edge = places[0]
-            for q in places { if q.0 * right + q.1 * down > edge.0 * right + edge.1 * down { edge = q } }
-            let (x, y) = (edge.0 + right * (NAME_GAP + wide / 2.0), edge.1 + down * (NAME_GAP + tall / 2.0))
+            for q in places { if q.0 * side.0 + q.1 * side.1 > edge.0 * side.0 + edge.1 * side.1 { edge = q } }
+            tries.push((edge, side))
+        }
+        let step = places.len() / ALONG_OUTLINE + 1
+        for side in SIDES_OF_OUTLINE { for k in 0..places.len() { if k % step == 0 { tries.push((places[k], side)) } } }
+        let (best, least): (Option<Panel>, f64) = (.None, std.f64.INFINITY)
+        for (edge, side) in tries {
+            if least == 0.0 { break }
+            let (x, y) = (edge.0 + side.0 * (NAME_GAP + wide / 2.0), edge.1 + side.1 * (NAME_GAP + tall / 2.0))
             let spot = Panel { x: x - wide / 2.0, y: y - tall / 2.0, w: wide, h: tall }
             if spot.x < p.x || spot.x + wide > p.x + p.w || spot.y < p.y || spot.y + tall > p.y + p.h { continue }
             if (for other in boxes { if touching(spot, other) { break true } } else { false }) { continue }
-            let around = Panel { x: spot.x - 3.0, y: spot.y - 3.0, w: wide + 6.0, h: tall + 6.0 }
-            let cost: f64 = 0.0
-            for d in drawn { if crosses(d, around) { cost += d.cost } }
+            let cost = cost_at(spot, outlines, drawn, least)
             if cost < least { least = cost; best = .Some(spot) }
         }
         if best is .Some(spot) {
